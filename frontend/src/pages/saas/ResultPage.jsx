@@ -15,7 +15,7 @@ import {
   Search,
   ShieldCheck,
 } from 'lucide-react'
-import { Button } from '../../components/ui/Button'
+import { Button, ButtonLink } from '../../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
 import { downloadProject, getProjects } from '../../utils/generator'
@@ -108,9 +108,9 @@ export default function ResultPage() {
     return (
       <Card className="mx-auto max-w-2xl">
         <CardContent>
-          <h1 className="text-xl font-semibold text-white">Project not found</h1>
-          <p className="mt-2 text-sm text-slate-400">Generate a new project or open one from your project history.</p>
-          <Link to="/generate"><Button className="mt-5">Generate Project</Button></Link>
+          <h1 className="page-title">Project not found</h1>
+          <p className="page-description">Generate a new project or open one from your project history.</p>
+          <ButtonLink to="/generate" className="mt-5">Generate Project</ButtonLink>
         </CardContent>
       </Card>
     )
@@ -191,8 +191,8 @@ export default function ResultPage() {
         </div>
         <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-white sm:text-3xl">{project.title}</h1>
-            <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">{project.requirement}</p>
+            <h1 className="page-title">{project.title}</h1>
+            <p className="page-description">{project.requirement}</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <div className="rounded-lg border border-slate-800 bg-slate-950/45 p-3">
                 <p className="text-xs uppercase tracking-wide text-slate-500">Generated</p>
@@ -236,7 +236,7 @@ export default function ResultPage() {
                   key={item}
                   type="button"
                   onClick={() => setSection(item)}
-                  className={`flex items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition ${section === item ? 'bg-cyan-400 text-slate-950' : 'text-slate-400 hover:bg-slate-900 hover:text-white'}`}
+                  className={`flex items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition ${section === item ? 'bg-cyan-400 text-[var(--forge-ink)]' : 'text-slate-400 hover:bg-slate-900 hover:text-white'}`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   <span className="truncate">{item}</span>
@@ -253,7 +253,7 @@ export default function ResultPage() {
             action={section === 'Code Files' && fileEntries.length ? (
               <div className="relative">
                 {copiedFile === 'all-files' ? (
-                  <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-slate-950 shadow-lg shadow-emerald-950/30">
+                  <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
                     All files copied
                   </div>
                 ) : null}
@@ -302,7 +302,7 @@ export default function ResultPage() {
               <ol className="grid gap-3 text-slate-300">
                 {(project.steps || []).map((step, index) => (
                   <li key={step} className="flex gap-3 rounded-lg border border-slate-800 bg-slate-950/50 p-4">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-cyan-400 text-sm font-semibold text-slate-950">{index + 1}</span>
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-cyan-400 text-sm font-semibold text-[var(--forge-ink)]">{index + 1}</span>
                     <span className="pt-0.5 leading-6">{step}</span>
                   </li>
                 ))}
@@ -346,7 +346,7 @@ export default function ResultPage() {
                     </div>
                     <div className="relative inline-flex shrink-0">
                       {copiedFile === selectedFileNameText ? (
-                        <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-slate-950 shadow-lg shadow-emerald-950/30">
+                        <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
                           Code copied
                         </div>
                       ) : null}
@@ -363,7 +363,7 @@ export default function ResultPage() {
                   <p className="min-w-0 truncate text-sm font-medium text-cyan-200">README.md</p>
                   <div className="relative inline-flex shrink-0">
                     {copiedFile === 'README.md' ? (
-                      <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-slate-950 shadow-lg shadow-emerald-950/30">
+                      <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
                         Code copied
                       </div>
                     ) : null}
