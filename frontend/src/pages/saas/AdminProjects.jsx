@@ -22,8 +22,8 @@ export default function AdminProjects() {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-white">User Projects</h1>
-        <p className="mt-2 text-sm text-slate-400">Read-only project visibility for platform administrators.</p>
+        <h1 className="page-title">User Projects</h1>
+        <p className="page-description">Read-only project visibility for platform administrators.</p>
       </div>
       {message ? <div className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">{message}</div> : null}
       <Card>
