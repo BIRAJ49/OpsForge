@@ -1,12 +1,12 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { Eye, FileCode2, GitBranch, Plus, Rocket, Trash2 } from 'lucide-react'
-import { Button } from '../components/ui/Button'
-import { Card, CardHeader, CardContent } from '../components/ui/Card'
+import { Eye, FileCode2, FolderGit2, GitBranch, Plus, Rocket, Trash2 } from 'lucide-react'
+import { Button, ButtonLink } from '../components/ui/Button'
+import { Card, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
-import { Table } from '../components/ui/Table'
 import { projects } from '../data/mockData'
 import { api, unwrap } from '../services/api'
+import './projects.css'
 
 function ConnectGitHubMessage({ text }) {
   return (
@@ -123,53 +123,71 @@ export default function Projects({ user, onLoginClick }) {
     }
   }
 
-  const columns = [
-    { key: 'name', header: 'Project name', className: 'min-w-44', render: (row) => <span className="font-medium text-slate-100">{row.name}</span> },
-    { key: 'stack', header: 'Stack', className: 'min-w-56 max-w-72 whitespace-normal leading-5' },
-    { key: 'environment', header: 'Environment', className: 'w-24' },
-    { key: 'deploymentType', header: 'Deployment type', className: 'w-32' },
-    {
-      key: 'quickActions',
-      header: 'Actions',
-      className: 'w-52',
-      render: (row) => (
-        <div className="flex flex-wrap gap-2">
-          <Link to={`/result/backend-${row.id}`} onClick={requireAuth}>
-            <Button size="sm" variant="ghost" icon={Eye}>View</Button>
-          </Link>
-          <Button size="sm" variant="secondary" icon={Rocket} onClick={(event) => (requireAuth(event) ? deployProject(row) : null)}>Deploy</Button>
-          <Button size="sm" variant="danger" icon={Trash2} onClick={(event) => (requireAuth(event) ? deleteProject(row) : null)}>Delete</Button>
-        </div>
-      ),
-    },
-    { key: 'status', header: 'Status', className: 'w-28', render: (row) => <StatusBadge status={row.status} /> },
-    {
-      key: 'files',
-      header: 'Files',
-      className: 'w-44',
-      render: (row) => (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" icon={GitBranch} onClick={(event) => (requireAuth(event) ? pushToGitHub(row) : null)}>Push</Button>
-          <Link to="/app/generated-files" onClick={(event) => openFileGenerator(event, row)}>
-            <Button size="sm" variant="primary" icon={FileCode2}>Generate</Button>
-          </Link>
-        </div>
-      ),
-    },
-    { key: 'updated', header: 'Last updated', className: 'min-w-40 whitespace-normal leading-5' },
-  ]
-
   return (
-    <Card>
-      <CardHeader
-        title="Projects"
-        description={user ? 'Your projects loaded from OpsForge API.' : 'Public preview. Login or register to create, deploy, or generate files.'}
-        action={<Link to="/generate" onClick={requireAuth}><Button icon={Plus}>Create Project</Button></Link>}
-      />
-      <CardContent>
-        {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
-        {loading ? <div className="py-8 text-center text-sm text-slate-400">Loading projects...</div> : <Table columns={columns} data={rows} />}
-      </CardContent>
-    </Card>
+    <div className="min-w-0">
+      <header className="page-intro">
+        <div>
+          <h1 className="page-title">Projects</h1>
+          <p className="page-description">{user ? 'Your projects loaded from OpsForge API.' : 'Public preview. Login or register to create, deploy, or generate files.'}</p>
+        </div>
+        <ButtonLink to="/generate" onClick={requireAuth} icon={Plus}>Create Project</ButtonLink>
+      </header>
+
+      {message && <div role="status" className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div>}
+      {loading ? (
+        <p role="status" className="py-8 text-center text-sm text-slate-400">Loading projects...</p>
+      ) : rows.length ? (
+        <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-4" aria-label="Projects">
+          {rows.map((row) => (
+            <li key={row.id ?? row.name} className="min-w-0">
+              <Card className="flex h-full flex-col">
+                <CardContent className="flex-1 space-y-4 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-cyan-400/10 text-cyan-300">
+                        <FolderGit2 size={18} aria-hidden="true" />
+                      </span>
+                      <h2 className="page-section-title min-w-0 wrap-anywhere">{row.name}</h2>
+                    </div>
+                    <StatusBadge status={row.status} />
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                    <div className="col-span-2 min-w-0">
+                      <dt className="text-slate-500">Stack</dt>
+                      <dd className="mt-1 wrap-anywhere text-slate-100">{row.stack}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-slate-500">Environment</dt>
+                      <dd className="mt-1 wrap-anywhere text-slate-100">{row.environment}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-slate-500">Deployment type</dt>
+                      <dd className="mt-1 wrap-anywhere text-slate-100">{row.deploymentType}</dd>
+                    </div>
+                    <div className="col-span-2 min-w-0">
+                      <dt className="text-slate-500">Last updated</dt>
+                      <dd className="mt-1 wrap-anywhere text-slate-100">{row.updated}</dd>
+                    </div>
+                  </dl>
+                </CardContent>
+
+                <div className="project-card-footer border-t border-slate-800 px-3 py-3 sm:px-5">
+                  <div role="group" aria-label={`Actions for ${row.name}`} className="project-card-actions">
+                    <ButtonLink size="sm" icon={FileCode2} to="/app/generated-files" onClick={(event) => openFileGenerator(event, row)}>Generate</ButtonLink>
+                    <ButtonLink size="sm" variant="secondary" icon={Eye} to={`/result/backend-${row.id}`} onClick={requireAuth}>View</ButtonLink>
+                    <Button size="sm" variant="secondary" icon={Rocket} onClick={(event) => (requireAuth(event) ? deployProject(row) : null)}>Deploy</Button>
+                    <Button size="sm" variant="secondary" icon={GitBranch} title="Push generated files to GitHub" onClick={(event) => (requireAuth(event) ? pushToGitHub(row) : null)}>Push</Button>
+                    <Button size="sm" variant="danger" icon={Trash2} onClick={(event) => (requireAuth(event) ? deleteProject(row) : null)}>Delete</Button>
+                  </div>
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Card><CardContent className="py-10 text-center text-sm text-slate-500">No projects found.</CardContent></Card>
+      )}
+    </div>
   )
 }
