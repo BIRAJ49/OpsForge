@@ -56,7 +56,7 @@ export default function UploadProject() {
     <div className="space-y-6">
       <div>
         <p className="text-sm text-cyan-300">AI Project Analyzer</p>
-        <h1 className="mt-1 text-2xl font-bold text-white">Upload Project</h1>
+        <h1 className="page-title">Upload Project</h1>
       </div>
       <Card>
         <CardHeader title="Project source" description="Upload a ZIP or analyze a GitHub repository without executing project code. File generation options appear after analysis." />
@@ -80,7 +80,7 @@ export default function UploadProject() {
             {uploadType === 'zip' ? (
               <label className="space-y-2 lg:col-span-2">
                 <span className="text-sm text-slate-300">ZIP file</span>
-                <input name="zip_file" required type="file" accept=".zip" className="block w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 file:mr-4 file:rounded-md file:border-0 file:bg-cyan-400 file:px-3 file:py-2 file:text-slate-950" />
+                <input name="zip_file" required type="file" accept=".zip" className="block w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 file:mr-4 file:rounded-md file:border-0 file:bg-cyan-400 file:px-3 file:py-2 file:text-[var(--forge-ink)]" />
               </label>
             ) : (
               <label className="space-y-2 lg:col-span-2">
