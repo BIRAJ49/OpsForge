@@ -85,6 +85,10 @@ export default function Security() {
 
   return (
     <div className="space-y-6">
+      <header className="col-span-full">
+        <h1 className="page-title">Security</h1>
+        <p className="page-description">Scan container images and review findings for your projects.</p>
+      </header>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {[
           ['Security score', scans.length ? 'Live' : '82/100'],
