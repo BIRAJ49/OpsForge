@@ -56,8 +56,8 @@ export default function ConnectGitHub() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <p className="text-sm text-cyan-300">Source control integration</p>
-        <h1 className="mt-1 text-2xl font-bold text-white">Connect GitHub</h1>
-        <p className="mt-2 text-sm text-slate-400">Authorize OpsForge to create repositories and push generated DevOps files to your GitHub account.</p>
+        <h1 className="page-title">Connect GitHub</h1>
+        <p className="page-description">Authorize OpsForge to create repositories and push generated DevOps files to your GitHub account.</p>
       </div>
 
       {message || callbackMessage ? <div className="rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message || callbackMessage}</div> : null}
