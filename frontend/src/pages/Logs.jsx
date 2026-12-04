@@ -31,13 +31,13 @@ export default function Logs() {
       try {
         const projects = unwrap(await api.get('/projects', { signal: controller.signal }))
         const projectNamespaces = projects.map(project => project.namespace).filter(Boolean)
-        setNamespaces([...new Set(projectNamespaces)].sort())
+        setNamespaces([...new Set(projectNamespaces)].sort((left, right) => left.localeCompare(right)))
       } catch {
         if (!controller.signal.aborted) setNamespaces([])
       }
     }
 
-    loadNamespaces()
+    void loadNamespaces()
     return () => controller.abort()
   }, [])
 
