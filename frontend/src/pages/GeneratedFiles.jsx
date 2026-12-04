@@ -239,7 +239,7 @@ export default function GeneratedFiles() {
 
   return (
     <Card>
-      <CardHeader
+      <CardHeader heading="h1"
         title={showFiles ? selectedProject?.name || 'Generated Files' : 'Generated Files'}
         description={showFiles ? 'Review, preview, download, regenerate, or push files for this project.' : 'Choose a project to open its generated files.'}
       />
@@ -365,7 +365,7 @@ export default function GeneratedFiles() {
                                   <Button size="sm" variant="secondary" icon={Download} onClick={() => downloadFile(file)} disabled={!file.id}>Download</Button>
                                   <div className="relative inline-flex">
                                     {copiedFileId === file.id ? (
-                                      <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-slate-950 shadow-lg shadow-emerald-950/30">
+                                      <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
                                         Code copied
                                       </div>
                                     ) : null}

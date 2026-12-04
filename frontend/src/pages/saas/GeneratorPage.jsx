@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import { Wand2, BrainCircuit, Boxes, CheckCircle2, Cloud, FileCode2, Gauge, GitBranch, HeartPulse, Layers3, Sparkles } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../../components/ui/Card'
@@ -110,6 +111,12 @@ export default function GeneratorPage({ user }) {
 
   return (
     <div className="mx-auto max-w-6xl">
+      <header className="page-intro">
+        <div>
+          <h1 className="page-title">Project Generator</h1>
+          <p className="page-description">Create a deployment plan and starter files from a description or a template.</p>
+        </div>
+      </header>
       <Card className="overflow-hidden bg-slate-950/80">
         <CardHeader
           title="Describe Your Project"
@@ -130,8 +137,10 @@ export default function GeneratorPage({ user }) {
                   key={mode}
                   type="button"
                   onClick={() => setGenerationMode(mode)}
-                  className={`flex gap-3 rounded-md border p-4 text-left transition ${generationMode === mode ? 'border-cyan-400 bg-cyan-400/10 shadow-lg shadow-cyan-950/20' : 'border-transparent bg-slate-950/40 hover:border-slate-700 hover:bg-slate-950/70'}`}
+                  aria-pressed={generationMode === mode}
+                  className="generator-mode flex gap-3 rounded-lg border border-transparent p-4 text-left transition hover:border-slate-700"
                 >
+                  {generationMode === mode && <motion.span className="generator-mode-indicator" layoutId="generation-mode" transition={{ type: 'spring', stiffness: 420, damping: 38 }} />}
                   <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${generationMode === mode ? 'text-cyan-200' : 'text-slate-500'}`} />
                   <span>
                     <span className="block text-sm font-semibold text-white">{title}</span>
