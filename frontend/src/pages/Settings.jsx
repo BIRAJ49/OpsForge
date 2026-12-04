@@ -57,7 +57,7 @@ export default function Settings() {
   return (
     <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
       <Card>
-        <CardHeader title="Settings" description="Workspace and platform integrations." />
+        <CardHeader heading="h1" title="Settings" description="Workspace and platform integrations." />
         <CardContent className="space-y-2">
           {sections.map((section) => (
             <button key={section} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white">
