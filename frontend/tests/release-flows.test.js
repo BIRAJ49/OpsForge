@@ -3,7 +3,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MotionGlobalConfig } from 'framer-motion'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import Lenis from 'lenis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppNav } from '../src/components/layout/AppNav'
@@ -15,8 +15,9 @@ import AIAssistant from '../src/pages/AIAssistant'
 import Incidents from '../src/pages/Incidents'
 import Infrastructure from '../src/pages/Infrastructure'
 import AdminDashboard from '../src/pages/saas/AdminDashboard'
-import UserDashboard from '../src/pages/saas/UserDashboard'
 import LandingPage from '../src/pages/saas/LandingPage'
+import ResultPage from '../src/pages/saas/ResultPage'
+import UserDashboard from '../src/pages/saas/UserDashboard'
 import { api } from '../src/services/api'
 
 vi.mock('lenis', () => ({
@@ -246,6 +247,19 @@ describe('release workspace flows', () => {
     expect(container.querySelector('.dashboard-metric-value').textContent).toBe('8')
     expect(container.querySelector('.dashboard-activity').textContent).toContain('Staging project generated')
     expect(container.querySelector('.dashboard-bars').getAttribute('aria-label')).toContain('Monday')
+  })
+
+  it('handles an unavailable generated result and keeps the generator link usable', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('The project service is temporarily unavailable.'))
+
+    await render(createElement(Routes, null,
+      createElement(Route, { path: '/result/:id', element: createElement(ResultPage) }),
+    ), '/result/backend-7')
+
+    expect(get).toHaveBeenCalledWith('/projects/7/result')
+    expect(container.querySelector('h1').textContent).toBe('Project unavailable')
+    expect(container.querySelector('[role="alert"]').textContent).toBe('The project service is temporarily unavailable.')
+    expect(container.querySelector('a[href="/generate"]').textContent).toBe('Generate Project')
   })
 
   it('updates the landing-page workflow example and cleans up smooth scrolling', async () => {
