@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     APP_DEBUG: bool = True
     API_PREFIX: str = "/api"
 
-    DATABASE_URL: str = "postgresql://opsforge:opsforge@localhost:5432/opsforge"
+    DATABASE_URL: str = Field(min_length=1)
 
     JWT_SECRET_KEY: str = "change-this-secret"
     JWT_ALGORITHM: str = "HS256"
