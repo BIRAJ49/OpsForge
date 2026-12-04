@@ -18,6 +18,8 @@ import {
   Wrench,
 } from 'lucide-react'
 
+export const navigationPath = (pathname) => pathname.replace(/\/+$/, '').toLowerCase() || '/'
+
 export const roleRank = {
   USER: 1,
   ADMIN: 2,
@@ -25,24 +27,32 @@ export const roleRank = {
 
 export const canAccess = (role, minRole = 'USER') => (roleRank[role] || 0) >= roleRank[minRole]
 
-export const userNavItems = [
-  { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, minRole: 'USER' },
-  { name: 'Generate', path: '/generate', icon: FilePlus2, minRole: 'USER' },
-  { name: 'Overview', path: '/app/overview', icon: LayoutDashboard, minRole: 'USER' },
-  { name: 'Projects', path: '/app/projects', icon: Boxes, minRole: 'USER' },
-  { name: 'Analyze App', path: '/app/project-analysis', icon: FolderSearch, minRole: 'USER' },
-  { name: 'Generated Files', path: '/app/generated-files', icon: ClipboardList, minRole: 'USER' },
-  { name: 'Deployments', path: '/app/deployments', icon: Rocket, minRole: 'USER' },
-  { name: 'GitOps', path: '/app/gitops', icon: GitBranch, minRole: 'USER' },
-  { name: 'Kubernetes', path: '/app/kubernetes', icon: CloudCog, minRole: 'USER' },
-  { name: 'Monitoring', path: '/app/monitoring', icon: Activity, minRole: 'USER' },
-  { name: 'Logs', path: '/app/logs', icon: TerminalSquare, minRole: 'USER' },
-  { name: 'Incidents', path: '/app/incidents', icon: ShieldAlert, minRole: 'USER' },
-  { name: 'Healing Actions', path: '/app/healing-actions', icon: Wrench, minRole: 'USER' },
-  { name: 'AI Assistant', path: '/app/ai-assistant', icon: Bot, minRole: 'USER' },
-  { name: 'Security', path: '/app/security', icon: Lock, minRole: 'USER' },
-  { name: 'Infrastructure', path: '/app/infrastructure', icon: ListTree, minRole: 'USER' },
-  { name: 'Settings', path: '/app/settings', icon: Settings, minRole: 'USER' },
+export const userNavGroups = [
+  ['Workspace', [
+    { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, minRole: 'USER' },
+    { name: 'Generate', path: '/generate', icon: FilePlus2, minRole: 'USER' },
+    { name: 'Overview', path: '/app/overview', icon: LayoutDashboard, minRole: 'USER' },
+    { name: 'Projects', path: '/app/projects', icon: Boxes, minRole: 'USER' },
+    { name: 'Analyze App', path: '/app/project-analysis', icon: FolderSearch, minRole: 'USER' },
+    { name: 'Generated Files', path: '/app/generated-files', icon: ClipboardList, minRole: 'USER' },
+  ]],
+  ['Delivery', [
+    { name: 'Deployments', path: '/app/deployments', icon: Rocket, minRole: 'USER' },
+    { name: 'GitOps', path: '/app/gitops', icon: GitBranch, minRole: 'USER' },
+    { name: 'Kubernetes', path: '/app/kubernetes', icon: CloudCog, minRole: 'USER' },
+  ]],
+  ['Operations', [
+    { name: 'Monitoring', path: '/app/monitoring', icon: Activity, minRole: 'USER' },
+    { name: 'Logs', path: '/app/logs', icon: TerminalSquare, minRole: 'USER' },
+    { name: 'Incidents', path: '/app/incidents', icon: ShieldAlert, minRole: 'USER' },
+    { name: 'Healing Actions', path: '/app/healing-actions', icon: Wrench, minRole: 'USER' },
+    { name: 'AI Assistant', path: '/app/ai-assistant', icon: Bot, minRole: 'USER' },
+    { name: 'Security', path: '/app/security', icon: Lock, minRole: 'USER' },
+  ]],
+  ['Platform', [
+    { name: 'Infrastructure', path: '/app/infrastructure', icon: ListTree, minRole: 'USER' },
+    { name: 'Settings', path: '/app/settings', icon: Settings, minRole: 'USER' },
+  ]],
 ]
 
 export const adminNavItems = [
