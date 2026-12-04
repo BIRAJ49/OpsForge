@@ -99,8 +99,8 @@ export default function GitOps() {
       <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="text-xs uppercase tracking-[0.28em] text-cyan-300">Argo CD GitOps</p>
-          <h1 className="mt-1 text-2xl font-semibold text-white">Application Status</h1>
-          <p className="mt-1 text-sm text-slate-400">Source: {mode}. Showing real Argo CD Application sync and health state.</p>
+          <h1 className="page-title">Application Status</h1>
+          <p className="page-description">Source: {mode}. Showing real Argo CD Application sync and health state.</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <select
