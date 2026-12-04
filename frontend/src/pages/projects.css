@@ -1,0 +1,60 @@
+.project-card-footer {
+  container: project-actions / inline-size;
+}
+
+.project-card-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max-content, 1fr);
+  gap: .25rem;
+}
+
+.project-card-actions .forge-button {
+  padding-inline: .25rem;
+  font-size: clamp(.75rem, 4cqi, .875rem);
+  white-space: nowrap;
+}
+
+.project-card-actions .forge-button-icon {
+  display: none;
+}
+
+.project-card-actions .forge-button[aria-busy="true"] {
+  color: transparent;
+}
+
+.project-card-actions .forge-button-spinner {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  color: var(--button-text);
+  translate: -50% -50%;
+}
+
+@container project-actions (min-width: 22rem) {
+  .project-card-actions {
+    gap: .375rem;
+  }
+
+  .project-card-actions .forge-button {
+    padding-inline: .5rem;
+  }
+}
+
+@container project-actions (min-width: 29rem) {
+  .project-card-actions .forge-button {
+    gap: .375rem;
+  }
+
+  .project-card-actions .forge-button-icon {
+    display: block;
+  }
+
+  .project-card-actions .forge-button[aria-busy="true"] {
+    color: var(--button-text);
+  }
+
+  .project-card-actions .forge-button-spinner {
+    position: static;
+    translate: none;
+  }
+}

@@ -32,28 +32,50 @@ Prometheus, Loki, Alertmanager, PostgreSQL, Redis, the Kubernetes API, and inter
 
 ## Delivery
 
-Application pull requests run tests, CodeQL, manifest/IaC scanning, and local container builds with vulnerability scanning. A main build publishes immutable GHCR images, CycloneDX SBOMs, and GitHub OIDC-backed attestations. A repository-scoped GitHub App opens a digest promotion PR in `OpsForge-GitOps`; required checks and auto-merge form the promotion gate. Argo CD deploys only merged Git state.
+Application pull requests run backend and frontend lint, tests, coverage, dependency audits, SonarQube, secret/IaC scans, and exact-image Trivy scans. A stable, fail-closed `CI and security gate` aggregates those event-driven checks. Protected-main releases repeat the validation, build each image once in an unprivileged job, scan the exact archives, and generate CycloneDX SBOMs. A separate least-privilege job verifies the bundle, publishes it without rebuilding, and attaches GitHub OIDC-backed provenance and SBOM attestations. A repository-scoped GitHub App can then open or update a staging-only digest promotion PR in `OpsForge-GitOps`. Production promotion is a later reviewed Git change; Argo CD deploys only merged Git state.
 
-Terraform pull requests use a read-only OIDC role. Main applies use a separate OIDC role and the protected GitHub `production` environment. State is encrypted and locked in private, versioned S3.
+The production API image deliberately contains no Trivy binary. Its optional
+synchronous scanner is disabled in production; the release gate is the sole
+application-image scan authority until on-demand scanning is moved to an
+isolated, least-privilege worker. GitOps-repository policy validation remains a
+separate trust boundary because it evaluates the desired state that Argo CD
+will actually reconcile.
 
-The OIDC provider and roles have a one-time bootstrap dependency: create them with authenticated local Terraform first. After their ARN outputs are saved as repository variables, all later plans and applies use short-lived OIDC credentials.
+The Actions workflows use a full-SHA-pinned Trivy action and an explicitly pinned Trivy release. They do not upload SARIF or enable GitHub CodeQL/default scanning. Scanner upgrades are reviewed changes to the protected workflows, not scheduled bot pull requests.
+
+The application workflow runs credential-free Trivy IaC checks over Terraform and deployment configuration. Terraform format, initialization, validation, production planning, and applying run separately through an operator-controlled infrastructure process with protected state, least-privilege credentials, and exact-plan review.
 
 ## Objectives And Limits
 
-- PostgreSQL backup RPO: 24 hours or better.
-- Documented rebuild RTO: 2 hours.
-- This environment has one EC2 node, local-path volumes, and no automatic AZ failover.
-- A node or AZ failure causes downtime until recovery.
+- PostgreSQL logical-backup RPO: 6 hours; retained-EBS RPO: 24 hours.
+- Documented service-rebuild RTO objective: 2 hours, measured quarterly.
+- This environment has one EC2 node, one Availability Zone, local-path
+  volumes, and no automatic failover.
+- A larger instance improves capacity, not availability. A node or AZ failure
+  causes downtime until recovery.
+- An attached EBS volume is constrained to the instance's Availability Zone;
+  recovery elsewhere creates a new volume from an AWS Backup recovery point.
 - The future HA path is EKS across multiple AZs, RDS Multi-AZ, ElastiCache, and object-backed observability.
+
+The backup, cross-Region copy, restore-drill, and staging-first activation
+requirements are defined in `single-node-k3s-operations.md`. This platform must
+be described as cost-constrained and non-HA until the future HA path is built.
 
 ## Required Repository Configuration
 
-Create `BIRAJ49/OpsForge-GitOps` and run `scripts/bootstrap-gitops-repository.sh`. Protect its `main` branch with `Render and scan manifests` required and enable auto-merge.
+`BIRAJ49/OpsForge-GitOps` is the canonical multi-environment desired-state
+repository. The old `scripts/bootstrap-gitops-repository.sh` helper creates only
+a legacy production scaffold and must not be used for a new installation.
+Protect GitOps `main` with `GitOps policy gate`, at least one CODEOWNER approval,
+stale-review dismissal, conversation resolution, and no administrator bypass.
+Production promotions are always reviewed pull requests.
 
-Create a repository-scoped GitHub App installed only on `OpsForge-GitOps` with Contents and Pull requests read/write. Add `GITOPS_APP_ID` and `GITOPS_APP_PRIVATE_KEY` to the application repository secrets.
+Create a repository-scoped GitHub App installed only on `OpsForge-GitOps` with Contents and Pull requests read/write. Add `GITOPS_APP_CLIENT_ID` and `GITOPS_APP_PRIVATE_KEY` to the application repository secrets. Keep `ENABLE_GITOPS_STAGING_PROMOTION=false` until the staging overlay, GitOps policy checks, and Argo CD staging application are ready. The application workflow never promotes production.
 
-Create the `production` GitHub environment with required reviewer approval. Add Terraform repository variables listed in `infra/terraform/terraform.tfvars.example`, the two OIDC role ARN variables, and `CLOUDFLARE_API_TOKEN` as an environment secret.
+Protect this repository's `main` branch with the stable `CI and security gate` check from `.github/workflows/pr-check.yml`; that job fails closed when any prerequisite quality, build, or security control fails. Require pull requests, at least one CODEOWNER approval, stale-review dismissal, last-push approval, and resolved review conversations. Keep the default `GITHUB_TOKEN` permission read-only and allow only approved, full-SHA-pinned actions. The exact settings are in `github-rulesets.md`.
+
+Manual runs of `Build and stage release` are rejected unless launched from `main`. They repeat CI and security checks, publish full-Git-SHA images, and may update staging when the staging promotion feature flag is enabled. They cannot promote production.
 
 ## External Uptime
 
-The `External production uptime` GitHub Actions workflow checks `https://opsforge.birajadhikari49.com.np/api/health` every ten minutes from outside the cluster. Enable GitHub failed-workflow email notifications. This detects total EC2 and cluster outages that in-cluster Prometheus cannot report; a dedicated synthetic-monitoring vendor can replace it later if tighter intervals are required.
+GitHub Actions does not run a scheduled uptime workflow. Configure an independent synthetic-monitoring service and external alert path before relying on this platform for a production SLO.

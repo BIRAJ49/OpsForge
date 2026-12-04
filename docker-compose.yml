@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-opsforge}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opsforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-opsforge}
     volumes:
       - opsforge-postgres:/var/lib/postgresql/data
@@ -30,14 +30,31 @@ services:
     networks:
       - opsforge
 
+  migrate:
+    build:
+      context: ./backend
+    image: opsforge-backend:local
+    restart: "no"
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-opsforge}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-opsforge}
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - opsforge
+
   backend:
     build:
       context: ./backend
+    image: opsforge-backend:local
     restart: unless-stopped
     env_file:
       - ./backend/.env
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-opsforge}:${POSTGRES_PASSWORD:-opsforge}@postgres:5432/${POSTGRES_DB:-opsforge}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-opsforge}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-opsforge}
       REDIS_URL: redis://redis:6379/0
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
@@ -46,10 +63,14 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     expose:
       - "8000"
     networks:
-      - opsforge
+      opsforge:
+        aliases:
+          - opsforge-backend
 
   frontend:
     build:
@@ -60,7 +81,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "${OPSFORGE_HTTP_PORT:-80}:80"
+      - "${OPSFORGE_HTTP_PORT:-80}:8080"
     networks:
       - opsforge
 

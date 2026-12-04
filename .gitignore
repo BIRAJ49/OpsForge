@@ -11,6 +11,9 @@ deploy/k8s/opsforge/secret.yaml
 node_modules
 dist
 dist-ssr
+coverage/
+.coverage
+coverage.xml
 *.local
 backend/.env
 backend/.venv
@@ -18,7 +21,10 @@ backend/.pytest_cache
 backend/app/tests/__pycache__
 backend/app/**/__pycache__
 backend/alembic/**/__pycache__
+__pycache__/
+*.py[cod]
 backend/opsforge-dev.db
+backend/*.db
 
 # Terraform local data and state
 **/.terraform/*
@@ -30,6 +36,7 @@ tfplan-*
 **/tfplan-*
 *.tfvars
 *.tfvars.json
+terraform-plan-identity.txt
 crash.log
 crash.*.log
 override.tf

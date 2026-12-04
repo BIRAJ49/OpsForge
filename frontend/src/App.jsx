@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { MotionConfig, motion } from 'framer-motion'
 import { AppNav } from './components/layout/AppNav'
-import { Sidebar } from './components/layout/Sidebar'
-import { Button } from './components/ui/Button'
+import { WorkspaceLayout } from './components/layout/Sidebar'
+import { ButtonLink } from './components/ui/Button'
 import { Card, CardContent } from './components/ui/Card'
 import { api, unwrap } from './services/api'
+import { navigationPath } from './config/navigation'
 
 const LandingPage = lazy(() => import('./pages/saas/LandingPage'))
 const AuthPage = lazy(() => import('./pages/saas/AuthPage'))
@@ -76,11 +77,11 @@ function AuthRequired() {
     <Card className="mx-auto max-w-2xl">
       <CardContent>
         <p className="text-sm text-cyan-300">Login required</p>
-        <h1 className="mt-2 text-2xl font-bold text-white">Sign in to continue</h1>
+        <h1 className="page-title mt-2">Sign in to continue</h1>
         <p className="mt-3 text-sm leading-6 text-slate-400">
           Projects, deployments, Kubernetes resources, logs, incidents, security scans, and self-healing actions require an authenticated OpsForge account.
         </p>
-        <Link to="/login" className="mt-6 inline-flex"><Button>Login</Button></Link>
+        <ButtonLink to="/login" className="mt-6">Log in</ButtonLink>
       </CardContent>
     </Card>
   )
@@ -91,7 +92,7 @@ function AdminRequired({ user }) {
     <Card className="mx-auto max-w-2xl">
       <CardContent>
         <p className="text-sm text-purple-300">Admin only</p>
-        <h1 className="mt-2 text-2xl font-bold text-white">Platform admin access required</h1>
+        <h1 className="page-title mt-2">Platform admin access required</h1>
         <p className="mt-3 text-sm leading-6 text-slate-400">
           Current role: {user?.role || 'Guest'}. Admin accounts are seeded from backend environment variables.
         </p>
@@ -107,31 +108,6 @@ function ProtectedRoute({ user, admin = false, userOnly = false, children }) {
   return children
 }
 
-function DashboardLayout({ user, children }) {
-  return (
-    <div className="min-w-0 lg:pl-72">
-      <Sidebar role={user?.role || 'USER'} />
-      <div className="min-w-0 pb-24 lg:pb-0">{children}</div>
-    </div>
-  )
-}
-
-function UserWorkspace({ user, children }) {
-  return (
-    <ProtectedRoute user={user} userOnly>
-      <DashboardLayout user={user}>{children}</DashboardLayout>
-    </ProtectedRoute>
-  )
-}
-
-function AnyWorkspace({ user, children }) {
-  return (
-    <ProtectedRoute user={user}>
-      <DashboardLayout user={user}>{children}</DashboardLayout>
-    </ProtectedRoute>
-  )
-}
-
 function RouteTransitions({ user, onAuthenticated, onLogout }) {
   const location = useLocation()
 
@@ -140,67 +116,65 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
   }, [location.pathname])
 
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={location.pathname}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -8 }}
-        transition={{ duration: 0.18, ease: 'easeOut' }}
-      >
-        <Suspense fallback={<LoadingState />}>
-          <Routes location={location}>
-            <Route path="/" element={<LandingPage user={user} />} />
-            <Route path="/generate" element={user ? <UserWorkspace user={user}><GeneratorPage user={user} /></UserWorkspace> : <GeneratorPage user={user} />} />
-            <Route path="/result/:id" element={user ? <UserWorkspace user={user}><ResultPage /></UserWorkspace> : <ResultPage />} />
-            <Route path="/login" element={<AuthPage key="login" mode="login" onAuthenticated={onAuthenticated} />} />
-            <Route path="/signup" element={<AuthPage key="signup" mode="signup" onAuthenticated={onAuthenticated} />} />
-            <Route path="/forgot-password" element={<AuthPage key="forgot" mode="forgot" onAuthenticated={onAuthenticated} />} />
-            <Route path="/reset-password" element={<AuthPage key="reset" mode="reset" onAuthenticated={onAuthenticated} />} />
+    <motion.div
+      key={location.pathname}
+      initial={{ opacity: 0.7, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18, ease: 'easeOut' }}
+    >
+      <Suspense fallback={<LoadingState />}>
+        <Routes location={location}>
+          <Route path="/" element={<LandingPage user={user} />} />
+          <Route path="/generate" element={user ? <ProtectedRoute user={user} userOnly><GeneratorPage user={user} /></ProtectedRoute> : <GeneratorPage user={user} />} />
+          <Route path="/result/:id" element={user ? <ProtectedRoute user={user} userOnly><ResultPage /></ProtectedRoute> : <ResultPage />} />
+          <Route path="/login" element={<AuthPage key="login" mode="login" onAuthenticated={onAuthenticated} />} />
+          <Route path="/signup" element={<AuthPage key="signup" mode="signup" onAuthenticated={onAuthenticated} />} />
+          <Route path="/forgot-password" element={<AuthPage key="forgot" mode="forgot" onAuthenticated={onAuthenticated} />} />
+          <Route path="/reset-password" element={<AuthPage key="reset" mode="reset" onAuthenticated={onAuthenticated} />} />
 
-            <Route path="/dashboard" element={<UserWorkspace user={user}><UserDashboard user={user} /></UserWorkspace>} />
-            <Route path="/my-projects" element={<Navigate to="/app/projects" replace />} />
-            <Route path="/app" element={<Navigate to="/app/overview" replace />} />
-            <Route path="/app/overview" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Overview /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/projects" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Projects user={user} /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/create-project" element={<Navigate to="/generate" replace />} />
-            <Route path="/app/upload-project" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><UploadProject /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/project-analysis" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><ProjectAnalysis /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/projects/:projectId/analysis" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><ProjectAnalysis /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/devops-generator" element={<Navigate to="/app/project-analysis" replace />} />
-            <Route path="/app/connect-github" element={<ProtectedRoute user={user}><DashboardLayout user={user}><ConnectGitHub /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/generated-files" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><GeneratedFiles /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/generated-files/:fileId" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><GeneratedFilePreview /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/deployments" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Deployments /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/gitops" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><GitOps /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/kubernetes" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Kubernetes /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/monitoring" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Monitoring /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/logs" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Logs /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/incidents" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Incidents /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/healing-actions" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><HealingActions user={user} /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/ai-assistant" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><AIAssistant /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/security" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Security /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/infrastructure" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Infrastructure /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/app/settings" element={<ProtectedRoute user={user} userOnly><DashboardLayout user={user}><Settings /></DashboardLayout></ProtectedRoute>} />
-            <Route path="/profile" element={<AnyWorkspace user={user}><Profile user={user} onLogout={onLogout} /></AnyWorkspace>} />
+          <Route path="/dashboard" element={<ProtectedRoute user={user} userOnly><UserDashboard user={user} /></ProtectedRoute>} />
+          <Route path="/my-projects" element={<Navigate to="/app/projects" replace />} />
+          <Route path="/app" element={<Navigate to="/app/overview" replace />} />
+          <Route path="/app/overview" element={<ProtectedRoute user={user} userOnly><Overview /></ProtectedRoute>} />
+          <Route path="/app/projects" element={<ProtectedRoute user={user} userOnly><Projects user={user} /></ProtectedRoute>} />
+          <Route path="/app/create-project" element={<Navigate to="/generate" replace />} />
+          <Route path="/app/upload-project" element={<ProtectedRoute user={user} userOnly><UploadProject /></ProtectedRoute>} />
+          <Route path="/app/project-analysis" element={<ProtectedRoute user={user} userOnly><ProjectAnalysis /></ProtectedRoute>} />
+          <Route path="/app/projects/:projectId/analysis" element={<ProtectedRoute user={user} userOnly><ProjectAnalysis /></ProtectedRoute>} />
+          <Route path="/app/devops-generator" element={<Navigate to="/app/project-analysis" replace />} />
+          <Route path="/app/connect-github" element={<ProtectedRoute user={user}><ConnectGitHub /></ProtectedRoute>} />
+          <Route path="/app/generated-files" element={<ProtectedRoute user={user} userOnly><GeneratedFiles /></ProtectedRoute>} />
+          <Route path="/app/generated-files/:fileId" element={<ProtectedRoute user={user} userOnly><GeneratedFilePreview /></ProtectedRoute>} />
+          <Route path="/app/deployments" element={<ProtectedRoute user={user} userOnly><Deployments /></ProtectedRoute>} />
+          <Route path="/app/gitops" element={<ProtectedRoute user={user} userOnly><GitOps /></ProtectedRoute>} />
+          <Route path="/app/kubernetes" element={<ProtectedRoute user={user} userOnly><Kubernetes /></ProtectedRoute>} />
+          <Route path="/app/monitoring" element={<ProtectedRoute user={user} userOnly><Monitoring /></ProtectedRoute>} />
+          <Route path="/app/logs" element={<ProtectedRoute user={user} userOnly><Logs /></ProtectedRoute>} />
+          <Route path="/app/incidents" element={<ProtectedRoute user={user} userOnly><Incidents /></ProtectedRoute>} />
+          <Route path="/app/healing-actions" element={<ProtectedRoute user={user} userOnly><HealingActions user={user} /></ProtectedRoute>} />
+          <Route path="/app/ai-assistant" element={<ProtectedRoute user={user} userOnly><AIAssistant /></ProtectedRoute>} />
+          <Route path="/app/security" element={<ProtectedRoute user={user} userOnly><Security /></ProtectedRoute>} />
+          <Route path="/app/infrastructure" element={<ProtectedRoute user={user} userOnly><Infrastructure /></ProtectedRoute>} />
+          <Route path="/app/settings" element={<ProtectedRoute user={user} userOnly><Settings /></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute user={user}><Profile user={user} onLogout={onLogout} /></ProtectedRoute>} />
 
-            <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-            <Route path="/admin/dashboard" element={<ProtectedRoute user={user} admin><AdminDashboard /></ProtectedRoute>} />
-            <Route path="/admin/user-management" element={<ProtectedRoute user={user} admin><UserManagement /></ProtectedRoute>} />
-            <Route path="/admin/generated-projects" element={<ProtectedRoute user={user} admin><SaasAdminProjects /></ProtectedRoute>} />
-            <Route path="/admin/system-usage" element={<ProtectedRoute user={user} admin><SystemUsage /></ProtectedRoute>} />
-            <Route path="/admin/audit-logs" element={<ProtectedRoute user={user} admin><AdminAuditLogs /></ProtectedRoute>} />
-            <Route path="/admin/*" element={<Navigate to="/admin/dashboard" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
-      </motion.div>
-    </AnimatePresence>
+          <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="/admin/dashboard" element={<ProtectedRoute user={user} admin><AdminDashboard /></ProtectedRoute>} />
+          <Route path="/admin/user-management" element={<ProtectedRoute user={user} admin><UserManagement /></ProtectedRoute>} />
+          <Route path="/admin/generated-projects" element={<ProtectedRoute user={user} admin><SaasAdminProjects /></ProtectedRoute>} />
+          <Route path="/admin/system-usage" element={<ProtectedRoute user={user} admin><SystemUsage /></ProtectedRoute>} />
+          <Route path="/admin/audit-logs" element={<ProtectedRoute user={user} admin><AdminAuditLogs /></ProtectedRoute>} />
+          <Route path="/admin/*" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </motion.div>
   )
 }
 
 function AppShell() {
   const navigate = useNavigate()
+  const pathname = navigationPath(useLocation().pathname)
   const [user, setUser] = useState(() => {
     const stored = localStorage.getItem('opsforge_user')
     return stored ? JSON.parse(stored) : null
@@ -255,13 +229,27 @@ function AppShell() {
     )
   }
 
+  const workspace = user && (
+    pathname === '/profile' || pathname === '/dashboard' || pathname === '/generate' ||
+    pathname === '/app' || pathname.startsWith('/app/') || pathname.startsWith('/result/') ||
+    (user.role === 'ADMIN' && (pathname === '/admin' || pathname.startsWith('/admin/')))
+  )
+  const content = <RouteTransitions user={user} onAuthenticated={handleAuthenticated} onLogout={logout} />
+
   return (
-    <div className="min-h-screen">
+    <div className={workspace ? 'min-h-screen' : 'public-shell'}>
+      <a className="skip-link" href="#main-content" data-lenis-prevent>Skip to content</a>
       <GlobalActivityIndicator />
-      <AppNav user={user} onLogout={logout} />
-      <main className="min-h-[calc(100vh-4rem)] w-full min-w-0 px-4 py-6 sm:px-5 lg:px-6">
-        <RouteTransitions user={user} onAuthenticated={handleAuthenticated} onLogout={logout} />
-      </main>
+      {workspace ? (
+        <WorkspaceLayout user={user} onLogout={logout}>{content}</WorkspaceLayout>
+      ) : (
+        <>
+          <AppNav user={user} onLogout={logout} />
+          <main id="main-content" tabIndex={-1} className={pathname === '/' ? undefined : 'public-content'}>
+            {content}
+          </main>
+        </>
+      )}
     </div>
   )
 }
@@ -269,7 +257,9 @@ function AppShell() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AppShell />
+      <MotionConfig reducedMotion="user">
+        <AppShell />
+      </MotionConfig>
     </BrowserRouter>
   )
 }

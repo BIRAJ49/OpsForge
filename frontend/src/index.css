@@ -1,58 +1,209 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
+
+  --color-slate-50: #f3f8fc;
+  --color-slate-100: #edf4fa;
+  --color-slate-200: #dce8f2;
+  --color-slate-300: #c1d3e3;
+  --color-slate-400: #acbfd1;
+  --color-slate-500: #9ab1c7;
+  --color-slate-600: #7792ab;
+  --color-slate-700: #3f5f7c;
+  --color-slate-800: #294660;
+  --color-slate-900: #102d47;
+  --color-slate-950: #03203d;
+
+  --color-cyan-50: #f3faff;
+  --color-cyan-100: #e2f1fc;
+  --color-cyan-200: #bddcf2;
+  --color-cyan-300: #9bc8e7;
+  --color-cyan-400: #639cc5;
+  --color-cyan-500: #5489af;
+  --color-cyan-600: #437497;
+  --color-cyan-700: #345e7e;
+  --color-cyan-800: #244660;
+  --color-cyan-900: #19344e;
+  --color-cyan-950: #0b243b;
+
+  --color-rose-100: #ffe4e5;
+  --color-rose-200: #ffc4c6;
+  --color-rose-300: #ff9d9f;
+  --color-rose-400: #eb2f33;
+  --color-rose-500: #d9232d;
+}
+
+:root {
+  color-scheme: dark;
+  --forge-navy: #03203d;
+  --forge-primary: #639cc5;
+  --forge-danger: #eb2f33;
+  --forge-bg: var(--forge-navy);
+  --forge-sidebar: #061b31;
+  --forge-surface: #102d47;
+  --forge-surface-raised: #153650;
+  --forge-rule: #294660;
+  --forge-strong-rule: #426382;
+  --forge-text: #f3f8fc;
+  --forge-muted: #acbfd1;
+  --forge-accent: #9bc8e7;
+  --forge-accent-hover: #8bbadd;
+  --forge-ink: var(--forge-navy);
+  --forge-radius: 14px;
+  --forge-topbar-height: 66px;
+}
+
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background:
-    linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px),
-    linear-gradient(180deg, #08111f 0%, #0f172a 42%, #090f1d 100%);
-  background-size: 42px 42px, 42px 42px, auto;
-  color: #e5e7eb;
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+  background: var(--forge-bg);
+  color: var(--forge-text);
+  font-family: var(--font-sans);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
-#root {
-  min-height: 100svh;
+#root { min-height: 100svh; }
+::selection { background: color-mix(in srgb, var(--forge-primary) 40%, transparent); color: #fff; }
+:focus-visible { outline: 2px solid var(--forge-accent); outline-offset: 3px; }
+main[tabindex="-1"]:focus { outline: none; }
+a, button, summary { -webkit-tap-highlight-color: #639cc533; }
+button:not(:disabled), summary { cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+
+.custom-scrollbar { scrollbar-width: thin; scrollbar-color: var(--forge-strong-rule) transparent; }
+.recharts-cartesian-axis-tick-value { fill: var(--forge-muted); }
+.recharts-default-tooltip { color: var(--forge-text); }
+.skip-link {
+  position: fixed;
+  z-index: 110;
+  inset: 10px auto auto 10px;
+  padding: .65rem 1rem;
+  border-radius: 8px;
+  background: var(--forge-accent);
+  color: var(--forge-ink);
+  transform: translateY(-150%);
+}
+.skip-link:focus { transform: none; }
+
+@layer components {
+  .forge-button {
+    --button-bg: transparent;
+    --button-hover: var(--forge-surface-raised);
+    --button-text: var(--forge-text);
+    --button-border: transparent;
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    gap: .52rem;
+    padding-inline: 1rem;
+    border: 1px solid var(--button-border);
+    border-radius: 9px;
+    background-color: var(--button-bg);
+    color: var(--button-text);
+    font-size: .875rem;
+    font-weight: 630;
+    line-height: 1.2;
+    text-align: center;
+    text-decoration: none;
+    transition: background-color 170ms, border-color 170ms, color 170ms, box-shadow 170ms, transform 170ms;
+  }
+
+  .forge-button:not(:disabled):hover { background-color: var(--button-hover); }
+  .forge-button:not(:disabled):active { transform: scale(.97); }
+  .forge-button:disabled { cursor: not-allowed; opacity: .55; }
+  .forge-button--sm { min-height: 2.25rem; padding-inline: .75rem; }
+  .forge-button--md { min-height: 2.5rem; }
+  .forge-button--lg { min-height: 3.125rem; padding-inline: 1.25rem; }
+  .forge-button--icon { width: 2.5rem; height: 2.5rem; padding: 0; }
+  .forge-button--primary {
+    --button-bg: var(--forge-action, var(--forge-primary));
+    --button-hover: var(--forge-accent-hover);
+    --button-text: var(--forge-action-text, var(--forge-ink));
+    --button-border: #ffffff24;
+    box-shadow: inset 0 1px #ffffff47, 0 2px 5px #0003;
+  }
+
+  .forge-button--primary:not(:disabled):hover { box-shadow: 0 3px 20px color-mix(in srgb, var(--forge-accent) 20%, transparent); }
+  .forge-button--secondary { --button-bg: var(--forge-surface); --button-border: var(--forge-strong-rule); }
+  .forge-button--secondary:not(:disabled):hover { border-color: var(--forge-muted); }
+  .forge-button--ghost { --button-text: var(--forge-muted); }
+  .forge-button--ghost:not(:disabled):hover { color: var(--forge-text); }
+  .forge-button--danger { --button-bg: var(--forge-danger-bg, #4c2436); --button-hover: var(--forge-danger-hover, #65283b); --button-text: var(--forge-danger-text, #ffe4e5); --button-border: var(--forge-danger); }
+  .forge-button--warning { --button-bg: #382d19; --button-hover: #4a3a1f; --button-text: #ffe0a1; --button-border: #6c5530; }
+
+  .forge-button-feedback { display: none; }
+  .forge-button-icon, .forge-button-spinner { width: 1rem; height: 1rem; flex: none; }
+  .forge-button-spinner {
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+
+  .forge-card {
+    min-width: 0;
+    border: 1px solid var(--forge-rule);
+    border-radius: var(--forge-radius);
+    background: var(--forge-surface);
+    box-shadow: 0 1px 2px #0003;
+  }
+
+  .forge-card-interactive { transition: border-color 180ms, background-color 180ms, transform 180ms; }
+  .forge-card-interactive:hover { border-color: var(--forge-strong-rule); background-color: var(--forge-surface-raised); transform: translateY(-2px); }
+  .forge-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: 1.15rem 1.25rem;
+    border-bottom: 1px solid var(--forge-rule);
+  }
+
+  .forge-card-header h2 { color: var(--forge-text); font-weight: 650; line-height: 1.35; }
+  .forge-card-header p { margin-top: .35rem; color: var(--forge-muted); font-size: .875rem; line-height: 1.55; }
+  .forge-card-content { padding: 1.25rem; }
+
+  .forge-table { overflow: hidden; border: 1px solid var(--forge-rule); border-radius: 11px; }
+  .forge-table thead { background: var(--forge-bg); color: var(--forge-muted); text-transform: none; font-size: .8125rem; letter-spacing: 0; }
+  .forge-table tbody tr { transition: background-color 150ms; }
+  .forge-table tbody tr:hover { background: var(--forge-surface-raised); }
+  .forge-badge { min-height: 1.55rem; padding-block: .125rem; padding-inline: .52rem; line-height: 1.35; }
+  .forge-dialog { border: 1px solid var(--forge-strong-rule); border-radius: var(--forge-radius); box-shadow: 0 30px 100px #000a; }
 }
 
-* {
-  box-sizing: border-box;
-}
+.forge-dialog { position: fixed; overflow: hidden; background: var(--forge-sidebar); color: var(--forge-text); }
+.forge-dialog-centered { inset: 0; width: min(calc(100% - 2rem), 42rem); max-height: calc(100dvh - 2rem); margin: auto; }
+.forge-dialog-drawer { inset: 0 0 0 auto; width: min(100%, 56rem); height: 100dvh; max-height: none; margin: 0; border-radius: 0; }
+.forge-dialog-layout { display: flex; flex-direction: column; max-height: calc(100dvh - 2rem); }
+.forge-dialog-drawer .forge-dialog-layout { height: 100%; max-height: none; }
+.forge-dialog[open] { animation: dialog-enter 190ms ease-out both; }
+.forge-dialog::backdrop { background: #020e1cb8; backdrop-filter: blur(3px); }
+@keyframes dialog-enter { from { opacity: 0; transform: translateY(7px) scale(.99); } to { opacity: 1; transform: none; } }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
+:where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) { accent-color: var(--forge-accent); }
+:where(select:not([multiple])) {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--forge-muted) 50%), linear-gradient(135deg, var(--forge-muted) 50%, transparent 50%);
+  background-position: right 16px center, right 11px center;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
 }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--forge-accent); }
 
-::selection {
-  background: rgba(34, 211, 238, 0.28);
-}
-
-.custom-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: #475569 transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #475569;
-  border-radius: 999px;
-}
-
-.recharts-cartesian-axis-tick-value {
-  fill: #94a3b8;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+  .animate-spin, .forge-button-spinner { animation: none !important; }
 }

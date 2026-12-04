@@ -1,0 +1,325 @@
+.infrastructure-page {
+  container: infrastructure / inline-size;
+  min-width: 0;
+}
+
+.infrastructure-overview,
+.infrastructure-panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--forge-rule);
+  border-radius: 10px;
+  background: var(--forge-surface);
+}
+
+.infrastructure-health {
+  padding: 1rem 1.2rem;
+  background: var(--forge-text);
+  color: #f5f6fa;
+}
+
+.infrastructure-health h2,
+.infrastructure-health-state {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.infrastructure-health svg {
+  flex: none;
+  color: var(--forge-highlight);
+}
+
+.infrastructure-resource-total {
+  margin-top: .25rem;
+  font: 670 2.7rem/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.infrastructure-meter {
+  height: 5px;
+  margin: .8rem 0 .65rem;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #637784;
+}
+
+.infrastructure-meter span {
+  display: block;
+  height: 100%;
+  background: var(--forge-highlight);
+}
+
+.infrastructure-compliance {
+  margin-top: .2rem;
+  color: #c3d2de;
+  font-size: .78rem;
+}
+
+.infrastructure-services {
+  min-width: 0;
+  padding: 1rem 1.2rem;
+}
+
+.infrastructure-services-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  padding-bottom: .7rem;
+  border-bottom: 1px solid var(--forge-rule);
+}
+
+.infrastructure-services-header h3 {
+  font-size: .95rem;
+  font-weight: 650;
+}
+
+.infrastructure-services-header p {
+  color: var(--forge-muted);
+  font-size: .75rem;
+}
+
+.infrastructure-services ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.infrastructure-services li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  align-items: center;
+  gap: .18rem .5rem;
+  padding: .8rem .3rem;
+  font-size: .8125rem;
+  font-weight: 610;
+  line-height: 1.25;
+}
+
+.infrastructure-services li svg {
+  color: var(--forge-accent);
+}
+
+.infrastructure-services li small {
+  grid-column: 2;
+  color: var(--metric-green);
+  font-size: .75rem;
+  font-weight: 520;
+}
+
+.infrastructure-details {
+  display: grid;
+  align-items: start;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.infrastructure-panel-header {
+  padding: .9rem 1.1rem;
+}
+
+.infrastructure-panel-header h2 {
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  font-weight: 670;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+
+.infrastructure-panel-header p,
+.infrastructure-cost p {
+  margin-top: .35rem;
+  color: var(--forge-muted);
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+
+.infrastructure-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+.infrastructure-table thead {
+  background: var(--forge-bg);
+  color: var(--forge-muted);
+  font-size: .75rem;
+}
+
+.infrastructure-table :is(th, td) {
+  padding: .65rem clamp(.4rem, 1.65cqi, 1.1rem);
+  border-top: 1px solid var(--forge-rule);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.infrastructure-table th:first-child {
+  width: 33%;
+  padding-inline-start: clamp(.65rem, 1.65cqi, 1.1rem);
+  font-weight: 640;
+}
+
+.infrastructure-table :is(th, td):last-child {
+  padding-inline-end: clamp(.65rem, 1.65cqi, 1.1rem);
+  text-align: end;
+}
+
+.infrastructure-table tbody td {
+  color: var(--forge-muted);
+}
+
+.infrastructure-table .forge-badge {
+  padding-inline: .35rem;
+  font-size: .6875rem;
+}
+
+.infrastructure-preview-header {
+  display: flex;
+  align-items: flex-start;
+  gap: .65rem;
+}
+
+.infrastructure-preview-header svg {
+  flex: none;
+  margin-top: .08rem;
+  color: var(--forge-accent);
+}
+
+.infrastructure-plan-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 1.1rem .8rem;
+  border-block: 1px solid var(--forge-rule);
+}
+
+.infrastructure-plan-totals > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .1rem;
+  padding: .6rem .65rem;
+}
+
+.infrastructure-plan-totals > div + div {
+  border-inline-start: 1px solid var(--forge-rule);
+}
+
+.infrastructure-plan-totals dt {
+  color: var(--forge-muted);
+  font-size: .75rem;
+}
+
+.infrastructure-plan-totals dd {
+  order: -1;
+  font: 670 1.4rem/1.1 var(--font-display);
+}
+
+.infrastructure-plan-totals > div:first-child dd { color: var(--metric-green); }
+.infrastructure-plan-totals > div:nth-child(2) dd { color: var(--metric-amber); }
+
+.infrastructure-preview {
+  margin: 0 1.1rem 1rem;
+  padding: .8rem .85rem;
+  border-radius: 6px;
+  background: #141e27;
+  color: #e1ebf4;
+  font: .8125rem/1.65 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.infrastructure-add { color: #88e4c0; }
+.infrastructure-change { color: #ffda91; }
+
+.infrastructure-cost {
+  display: flex;
+  gap: .6rem;
+  padding: .85rem 1.1rem;
+  border-top: 1px solid #eeddbf;
+  background: #fcf5e8;
+  color: #694410;
+}
+
+.infrastructure-cost svg {
+  flex: none;
+  margin-top: .15rem;
+}
+
+.infrastructure-cost h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .15rem .6rem;
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.infrastructure-cost small {
+  font-size: .725rem;
+  font-weight: 500;
+}
+
+.infrastructure-cost p {
+  color: inherit;
+}
+
+@container infrastructure (max-width: 36rem) {
+  .infrastructure-table :is(th, td):last-child {
+    width: 5.15rem;
+    padding-inline-start: .25rem;
+    font-size: .75rem;
+  }
+}
+
+@container infrastructure (min-width: 33rem) {
+  .infrastructure-overview {
+    display: grid;
+    grid-template-columns: minmax(12.75rem, 24%) minmax(0, 1fr);
+  }
+
+  .infrastructure-services ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container infrastructure (min-width: 49rem) {
+  .infrastructure-details {
+    grid-template-columns: minmax(0, 1fr) minmax(21.5rem, 39%);
+  }
+
+  .infrastructure-services ul {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container infrastructure (min-width: 62rem) {
+  .infrastructure-services ul {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    padding-top: .6rem;
+  }
+
+  .infrastructure-services li {
+    grid-template-columns: minmax(0, 1fr);
+    padding: .55rem .65rem;
+  }
+
+  .infrastructure-services li + li {
+    border-inline-start: 1px solid var(--forge-rule);
+  }
+
+  .infrastructure-services li svg {
+    margin-bottom: .4rem;
+  }
+
+  .infrastructure-services li small {
+    grid-column: auto;
+  }
+}

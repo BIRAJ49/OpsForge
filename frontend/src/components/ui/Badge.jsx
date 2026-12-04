@@ -11,7 +11,7 @@ const toneMap = {
 export function Badge({ children, tone = 'slate', className = '' }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${toneMap[tone]} ${className}`}
+      className={`forge-badge inline-flex items-center rounded-full border text-xs font-semibold ${toneMap[tone]} ${className}`}
     >
       {children}
     </span>

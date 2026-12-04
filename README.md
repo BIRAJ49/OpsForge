@@ -2,7 +2,8 @@
 
 OpsForge is a DevOps dashboard for creating or uploading projects, checking the stack, generating deployment files, pushing them to GitHub, deploying with Argo CD, and keeping an eye on Kubernetes, logs, scans, and incidents.
 
-Live deployment:
+Legacy deployment endpoint (the current single-node target may be intentionally
+stopped and is not the production-grade target described below):
 
 ```text
 https://opsforge.birajadhikari49.com.np
@@ -28,6 +29,12 @@ https://opsforge.birajadhikari49.com.np
 - Admin dashboard for user management, project visibility, usage, and audit logs
 - GitHub Actions workflow for OpsForge image builds and deployment
 - Custom domain and HTTPS using cert-manager and Let's Encrypt
+
+The feature list above describes implemented application capabilities and the
+legacy K3s deployment. The production delivery architecture is implemented in
+this working tree and in the separate `BIRAJ49/OpsForge-GitOps` repository, but
+it is not active until the documented repository settings, secrets, first new
+release, and Argo CD cutover have been completed.
 
 ## Screenshots
 
@@ -75,7 +82,7 @@ Each generated file has an isolated preview page with copy and download actions.
 
 ### GitHub Actions CI/CD
 
-OpsForge includes a GitHub Actions pipeline that tests the backend, builds the frontend, builds Docker images, pushes them to GHCR, and updates the K3s deployment on EC2.
+OpsForge includes a GitHub Actions pipeline that tests the application, builds each image once, approves the exact image archives through one centralized security gate, publishes only those archives to GHCR with SBOMs and attestations, and opens a reviewed digest-only GitOps promotion pull request.
 
 ![OpsForge GitHub Actions CI/CD deployment](screenshoot/08-github-actions-cd.png)
 
@@ -105,28 +112,36 @@ OpsForge has a GitHub Actions workflow for this repo:
 
 - Runs backend tests
 - Builds the frontend
-- Builds backend and frontend Docker images
-- Pushes images to GitHub Container Registry
-- Tags images with `latest` and the commit SHA
+- Builds backend and frontend images once in an unprivileged job
+- Runs dependency, SonarQube, secret, IaC, and container scanning behind one fail-closed `CI and security gate`
+- Passes immutable artifact IDs, SHA-256 checksums, and SBOMs in a verified release bundle
+- Pushes only the scanned image archives to GitHub Container Registry; release never rebuilds
+- Publishes commit-SHA images and promotes immutable digests
+- Generates CycloneDX SBOMs and build attestations
+- Opens or updates a reviewed staging-only GitOps promotion pull request
 
 Workflow file:
 
 ```text
-.github/workflows/opsforge-ci-cd.yml
+.github/workflows/pr-check.yml
+.github/workflows/build.yml
 ```
 
 Images:
 
 ```text
-ghcr.io/biraj49/opsforge-backend:latest
-ghcr.io/biraj49/opsforge-frontend:latest
+ghcr.io/biraj49/opsforge-backend:<commit-sha>
+ghcr.io/biraj49/opsforge-frontend:<commit-sha>
 ```
 
-The deployment flow pushes images to GHCR, then updates Kubernetes through a restart or Argo CD sync.
+The release workflow never writes application state directly to the cluster. It pushes verified images to GHCR and can open a digest-only staging pull request in the dedicated GitOps repository; Argo CD reconciles merged Git state. Production requires a later, reviewed promotion of the same digest. GitHub Actions does not run scheduled scanners or uptime checks; use independent synthetic monitoring for production availability.
 
 ## GitOps And Kubernetes
 
-OpsForge runs on EC2 using K3s and Nginx Ingress. Argo CD is installed in the cluster and is used to register and sync generated applications.
+The legacy deployment runs on EC2 using K3s and Nginx Ingress. The canonical
+OpsForge desired state now lives in `BIRAJ49/OpsForge-GitOps` under
+`applications/opsforge`; Argo CD, rather than this application's API or GitHub
+Actions, is the normal deployment authority.
 
 Completed capabilities:
 
@@ -143,13 +158,17 @@ The cluster includes:
 
 - Prometheus for metrics
 - Grafana for dashboards
-- Loki and Promtail for logs
+- Loki and Grafana Alloy for logs
 
 OpsForge also has monitoring pages for cluster metrics and workload data.
 
 ## Security Scanning
 
-Trivy is used for image scanning. Results show severity, target, recommendation, and status.
+The GitHub Actions `CI and security gate` centralizes dependency, SonarQube,
+workflow, secret, IaC, and exact-image scanning. Main releases repeat the
+checks, create validated CycloneDX SBOMs, and publish only the scanned image
+archives. The production backend does not embed Trivy; its optional synchronous
+scan endpoint is disabled until it can run in an isolated worker.
 
 ## Incident Analysis And Healing
 
@@ -238,8 +257,13 @@ http://localhost:5173
 ```bash
 cd backend
 cp .env.example .env
-docker compose up --build
 ```
+
+Set `POSTGRES_PASSWORD` in `backend/.env` to a unique password, then run
+`docker compose up --build` from `backend/`. For the full stack, copy the root
+`.env.example` to `.env` and set `POSTGRES_PASSWORD` there. Keep
+`backend/.env` for the backend settings, then run the same command from the
+repository root.
 
 Backend API runs at:
 
@@ -263,13 +287,14 @@ Platform namespace:
 opsforge-system
 ```
 
-Main deployment resources are stored in:
+The application-repository resources below are a temporary compatibility copy
+for the existing root and must not receive new releases:
 
 ```text
 deploy/k8s/opsforge/
 ```
 
-To restart the deployed platform after pushing new images:
+Emergency restarts create runtime drift and are not a release mechanism. Normal rollback or redeployment is a reviewed Git revert or digest change in the GitOps repository. If an operator performs an emergency restart, record it and verify that Argo CD returns the application to `Synced` and `Healthy`:
 
 ```bash
 kubectl rollout restart deployment/opsforge-backend -n opsforge-system
@@ -304,12 +329,23 @@ SMTP_FROM_EMAIL
 
 ## Remaining Work
 
-- Add final screenshots for GitHub Actions, Argo CD, Kubernetes, monitoring, Trivy, incidents, healing, admin pages, and audit logs
-- Polish generated app deployment templates for every stack type
-- Make GitOps image tag updates fully automatic
-- Add deeper Grafana/Loki embeds or links inside OpsForge
-- Add cloud cost visibility later
-- Record final demo video
+- Merge and protect both repositories with the exact required aggregate checks,
+  CODEOWNER review, stale-review dismissal, resolved conversations, and no
+  administrator bypass.
+- Configure SonarQube, the repository-scoped GitHub App, private GHCR read
+  access, AWS Secrets Manager values, workload identity, and Argo private-repo
+  credentials; disable the external GitGuardian PR check if one visible gate is
+  required.
+- Produce the first new scanned/attested release, validate it in staging, and
+  promote the exact digests through a reviewed production GitOps PR.
+- Perform the documented non-cascading Argo ownership/data cutover. Only then
+  remove the legacy `deploy/k8s` and GitOps `production/` compatibility trees.
+- Replace or explicitly accept the stopped single-node, local-storage platform;
+  a genuine production target needs multi-zone compute, managed PostgreSQL and
+  Redis, off-node telemetry, and tested backup/restore.
+- Remove routine direct Argo/Kubernetes mutation from the dashboard and harden
+  generated delivery templates before treating user-generated workloads as
+  trusted production artifacts.
 
 ## Project Summary
 

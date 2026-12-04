@@ -3,7 +3,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: opsforge
-      POSTGRES_PASSWORD: opsforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: opsforge
     ports:
       - "5432:5432"
@@ -20,12 +20,26 @@ services:
     ports:
       - "6379:6379"
 
-  backend:
+  migrate:
     build: .
+    image: opsforge-backend:local
+    restart: "no"
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://opsforge:opsforge@postgres:5432/opsforge
+      DATABASE_URL: postgresql://opsforge:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/opsforge
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build: .
+    image: opsforge-backend:local
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://opsforge:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/opsforge
       REDIS_URL: redis://redis:6379/0
     ports:
       - "8000:8000"
@@ -34,6 +48,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   opsforge-postgres:

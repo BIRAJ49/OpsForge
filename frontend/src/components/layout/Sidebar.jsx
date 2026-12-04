@@ -1,85 +1,135 @@
-import { NavLink } from 'react-router-dom'
-import { FileCode2, ShieldCheck } from 'lucide-react'
-import { useLocation } from 'react-router-dom'
-import { adminNavItems, canAccess, userNavItems } from '../../config/navigation'
+import { useEffect, useRef } from 'react'
+import { ChevronDown, ChevronRight, CircleUserRound, GitFork, LogOut, Menu, Plus, ShieldCheck, X } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { motion } from 'framer-motion'
+import { adminNavItems, canAccess, navigationPath, userNavGroups } from '../../config/navigation'
+import { Button, ButtonLink } from '../ui/Button'
+import { Brand } from './AppNav'
 
-export function Sidebar({ role }) {
-  const location = useLocation()
-  const isAdminMode = location.pathname.startsWith('/admin')
-  const allItems = isAdminMode ? adminNavItems : userNavItems
-  const navItems = allItems.filter((item) => canAccess(role, item.minRole))
-  const subtitle = isAdminMode ? 'Admin Dashboard' : 'User Dashboard'
-  const footerText = isAdminMode ? 'Admin controls' : 'Healing actions'
-  const footerDetail = isAdminMode
-    ? 'Audit, policy, and cluster controls'
-    : '4 actions requested in the last 24h'
+const adminGroups = [['Platform', adminNavItems]]
+
+function NavGroups({ admin, role, onNavigate, indicator }) {
+  const pathname = navigationPath(useLocation().pathname)
+  const groups = (admin ? adminGroups : userNavGroups)
+    .map(([label, items]) => [label, items.filter(({ minRole }) => canAccess(role, minRole))])
+    .filter(([, items]) => items.length)
+  return (
+    <nav className="workspace-navigation custom-scrollbar" aria-label={admin ? 'Admin navigation' : 'Workspace navigation'}>
+      {groups.map(([label, items]) => (
+        <div className="workspace-nav-group" key={label}>
+          <p>{label}</p>
+          {items.map(({ name, path, icon: Icon }) => {
+            const active = pathname === path || pathname.startsWith(`${path}/`) ||
+              (path === '/app/projects' && pathname.startsWith('/result/'))
+            return (
+              <Link
+                key={path}
+                to={path}
+                onClick={onNavigate}
+                className={`workspace-nav-link${active ? ' is-current' : ''}`}
+                aria-current={active ? 'page' : undefined}
+              >
+                {active && <motion.span className="workspace-nav-indicator" layoutId={indicator} transition={{ type: 'spring', stiffness: 430, damping: 34 }} />}
+                <Icon size={17} aria-hidden="true" />
+                <span>{name}</span>
+              </Link>
+            )
+          })}
+        </div>
+      ))}
+    </nav>
+  )
+}
+
+function SidebarContent({ admin, user, onNavigate, indicator }) {
+  const pathname = navigationPath(useLocation().pathname)
+  const viewingProfile = pathname === '/profile'
+  const profileLink = (
+    <Link
+      to="/profile"
+      onClick={onNavigate}
+      className={`workspace-account${viewingProfile ? ' is-current' : ''}`}
+      aria-current={viewingProfile ? 'page' : undefined}
+    >
+      <span className="workspace-avatar" aria-hidden="true">{(user.name || user.email || 'O').slice(0, 1).toUpperCase()}</span>
+      <span><strong>{user.name || 'My account'}</strong><small>Account profile</small></span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </Link>
+  )
 
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-72 border-r border-slate-800 bg-slate-950/90 backdrop-blur lg:block">
-        <div className="flex h-full flex-col">
-          <div className="flex h-20 items-center gap-3 border-b border-slate-800 px-6">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-cyan-400/40 bg-cyan-400/10">
-              <FileCode2 className="h-6 w-6 text-cyan-300" />
-            </div>
-            <div>
-              <p className="text-lg font-bold text-white">OpsForge</p>
-              <p className="text-xs text-slate-500">{subtitle}</p>
-            </div>
-          </div>
-          <div className="border-b border-slate-800 px-6 py-4">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Logged in as</p>
-            <div className="mt-2 flex items-center gap-2 rounded-md border border-slate-800 bg-slate-900/70 px-3 py-2">
-              <ShieldCheck className="h-4 w-4 text-cyan-300" />
-              <span className="text-sm font-medium text-slate-100">{role === 'ADMIN' ? 'Admin' : 'User'}</span>
-            </div>
-          </div>
-          <nav className="flex-1 overflow-y-auto px-3 py-5 custom-scrollbar">
-            {navItems.length ? navItems.map((item) => (
-              <NavLink
-                key={item.name}
-                to={item.path}
-                className={({ isActive }) =>
-                  `mb-1 flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition ${
-                    isActive || (item.path === '/app/projects' && location.pathname.startsWith('/result/'))
-                      ? 'border border-cyan-400/30 bg-cyan-400/10 text-cyan-100 shadow-lg shadow-cyan-950/20'
-                      : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
-                  }`
-                }
-              >
-                <item.icon className="h-4 w-4" />
-                {item.name}
-              </NavLink>
-            )) : (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
-                Admin dashboard access requires an admin account.
-              </div>
-            )}
-          </nav>
-          <div className="border-t border-slate-800 p-4">
-            <div className="rounded-lg border border-purple-400/20 bg-purple-400/10 p-4">
-              <p className="text-sm font-semibold text-purple-100">{footerText}</p>
-              <p className="mt-1 text-xs text-slate-400">{footerDetail}</p>
-            </div>
-          </div>
+      <div className="workspace-brand"><Brand /></div>
+      {admin && (
+        <div className="workspace-context">
+          <span className="workspace-context-icon" aria-hidden="true"><ShieldCheck size={18} /></span>
+          <div><strong>Admin console</strong><small>Platform management</small></div>
         </div>
-      </aside>
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex gap-2 overflow-x-auto border-t border-slate-800 bg-slate-950/95 px-3 py-2 backdrop-blur lg:hidden custom-scrollbar">
-        {navItems.map((item) => (
-          <NavLink
-            key={item.name}
-            to={item.path}
-            className={({ isActive }) =>
-              `flex min-w-fit flex-col items-center gap-1 rounded-md px-3 py-2 text-[11px] ${
-                isActive || (item.path === '/app/projects' && location.pathname.startsWith('/result/')) ? 'bg-cyan-400/10 text-cyan-100' : 'text-slate-500'
-              }`
-            }
-          >
-            <item.icon className="h-4 w-4" />
-            {item.name}
-          </NavLink>
-        ))}
-      </nav>
+      )}
+      <NavGroups admin={admin} role={user.role} onNavigate={onNavigate} indicator={indicator} />
+      <div className="workspace-sidebar-footer">{profileLink}</div>
     </>
+  )
+}
+
+export function WorkspaceLayout({ user, onLogout, children }) {
+  const admin = user.role === 'ADMIN'
+  const pathname = navigationPath(useLocation().pathname)
+  const drawer = useRef(null)
+  const account = useRef(null)
+  const items = admin ? adminNavItems : userNavGroups.flatMap(([, group]) => group)
+  const page = items.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))?.name || (
+    pathname === '/profile' ? 'Profile' : pathname.startsWith('/result/') ? 'Project result' :
+      pathname === '/app/connect-github' ? 'Connect GitHub' : pathname === '/app/upload-project' ? 'Upload project' : 'Overview'
+  )
+
+  useEffect(() => {
+    drawer.current?.close()
+    if (account.current) account.current.open = false
+  }, [pathname])
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 64rem)')
+    const closeDrawerOnDesktop = () => {
+      if (desktop.matches) drawer.current?.close()
+    }
+    desktop.addEventListener('change', closeDrawerOnDesktop)
+    return () => desktop.removeEventListener('change', closeDrawerOnDesktop)
+  }, [])
+
+  return (
+    <div className={`workspace-shell ${admin ? 'workspace-admin' : 'workspace-user'}`}>
+      <aside className="workspace-sidebar">
+        <SidebarContent admin={admin} user={user} indicator="desktop-nav" />
+      </aside>
+      <dialog className="workspace-drawer" ref={drawer} aria-label="Workspace menu">
+        <div className="workspace-drawer-content">
+          <Button size="icon" className="workspace-drawer-close" variant="ghost" type="button" onClick={() => drawer.current?.close()} aria-label="Close navigation" icon={X} />
+          <SidebarContent admin={admin} user={user} indicator="mobile-nav" onNavigate={() => drawer.current?.close()} />
+        </div>
+      </dialog>
+      <div className="workspace-main">
+        <header className="workspace-topbar">
+          <Button size="icon" variant="ghost" className="workspace-menu-trigger" type="button" onClick={() => drawer.current?.showModal()} aria-label="Open navigation" icon={Menu} />
+          <nav className="workspace-breadcrumb" aria-label="Breadcrumb">
+            <Link to={admin ? '/admin/dashboard' : '/dashboard'}>{admin ? 'Admin console' : 'Workspace'}</Link>
+            <ChevronRight size={14} aria-hidden="true" />
+            <span aria-current="page">{page}</span>
+          </nav>
+          <div className="workspace-topbar-actions">
+            {!admin && pathname !== '/dashboard' && <ButtonLink to="/generate" size="sm" icon={Plus} className="workspace-new-project">New project</ButtonLink>}
+            <details ref={account} className="workspace-account-menu">
+              <summary aria-label="Account menu"><span className="workspace-avatar" aria-hidden="true">{(user.name || user.email || 'O').slice(0, 1).toUpperCase()}</span><ChevronDown size={14} aria-hidden="true" /></summary>
+              <div>
+                <Link to="/profile" onClick={() => { account.current.open = false }}><CircleUserRound size={17} aria-hidden="true" /> Profile</Link>
+                <Link to="/app/connect-github" onClick={() => { account.current.open = false }}><GitFork size={17} aria-hidden="true" /> Connect GitHub</Link>
+                <button type="button" onClick={onLogout}><LogOut size={17} aria-hidden="true" /> Log out</button>
+              </div>
+            </details>
+          </div>
+        </header>
+        <main className="workspace-content" id="main-content" tabIndex={-1}>{children}</main>
+      </div>
+    </div>
   )
 }
