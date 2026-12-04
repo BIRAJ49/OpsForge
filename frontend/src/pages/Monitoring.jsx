@@ -63,7 +63,7 @@ export default function Monitoring() {
         setData(resourceUsageData)
       }
     }
-    loadMonitoring()
+    void loadMonitoring()
   }, [])
 
   return (

@@ -23,7 +23,7 @@ export default function AdminAuditLogs() {
         setMessage(apiErrorMessage(error, 'Could not load audit logs.'))
       }
     }
-    loadLogs()
+    void loadLogs()
   }, [])
 
   return (

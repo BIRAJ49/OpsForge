@@ -53,7 +53,7 @@ export default function Incidents() {
         setLoading(false)
       }
     }
-    loadIncidents()
+    void loadIncidents()
   }, [])
 
   async function runAction(incident, action) {

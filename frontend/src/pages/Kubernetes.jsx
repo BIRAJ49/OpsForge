@@ -49,7 +49,7 @@ export default function Kubernetes() {
         setPodRows(pods)
       }
     }
-    loadKubernetes()
+    void loadKubernetes()
   }, [])
 
   useEffect(() => {
@@ -63,7 +63,7 @@ export default function Kubernetes() {
         setProjects([])
       }
     }
-    loadProjects()
+    void loadProjects()
   }, [])
 
   async function loadPodLogs(row) {

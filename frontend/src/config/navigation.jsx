@@ -18,7 +18,11 @@ import {
   Wrench,
 } from 'lucide-react'
 
-export const navigationPath = (pathname) => pathname.replace(/\/+$/, '').toLowerCase() || '/'
+export function navigationPath(pathname) {
+  let end = pathname.length
+  while (end > 0 && pathname[end - 1] === '/') end -= 1
+  return pathname.slice(0, end).toLowerCase() || '/'
+}
 
 export const roleRank = {
   USER: 1,

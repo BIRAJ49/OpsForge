@@ -101,7 +101,7 @@ export default function Overview() {
         setSource('fallback')
       }
     }
-    loadOverview()
+    void loadOverview()
   }, [])
 
   const openIncidents = incidents.filter((incident) => incident.status !== 'resolved')

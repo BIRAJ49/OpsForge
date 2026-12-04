@@ -41,7 +41,7 @@ export default function Settings() {
         setGithubStatus(null)
       }
     }
-    loadStatus()
+    void loadStatus()
   }, [])
 
   async function connectGitHub() {

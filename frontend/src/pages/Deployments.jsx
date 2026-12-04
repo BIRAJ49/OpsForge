@@ -33,7 +33,7 @@ export default function Deployments() {
         setMessage(error.response?.data?.message || 'Could not load deployments')
       }
     }
-    loadDeployments()
+    void loadDeployments()
   }, [])
 
   async function deploymentAction(row, action) {

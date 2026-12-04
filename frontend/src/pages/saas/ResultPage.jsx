@@ -81,11 +81,13 @@ export default function ResultPage() {
           downloads: initialProject?.downloads || { zip: 0, pdf: 0 },
           createdAt: result.project?.created_at,
         })
+      } catch (error) {
+        setMessage(apiErrorMessage(error, 'Could not load the generated project.'))
       } finally {
         setLoading(false)
       }
     }
-    loadBackendResult()
+    void loadBackendResult()
   }, [id, initialProject])
 
   const fileEntries = useMemo(() => Object.entries(project?.files || {}), [project])
@@ -108,7 +110,8 @@ export default function ResultPage() {
     return (
       <Card className="mx-auto max-w-2xl">
         <CardContent>
-          <h1 className="page-title">Project not found</h1>
+          <h1 className="page-title">{message ? 'Project unavailable' : 'Project not found'}</h1>
+          {message && <p className="page-description" role="alert">{message}</p>}
           <p className="page-description">Generate a new project or open one from your project history.</p>
           <ButtonLink to="/generate" className="mt-5">Generate Project</ButtonLink>
         </CardContent>

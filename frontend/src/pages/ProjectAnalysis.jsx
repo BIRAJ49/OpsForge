@@ -61,7 +61,7 @@ export default function ProjectAnalysis() {
         setLoading(false)
       }
     }
-    load()
+    void load()
   }, [projectId])
 
   async function generate() {
