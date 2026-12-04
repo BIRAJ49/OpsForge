@@ -141,7 +141,7 @@ export default function UserDashboard({ user }) {
         setDashboard(null)
       }
     }
-    loadDashboard()
+    void loadDashboard()
   }, [])
 
   return (

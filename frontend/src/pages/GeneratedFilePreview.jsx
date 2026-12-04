@@ -25,7 +25,7 @@ export default function GeneratedFilePreview() {
         setLoading(false)
       }
     }
-    loadFile()
+    void loadFile()
   }, [fileId])
 
   async function copyFile() {

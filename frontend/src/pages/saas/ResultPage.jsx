@@ -85,7 +85,7 @@ export default function ResultPage() {
         setLoading(false)
       }
     }
-    loadBackendResult()
+    void loadBackendResult()
   }, [id, initialProject])
 
   const fileEntries = useMemo(() => Object.entries(project?.files || {}), [project])

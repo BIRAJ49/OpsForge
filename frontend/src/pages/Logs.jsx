@@ -53,7 +53,7 @@ export default function Logs() {
         setServices(['billing-api', 'checkout-service', 'api-gateway'])
       }
     }
-    loadServices()
+    void loadServices()
   }, [namespace, namespaces])
 
   useEffect(() => {
@@ -85,7 +85,7 @@ export default function Logs() {
         setLoading(false)
       }
     }
-    loadLogs()
+    void loadLogs()
   }, [filters, namespace, namespaces, refreshKey])
 
   return (
@@ -139,7 +139,7 @@ export default function Logs() {
               <span>{rows.length} {rows.length === 1 ? 'line' : 'lines'} loaded</span>
             </div>
           </div>
-          <div className="logs-terminal-viewport" role="region" aria-label="Log output" tabIndex={0} aria-busy={loading}>
+          <div className="logs-terminal-viewport" role="region" aria-label="Log output" aria-busy={loading}>
             {loading ? (
               <p className="logs-terminal-state" role="status">Loading logs…</p>
             ) : rows.length ? (

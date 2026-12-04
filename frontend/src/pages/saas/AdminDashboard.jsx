@@ -38,7 +38,7 @@ export default function AdminDashboard() {
         setApiNotice(apiErrorMessage(error, 'Admin API data is unavailable. Showing local generation telemetry.'))
       }
     }
-    loadAdminData()
+    void loadAdminData()
   }, [])
 
   return (

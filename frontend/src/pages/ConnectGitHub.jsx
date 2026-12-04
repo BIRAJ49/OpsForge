@@ -26,7 +26,7 @@ export default function ConnectGitHub() {
         setStatus(null)
       }
     }
-    loadStatus()
+    void loadStatus()
   }, [])
 
   async function connectGitHub() {

@@ -16,7 +16,7 @@ export default function AdminProjects() {
         setMessage(apiErrorMessage(error, 'Could not load user projects.'))
       }
     }
-    loadProjects()
+    void loadProjects()
   }, [])
 
   return (

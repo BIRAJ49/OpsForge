@@ -49,7 +49,7 @@ export default function Projects({ user, onLoginClick }) {
         setLoading(false)
       }
     }
-    loadProjects()
+    void loadProjects()
   }, [user])
 
   const requireAuth = (event) => {

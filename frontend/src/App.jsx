@@ -200,7 +200,7 @@ function AppShell() {
         setCheckingAuth(false)
       }
     }
-    loadUser()
+    void loadUser()
   }, [])
 
   async function logout() {

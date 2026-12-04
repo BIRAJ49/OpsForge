@@ -18,7 +18,7 @@ export default function SystemUsage() {
         setMessage(apiErrorMessage(error, 'Could not load backend usage. Showing local guest usage.'))
       }
     }
-    loadUsage()
+    void loadUsage()
   }, [])
 
   const guestGenerations = usage?.guest_generations ?? getGuestCount()

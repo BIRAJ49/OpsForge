@@ -45,7 +45,7 @@ export default function Infrastructure() {
         setTemplates(null)
       }
     }
-    loadTemplates()
+    void loadTemplates()
   }, [])
 
   const modules = templates ?? terraformModules
@@ -76,7 +76,7 @@ export default function Infrastructure() {
             <h3>AWS services</h3>
             <p>Sample inventory</p>
           </div>
-          <ul role="list">
+          <ul>
             {services.map(({ name, Icon }) => (
               <li key={name}>
                 <Icon size={18} aria-hidden="true" />

@@ -137,7 +137,7 @@ export default function GeneratedFiles() {
         setLoading(false)
       }
     }
-    loadProjects()
+    void loadProjects()
   }, [loadFilesForProject, showMessage])
 
   async function copyFile(file) {

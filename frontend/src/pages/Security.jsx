@@ -54,7 +54,7 @@ export default function Security() {
         setMessage(apiErrorMessage(error, 'Could not load security scans'))
       }
     }
-    loadSecurityData()
+    void loadSecurityData()
   }, [applyScans])
 
   async function runScan() {
