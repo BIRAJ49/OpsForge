@@ -16,32 +16,55 @@ const filterClass = 'h-11 w-full min-w-0 rounded-md border border-slate-700 bg-s
 export default function Logs() {
   const [rows, setRows] = useState(logs)
   const [services, setServices] = useState(['billing-api', 'checkout-service', 'api-gateway'])
-  const [filters, setFilters] = useState({ namespace: 'opsforge-system', service: '', severity: '', search: '' })
+  const [namespaces, setNamespaces] = useState(null)
+  const [filters, setFilters] = useState({ namespace: '', service: '', severity: '', search: '' })
   const [meta, setMeta] = useState({ mode: 'mock', error: null })
   const [loading, setLoading] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
+  const namespace = filters.namespace || namespaces?.[0] || ''
 
   useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadNamespaces() {
+      try {
+        const projects = unwrap(await api.get('/projects', { signal: controller.signal }))
+        const projectNamespaces = projects.map(project => project.namespace).filter(Boolean)
+        setNamespaces([...new Set(projectNamespaces)].sort())
+      } catch {
+        if (!controller.signal.aborted) setNamespaces([])
+      }
+    }
+
+    loadNamespaces()
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (!namespaces) return
+
     async function loadServices() {
       try {
         const params = new URLSearchParams()
-        if (filters.namespace) params.set('namespace', filters.namespace)
+        if (namespace) params.set('namespace', namespace)
         setServices(unwrap(await api.get(`/logs/services?${params.toString()}`)))
       } catch {
         setServices(['billing-api', 'checkout-service', 'api-gateway'])
       }
     }
     loadServices()
-  }, [filters.namespace])
+  }, [namespace, namespaces])
 
   useEffect(() => {
+    if (!namespaces) return
+
     async function loadLogs() {
       setLoading(true)
       setError('')
       try {
         const params = new URLSearchParams()
-        if (filters.namespace) params.set('namespace', filters.namespace)
+        if (namespace) params.set('namespace', namespace)
         if (filters.service) params.set('service', filters.service)
         if (filters.severity) params.set('severity', filters.severity)
         if (filters.search) params.set('search', filters.search)
@@ -63,7 +86,7 @@ export default function Logs() {
       }
     }
     loadLogs()
-  }, [filters, refreshKey])
+  }, [filters, namespace, namespaces, refreshKey])
 
   return (
     <div className="min-w-0">
@@ -89,11 +112,9 @@ export default function Logs() {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
             <input aria-label="Search logs" value={filters.search} onChange={(event) => setFilters((value) => ({ ...value, search: event.target.value }))} className={`${filterClass} pl-10`} placeholder="Search logs" />
           </label>
-          <select aria-label="Namespace" value={filters.namespace} onChange={(event) => setFilters((value) => ({ ...value, namespace: event.target.value, service: '' }))} className={filterClass}>
-            <option value="opsforge-system">opsforge-system</option>
-            <option value="opsforge-prod">opsforge-prod</option>
-            <option value="argocd">argocd</option>
-            <option value="monitoring">monitoring</option>
+          <select aria-label="Namespace" value={namespace} disabled={!namespaces?.length} onChange={(event) => setFilters((value) => ({ ...value, namespace: event.target.value, service: '' }))} className={filterClass}>
+            {!namespaces?.length && <option value="">Default namespace</option>}
+            {namespaces?.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
           <select aria-label="Service" value={filters.service} onChange={(event) => setFilters((value) => ({ ...value, service: event.target.value }))} className={filterClass}>
             <option value="">All services</option>
@@ -111,7 +132,7 @@ export default function Logs() {
           <div className="logs-terminal-header">
             <div className="logs-terminal-namespace">
               <TerminalSquare size={18} aria-hidden="true" />
-              <span>{filters.namespace}</span>
+              <span>{namespace || 'Default namespace'}</span>
             </div>
             <div className="logs-terminal-status">
               <span className="logs-terminal-source" data-mode={meta.mode}>{sourceLabels[meta.mode] || meta.mode}</span>
