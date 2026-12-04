@@ -1,14 +1,34 @@
-import { AlertTriangle, Cloud, Server } from 'lucide-react'
+import { CheckCircle2, Cloud, Cpu, Database, HardDrive, Layers3, Network, ShieldCheck, Terminal, TriangleAlert, Waypoints } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
-import { Table } from '../components/ui/Table'
 import { terraformModules } from '../data/mockData'
 import { api, unwrap } from '../services/api'
+import './infrastructure.css'
+
+const resourceCount = 128
+const compliantCount = 126
+const services = [
+  { name: 'VPC', Icon: Network },
+  { name: 'EC2', Icon: Cpu },
+  { name: 'S3', Icon: HardDrive },
+  { name: 'IAM', Icon: ShieldCheck },
+  { name: 'EKS', Icon: Layers3 },
+  { name: 'RDS', Icon: Database },
+  { name: 'Load balancer', Icon: Waypoints },
+]
+const planTotals = [
+  { count: 4, label: 'To add' },
+  { count: 2, label: 'To change' },
+  { count: 0, label: 'To destroy' },
+]
+const planChanges = [
+  { symbol: '+', resource: 'aws_eks_node_group.platform_gpu' },
+  { symbol: '~', resource: 'aws_db_instance.payments' },
+  { symbol: '+', resource: 'aws_cloudwatch_metric_alarm.db_pool' },
+]
 
 export default function Infrastructure() {
-  const [templates, setTemplates] = useState(terraformModules)
-  const [preview, setPreview] = useState('')
+  const [templates, setTemplates] = useState(null)
 
   useEffect(() => {
     async function loadTemplates() {
@@ -21,76 +41,113 @@ export default function Infrastructure() {
           cost: 'placeholder',
           content: template.content,
         })))
-        setPreview(data[0]?.content || '')
       } catch {
-        setTemplates(terraformModules)
+        setTemplates(null)
       }
     }
-    loadTemplates()
+    void loadTemplates()
   }, [])
 
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {['VPC', 'EC2', 'S3', 'IAM', 'EKS', 'RDS', 'Load balancer', 'AWS resources'].map((item) => (
-          <Card key={item} hover>
-            <CardContent>
-              <Cloud className="h-5 w-5 text-cyan-300" />
-              <p className="mt-4 text-sm text-slate-400">{item}</p>
-              <p className="mt-2 text-2xl font-bold text-white">{item === 'AWS resources' ? 128 : 'Active'}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-      <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
-        <Card>
-          <CardHeader title="Terraform Modules" description="Managed infrastructure modules and monthly cost." />
-          <CardContent>
-            <Table
-              columns={[
-                { key: 'name', header: 'Module', render: (row) => <span className="font-medium text-slate-100">{row.name}</span> },
-                { key: 'resource', header: 'Resource' },
-                { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
-                { key: 'cost', header: 'Cost' },
-              ]}
-              data={templates}
-            />
-          </CardContent>
-        </Card>
-        <div className="space-y-6">
-          <Card>
-            <CardHeader title="Terraform Plan Preview" />
-            <CardContent>
-              <pre className="overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm text-cyan-100 custom-scrollbar">{preview || `Plan: 4 to add, 2 to change, 0 to destroy
+  const modules = templates ?? terraformModules
+  const firstTemplate = templates?.[0]
+  const templateContent = firstTemplate?.content
 
-+ aws_eks_node_group.platform_gpu
-~ aws_db_instance.payments
-+ aws_cloudwatch_metric_alarm.db_pool`}</pre>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent>
-              <div className="flex gap-3">
-                <AlertTriangle className="h-5 w-5 text-amber-300" />
-                <div>
-                  <h2 className="font-semibold text-amber-100">Cost warning</h2>
-                  <p className="mt-2 text-sm leading-6 text-slate-400">Projected spend increases by $418/month after adding GPU node capacity and larger RDS storage.</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent>
-              <div className="flex items-center gap-3">
-                <Server className="h-5 w-5 text-emerald-300" />
-                <div>
-                  <p className="font-semibold text-white">Infrastructure healthy</p>
-                  <p className="text-sm text-slate-500">126 of 128 resources compliant</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+  return (
+    <div className="infrastructure-page">
+      <header className="page-intro">
+        <div>
+          <h1 className="page-title">Infrastructure</h1>
+          <p className="page-description">Review Terraform modules, plan previews, and AWS resources.</p>
         </div>
+      </header>
+
+      <section className="infrastructure-overview" aria-labelledby="infrastructure-resource-title">
+        <div className="infrastructure-health">
+          <h2 id="infrastructure-resource-title"><Cloud size={17} aria-hidden="true" /> AWS resources</h2>
+          <p className="infrastructure-resource-total">{resourceCount}</p>
+          <div className="infrastructure-meter" aria-hidden="true">
+            <span style={{ width: `${(compliantCount / resourceCount) * 100}%` }} />
+          </div>
+          <p className="infrastructure-health-state"><CheckCircle2 size={14} aria-hidden="true" /> Infrastructure healthy</p>
+          <p className="infrastructure-compliance">{compliantCount} of {resourceCount} resources compliant</p>
+        </div>
+        <div className="infrastructure-services">
+          <div className="infrastructure-services-header">
+            <h3>AWS services</h3>
+            <p>Sample inventory</p>
+          </div>
+          <ul>
+            {services.map(({ name, Icon }) => (
+              <li key={name}>
+                <Icon size={18} aria-hidden="true" />
+                <span>{name}</span>
+                <small>Active</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <div className="infrastructure-details">
+        <section className="infrastructure-panel" aria-labelledby="infrastructure-modules-title">
+          <header className="infrastructure-panel-header">
+            <h2 id="infrastructure-modules-title">Terraform Modules</h2>
+            <p>Managed infrastructure modules and monthly cost.</p>
+          </header>
+          <table className="infrastructure-table" aria-labelledby="infrastructure-modules-title">
+            <thead>
+              <tr>
+                <th scope="col">Module</th>
+                <th scope="col">Resource</th>
+                <th scope="col">Status</th>
+                <th scope="col">Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {modules.map((module) => (
+                <tr key={module.resource}>
+                  <th scope="row">{module.name}</th>
+                  <td>{module.resource}</td>
+                  <td><StatusBadge status={module.status} /></td>
+                  <td>{module.cost}</td>
+                </tr>
+              ))}
+              {!modules.length && <tr><td colSpan={4}>No records found</td></tr>}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="infrastructure-panel" aria-labelledby="infrastructure-preview-title">
+          <header className="infrastructure-panel-header infrastructure-preview-header">
+            <Terminal size={19} aria-hidden="true" />
+            <div>
+              <h2 id="infrastructure-preview-title">{templateContent ? 'Terraform Template Preview' : 'Terraform Plan Preview'}</h2>
+              <p>{templateContent ? firstTemplate.name : 'Sample plan'}</p>
+            </div>
+          </header>
+          {!templateContent && (
+            <dl className="infrastructure-plan-totals">
+              {planTotals.map(({ count, label }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{count}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <pre className="infrastructure-preview"><code>{templateContent || planChanges.map(({ symbol, resource }, index) => (
+            <span key={resource} className={symbol === '+' ? 'infrastructure-add' : 'infrastructure-change'}>
+              {symbol} {resource}{index < planChanges.length - 1 ? '\n' : ''}
+            </span>
+          ))}</code></pre>
+          <div className="infrastructure-cost">
+            <TriangleAlert size={17} aria-hidden="true" />
+            <div>
+              <h3>Cost warning <small>Sample estimate</small></h3>
+              <p>Projected spend increases by $418/month after adding GPU node capacity and larger RDS storage.</p>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   )

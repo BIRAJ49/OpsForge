@@ -2,7 +2,7 @@ import { FileCode2, GitBranch, RefreshCw, Rocket, Save } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Badge } from '../components/ui/Badge'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
 
@@ -61,7 +61,7 @@ export default function ProjectAnalysis() {
         setLoading(false)
       }
     }
-    load()
+    void load()
   }, [projectId])
 
   async function generate() {
@@ -154,7 +154,7 @@ export default function ProjectAnalysis() {
   if (!projectId) {
     return (
       <Card>
-        <CardHeader title="Project Analysis" description="Select an analyzed project or upload a new source package." action={<Link to="/app/upload-project"><Button icon={FileCode2}>Upload Project</Button></Link>} />
+        <CardHeader heading="h1" title="Project Analysis" description="Select an analyzed project or upload a new source package." action={<ButtonLink to="/app/upload-project" icon={FileCode2}>Upload Project</ButtonLink>} />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-100">{message}</div> : null}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -177,7 +177,7 @@ export default function ProjectAnalysis() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm text-cyan-300">AI Project Analyzer</p>
-          <h1 className="mt-1 text-2xl font-bold text-white">Project Analysis Result</h1>
+          <h1 className="page-title">Project Analysis Result</h1>
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" icon={RefreshCw} onClick={() => window.location.reload()}>Refresh</Button>
@@ -340,7 +340,7 @@ export default function ProjectAnalysis() {
           </div>
           <Card><CardHeader title="Detected environment variables" /><CardContent><CodeBlock value={analysis.detected_env_vars} /></CardContent></Card>
           <Card><CardHeader title="Important files" /><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-slate-400"><tr><th className="p-3">Path</th><th className="p-3">Type</th><th className="p-3">Language</th><th className="p-3">Summary</th></tr></thead><tbody>{files.map((file) => <tr key={file.id} className="border-t border-slate-800"><td className="p-3 text-slate-100">{file.file_path}</td><td className="p-3 text-slate-300">{file.file_type}</td><td className="p-3 text-slate-300">{file.language}</td><td className="p-3 text-slate-400">{file.summary}</td></tr>)}</tbody></table></div></CardContent></Card>
-          <div className="flex justify-end gap-2"><Link to="/app/generated-files"><Button variant="secondary" icon={GitBranch}>Generated Files</Button></Link><Button icon={Rocket} onClick={generate} loading={generating} disabled={generating || !selectedCount}>Generate Selected Files</Button></div>
+          <div className="flex justify-end gap-2"><ButtonLink to="/app/generated-files" variant="secondary" icon={GitBranch}>Generated Files</ButtonLink><Button icon={Rocket} onClick={generate} loading={generating} disabled={generating || !selectedCount}>Generate Selected Files</Button></div>
         </>
       ) : null}
     </div>

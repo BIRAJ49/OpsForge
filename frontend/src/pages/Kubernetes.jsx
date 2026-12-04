@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Clipboard, FileText, History, PlusCircle, RefreshCw, RotateCcw, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
+import { Modal } from '../components/ui/Modal'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
 import { Button } from '../components/ui/Button'
@@ -48,7 +49,7 @@ export default function Kubernetes() {
         setPodRows(pods)
       }
     }
-    loadKubernetes()
+    void loadKubernetes()
   }, [])
 
   useEffect(() => {
@@ -62,7 +63,7 @@ export default function Kubernetes() {
         setProjects([])
       }
     }
-    loadProjects()
+    void loadProjects()
   }, [])
 
   async function loadPodLogs(row) {
@@ -208,8 +209,8 @@ export default function Kubernetes() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Kubernetes</h1>
-          <p className="mt-1 text-sm text-slate-400">Live cluster resources, pod diagnostics, and rule-based incident detection.</p>
+          <h1 className="page-title">Kubernetes</h1>
+          <p className="page-description">Live cluster resources, pod diagnostics, and rule-based incident detection.</p>
         </div>
         <Button icon={ShieldAlert} onClick={analyzeClusterIncidents}>
           Analyze Cluster Incidents
@@ -557,77 +558,68 @@ export default function Kubernetes() {
           />
         </CardContent>
       </Card>
-      {selectedPod ? (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-sm">
-          <div className="flex h-full w-full max-w-4xl flex-col border-l border-cyan-400/30 bg-slate-950 shadow-2xl shadow-slate-950">
-            <div className="flex flex-col gap-3 border-b border-slate-800 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-sm font-semibold text-slate-100">
-                  {podPanel?.type === 'events' ? 'Pod Events' : 'Pod Logs'}
-                </p>
-                <p className="mt-1 font-mono text-xs text-slate-500">{selectedPod.namespace}/{selectedPod.name}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="secondary" icon={RefreshCw} onClick={refreshPodPanel} disabled={!podPanel || panelLoading}>
-                  Refresh
-                </Button>
-                <Button size="icon" variant="ghost" icon={X} onClick={closePodPanel} aria-label="Close pod diagnostics" />
-              </div>
-            </div>
-            <div className="custom-scrollbar flex-1 overflow-auto p-5">
-              {panelError ? (
-                <div className="rounded-md border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">
-                  {panelError}
-                </div>
-              ) : null}
-              {panelLoading ? (
-                <div className="flex min-h-40 items-center justify-center rounded-lg border border-slate-800 bg-slate-900/70 text-sm text-cyan-100">
-                  <span className="mr-3 h-5 w-5 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" />
-                  Loading {podPanel?.type === 'events' ? 'events' : 'logs'}
-                </div>
-              ) : null}
-              {!panelLoading && podPanel?.data?.status === 'error' ? (
-                <div className="mb-3 rounded-md border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-                  {podPanel.data.message || 'Kubernetes returned an error for this pod.'}
-                </div>
-              ) : null}
-              {!panelLoading && podPanel?.type === 'logs' ? (
-                <pre className="custom-scrollbar min-h-[60vh] overflow-auto rounded-lg border border-slate-800 bg-slate-900/80 p-4 text-xs leading-6 text-slate-300">
-                  {(podPanel.data?.logs || ['No logs available.']).join('\n')}
-                </pre>
-              ) : null}
-              {!panelLoading && podPanel?.type === 'events' ? (
-                <div className="custom-scrollbar overflow-auto rounded-lg border border-slate-800">
-                  <table className="min-w-full text-left text-sm">
-                    <thead className="bg-slate-900/90 text-xs uppercase tracking-wide text-slate-500">
-                      <tr>
-                        <th className="px-4 py-3">Type</th>
-                        <th className="px-4 py-3">Reason</th>
-                        <th className="px-4 py-3">Count</th>
-                        <th className="px-4 py-3">Message</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800 bg-slate-900/40">
-                      {(podPanel.data?.events || []).length ? podPanel.data.events.map((event, index) => (
-                        <tr key={`${event.reason || 'event'}-${index}`} className="align-top">
-                          <td className="px-4 py-3 text-slate-300">{event.type || 'Normal'}</td>
-                          <td className="px-4 py-3 text-slate-100">{event.reason || 'Event'}</td>
-                          <td className="px-4 py-3 text-slate-300">{event.count || 1}</td>
-                          <td className="whitespace-normal px-4 py-3 text-slate-400">{event.message || 'No message available.'}</td>
-                        </tr>
-                      )) : (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-8 text-center text-slate-500">No events available.</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
-            </div>
+      <Modal
+        open={Boolean(selectedPod)}
+        title={podPanel?.type === 'events' ? 'Pod Events' : 'Pod Logs'}
+        description={selectedPod ? `${selectedPod.namespace}/${selectedPod.name}` : undefined}
+        action={(
+          <Button size="sm" variant="secondary" icon={RefreshCw} onClick={refreshPodPanel} disabled={!podPanel || panelLoading}>
+            Refresh
+          </Button>
+        )}
+        onClose={closePodPanel}
+        drawer
+      >
+        {panelError ? (
+          <div className="rounded-md border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">
+            {panelError}
           </div>
-        </div>
-      ) : null}
+        ) : null}
+        {panelLoading ? (
+          <div className="flex min-h-40 items-center justify-center rounded-lg border border-slate-800 bg-slate-900/70 text-sm text-cyan-100">
+            <span className="mr-3 h-5 w-5 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" />
+            Loading {podPanel?.type === 'events' ? 'events' : 'logs'}
+          </div>
+        ) : null}
+        {!panelLoading && podPanel?.data?.status === 'error' ? (
+          <div className="mb-3 rounded-md border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100">
+            {podPanel.data.message || 'Kubernetes returned an error for this pod.'}
+          </div>
+        ) : null}
+        {!panelLoading && podPanel?.type === 'logs' ? (
+          <pre className="custom-scrollbar min-h-[60vh] overflow-auto rounded-lg border border-slate-800 bg-slate-900/80 p-4 text-xs leading-6 text-slate-300">
+            {(podPanel.data?.logs || ['No logs available.']).join('\n')}
+          </pre>
+        ) : null}
+        {!panelLoading && podPanel?.type === 'events' ? (
+          <div className="custom-scrollbar overflow-auto rounded-lg border border-slate-800">
+            <table className="min-w-full text-left text-sm">
+              <thead className="bg-slate-900/90 text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Reason</th>
+                  <th className="px-4 py-3">Count</th>
+                  <th className="px-4 py-3">Message</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800 bg-slate-900/40">
+                {(podPanel.data?.events || []).length ? podPanel.data.events.map((event, index) => (
+                  <tr key={`${event.reason || 'event'}-${index}`} className="align-top">
+                    <td className="px-4 py-3 text-slate-300">{event.type || 'Normal'}</td>
+                    <td className="px-4 py-3 text-slate-100">{event.reason || 'Event'}</td>
+                    <td className="px-4 py-3 text-slate-300">{event.count || 1}</td>
+                    <td className="whitespace-normal px-4 py-3 text-slate-400">{event.message || 'No message available.'}</td>
+                  </tr>
+                )) : (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-8 text-center text-slate-500">No events available.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   )
 }

@@ -25,7 +25,7 @@ export default function GeneratedFilePreview() {
         setLoading(false)
       }
     }
-    loadFile()
+    void loadFile()
   }, [fileId])
 
   async function copyFile() {
@@ -58,7 +58,7 @@ export default function GeneratedFilePreview() {
           <Button variant="secondary" icon={Download} onClick={downloadFile} disabled={!file}>Download</Button>
           <div className="relative inline-flex">
             {copied ? (
-              <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-slate-950 shadow-lg shadow-emerald-950/30">
+              <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
                 Code copied
               </div>
             ) : null}
@@ -68,7 +68,7 @@ export default function GeneratedFilePreview() {
       </div>
 
       <Card>
-        <CardHeader
+        <CardHeader heading="h1"
           title={file?.file_path || 'Generated File Preview'}
           description="Isolated preview for this generated DevOps file."
           action={file ? <Badge tone="purple">{file.file_type}</Badge> : null}

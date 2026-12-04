@@ -1,107 +1,191 @@
+import { useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Activity, Box, Boxes, Braces, Check, CircleDot, Cloud, FileCode2, GitBranch, GitFork, Radio, ScanLine, ShieldCheck, Terminal, Wrench } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Boxes, Cloud, Download, FileCode2, Gauge, GitBranch, HeartPulse, ShieldCheck, TerminalSquare } from 'lucide-react'
-import heroImage from '../../assets/hero.png'
-import { Button } from '../../components/ui/Button'
-import { Card, CardContent } from '../../components/ui/Card'
-import { Badge } from '../../components/ui/Badge'
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
+import { Brand } from '../../components/layout/AppNav'
+import { ButtonLink } from '../../components/ui/Button'
+import './landing.css'
 
-const supported = [
-  ['Project Generation', 'Create projects and generate Docker, Kubernetes, Helm, CI/CD, Argo CD, Terraform, and README files.', Boxes, 'cyan'],
-  ['GitHub and GHCR', 'Push generated files to GitHub and build Docker images for GitHub Container Registry.', GitBranch, 'purple'],
-  ['Argo CD GitOps', 'Deploy applications to Kubernetes with Argo CD sync and deployment history.', Cloud, 'blue'],
-  ['Kubernetes Ops', 'Inspect pods, deployments, services, ingress, configmaps, secrets metadata, HPA, logs, and events.', FileCode2, 'green'],
-  ['Observability', 'View monitoring data, request rate, latency, errors, pod restarts, service health, and logs.', Gauge, 'amber'],
-  ['Security Scans', 'Run Trivy scans and review vulnerabilities, Kubernetes misconfigurations, secret findings, and policy issues.', ShieldCheck, 'cyan'],
-  ['Incident Response', 'Review incidents and request restart, scale, rollback, log collection, or resolution actions.', HeartPulse, 'rose'],
+const delivery = [
+  { icon: GitFork, title: 'Source', service: 'GitHub', state: 'Commit detected' },
+  { icon: Box, title: 'Build', service: 'GitHub Actions', state: 'Image published' },
+  { icon: ShieldCheck, title: 'Scan', service: 'Trivy', state: 'Checks passed' },
+  { icon: Boxes, title: 'Deploy', service: 'Argo CD', state: 'Sync complete' },
 ]
+
+const capabilities = [
+  { icon: ScanLine, title: 'Understand your codebase', text: 'Upload a project or import a GitHub repository. Review the detected stack, ports, services, missing DevOps files, and recommended next steps.', layout: 'analysis', detail: [['Frontend', 'React'], ['Backend', 'FastAPI'], ['Database', 'PostgreSQL']] },
+  { icon: FileCode2, title: 'Generate deployment files', text: 'Start with a description or a template. Preview Dockerfiles, CI/CD workflows, Kubernetes manifests, Helm charts, and Terraform configurations.', layout: 'generate', detail: ['Dockerfile', 'deploy/helm/', '.github/workflows/'] },
+  { icon: GitBranch, title: 'Ship with GitOps', text: 'Push files to GitHub, build and publish images to GHCR, and follow Argo CD sync and deployment history.', layout: 'ship' },
+  { icon: Activity, title: 'See what’s running', text: 'Inspect pods, services, ingress, configuration and secret metadata, autoscalers, and events. Follow request rates, latency, errors, restarts, service health, and logs.', layout: 'observe' },
+  { icon: Wrench, title: 'Investigate and recover', text: 'Review Trivy vulnerabilities, misconfigurations, secret and policy findings. Analyze incidents with optional AI assistance and request restarts, scaling, rollbacks, log collection, or resolution.', layout: 'recover' },
+]
+
+const workflow = [
+  { icon: Braces, title: 'Describe the project', text: 'Enter requirements or pick a template for Docker, Kubernetes, CI/CD, Terraform, AWS, monitoring, or self-healing.', file: 'project brief', lines: ['stack: React + FastAPI', 'target: Kubernetes', 'database: PostgreSQL'] },
+  { icon: Cloud, title: 'Pick a difficulty', text: 'Choose beginner, intermediate, or advanced to tailor the project plan and implementation steps.', file: 'generation settings', lines: ['template: kubernetes', 'difficulty: intermediate', 'environment: staging'] },
+  { icon: FileCode2, title: 'Review the output', text: 'Inspect generated architecture notes, implementation steps, README content, and starter files.', file: 'generated files', lines: ['Dockerfile', 'deploy/helm/Chart.yaml', '.github/workflows/build.yml'] },
+  { icon: Box, title: 'Export your project', text: 'Download the project as a ZIP archive or export the plan as a PDF.', file: 'export options', lines: ['Source bundle  .zip', 'Project guide  .pdf'] },
+]
+
+function DeliveryPreview() {
+  return (
+    <div className="delivery-preview">
+      <div className="delivery-orbit" aria-hidden="true" />
+      <div className="delivery-window">
+        <div className="delivery-chrome">
+          <div className="delivery-window-dots" aria-hidden="true"><i /><i /><i /></div>
+          <span><Terminal size={13} aria-hidden="true" /> Delivery pipeline</span>
+          <span className="delivery-demo">Example</span>
+        </div>
+        <div className="delivery-body">
+          <div className="delivery-heading">
+            <span className="delivery-repo-icon"><Boxes size={22} aria-hidden="true" /></span>
+            <div><strong>example-api</strong><span><GitBranch size={12} aria-hidden="true" /> main</span></div>
+            <span className="delivery-status"><Check size={13} aria-hidden="true" /> Synced</span>
+          </div>
+          <div className="delivery-stages">
+            {delivery.map(({ icon: Icon, title, service, state }) => (
+              <div className="delivery-stage" key={title}>
+                <div><Icon size={19} aria-hidden="true" /><Check size={13} aria-label="Complete" /></div>
+                <strong>{title}</strong>
+                <span title={state}>{service}</span>
+              </div>
+            ))}
+          </div>
+          <div className="delivery-terminal">
+            <p><span className="delivery-terminal-mark" aria-hidden="true">›</span> github-actions <span>image published to GHCR</span></p>
+            <p><span className="delivery-terminal-mark" aria-hidden="true">›</span> argocd <span>application synced</span></p>
+          </div>
+        </div>
+        <div className="delivery-window-footer"><Radio size={13} aria-hidden="true" /> GitOps deployment <span>staging</span></div>
+      </div>
+    </div>
+  )
+}
+
+function WorkflowPreview() {
+  const [activeIndex, setActiveIndex] = useState(0)
+  const active = workflow[activeIndex]
+
+  return (
+    <div className="workflow-demo">
+      <div className="workflow-options" role="group" aria-label="Generator steps">
+        {workflow.map(({ icon: Icon, title, text }, index) => (
+          <button key={title} type="button" onClick={() => setActiveIndex(index)} aria-pressed={activeIndex === index}>
+            {activeIndex === index && <motion.span className="workflow-selection" layoutId="workflow-step" transition={{ type: 'spring', stiffness: 420, damping: 38 }} />}
+            <Icon size={21} aria-hidden="true" />
+            <span><strong>{title}</strong><small>{text}</small></span>
+          </button>
+        ))}
+      </div>
+      <div className="workflow-output" aria-live="polite">
+        <div className="workflow-output-header"><Terminal size={16} aria-hidden="true" /><span>{active.file}</span><span>Example</span></div>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={active.file} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.16 }} className="workflow-output-body">
+            {active.lines.map((line) => <p key={line}><span aria-hidden="true">›</span>{line}</p>)}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    </div>
+  )
+}
 
 export default function LandingPage({ user }) {
   const dashboardPath = user?.role === 'ADMIN' ? '/admin/dashboard' : '/dashboard'
   const startPath = user ? dashboardPath : '/login'
 
+  useEffect(() => {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let lenis
+    function updateScrolling() {
+      lenis?.destroy()
+      lenis = reducedMotion.matches ? undefined : new Lenis({ autoRaf: true, anchors: true })
+    }
+    updateScrolling()
+    reducedMotion.addEventListener('change', updateScrolling)
+    return () => {
+      reducedMotion.removeEventListener('change', updateScrolling)
+      lenis?.destroy()
+    }
+  }, [])
+
   return (
-    <div className="-mx-4 -mt-8 sm:-mx-6 lg:-mx-8">
-      <section className="relative min-h-[calc(100svh-4rem)] overflow-hidden border-b border-slate-800">
-        <img src={heroImage} alt="" className="absolute inset-0 h-full w-full object-cover opacity-30" />
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(8,17,31,0.98)_0%,rgba(8,17,31,0.88)_48%,rgba(8,17,31,0.54)_100%)]" />
-        <div className="relative mx-auto flex min-h-[calc(100svh-4rem)] max-w-7xl flex-col justify-center px-4 py-20 sm:px-6 lg:px-8">
-          <div className="max-w-4xl">
-            <Badge tone="cyan" className="mb-4 gap-2 text-xs">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              DevOps workspace
-            </Badge>
-            <h1 className="max-w-3xl text-3xl font-bold leading-tight text-white sm:text-4xl lg:text-5xl">
-              Generate DevOps files, deploy with GitOps, and keep Kubernetes work visible.
-            </h1>
-            <p className="mt-5 max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">
-              Create or upload a project, generate the files you need, push them to GitHub, publish images to GHCR, deploy with Argo CD, and track scans, logs, incidents, and healing requests.
-            </p>
-            <div className="mt-9 flex flex-wrap gap-3">
-              <Link to={startPath}><Button size="lg" icon={ArrowRight}>Get Started</Button></Link>
-              <Link to={user ? dashboardPath : '/login'}><Button size="lg" variant="secondary">{user ? 'Dashboard' : 'Login'}</Button></Link>
-              <Link to="/generate"><Button size="lg" variant="ghost">Generate as Guest</Button></Link>
+    <div className="landing">
+      <section className="landing-hero">
+        <div className="landing-container landing-hero-grid">
+          <motion.div className="landing-hero-copy" initial={{ opacity: 0.76, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.48 }}>
+            <p className="landing-kicker"><CircleDot size={14} aria-hidden="true" /> The DevOps workspace</p>
+            <h1>From code to <em>Kubernetes.</em></h1>
+            <p className="landing-hero-description">Analyze your app, generate deployment files, and operate your Kubernetes workloads in one workspace.</p>
+            <div className="landing-actions">
+              <ButtonLink to={startPath} size="lg">{user ? 'Open dashboard' : 'Get started'}</ButtonLink>
+              <ButtonLink to="/generate" size="lg" variant="secondary">{user ? 'Generate project' : 'Generate as guest'}</ButtonLink>
             </div>
-          </div>
-          <div className="mt-12 grid max-w-4xl gap-3 rounded-lg border border-slate-700/70 bg-slate-950/70 p-3 shadow-2xl shadow-slate-950/30 backdrop-blur md:grid-cols-[190px_1fr]">
-            <div className="rounded-md border border-cyan-400/20 bg-cyan-400/10 p-4">
-              <TerminalSquare className="h-5 w-5 text-cyan-200" />
-              <p className="mt-3 text-sm font-semibold text-white">Project flow</p>
-              <p className="mt-1 text-xs leading-5 text-slate-400">Generate, push, build, deploy, watch, scan, fix.</p>
-            </div>
-            <div className="custom-scrollbar overflow-x-auto rounded-md bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-300">
-              <p className="text-cyan-300">$ opsforge generate --type kubernetes --level advanced</p>
-              <p>created repo files, pushed to GitHub, built the image, updated GitOps, synced Argo CD</p>
-            </div>
-          </div>
+          </motion.div>
+          <motion.div className="min-w-0" initial={{ opacity: 0.72, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.56, delay: 0.08 }}>
+            <DeliveryPreview />
+          </motion.div>
         </div>
       </section>
 
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 className="text-2xl font-bold text-white">What it covers</h2>
-            <p className="mt-2 text-sm text-slate-400">The parts of the DevOps flow this dashboard handles.</p>
-          </div>
-          <Link to={user ? dashboardPath : '/login'}><Button variant="secondary" icon={Download}>Open Dashboard</Button></Link>
+      <div className="landing-integrations">
+        <div className="landing-container">
+          {[[GitFork, 'GitHub'], [Box, 'Docker'], [Boxes, 'Kubernetes'], [GitBranch, 'Argo CD'], [Activity, 'Prometheus'], [ShieldCheck, 'Trivy']].map(([Icon, name]) => (
+            <span key={name}><Icon size={22} strokeWidth={1.65} aria-hidden="true" />{name}</span>
+          ))}
         </div>
-        <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {supported.map(([label, description, Icon, tone]) => (
-            <Card key={label} hover className="bg-slate-900/70">
-              <CardContent>
-                <div className="flex items-start gap-4">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-950">
-                    <Icon className="h-5 w-5 text-cyan-300" />
-                  </div>
-                  <div>
-                    <Badge tone={tone}>{label}</Badge>
-                    <p className="mt-3 text-sm leading-6 text-slate-400">{description}</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+      </div>
+
+      <section id="capabilities" className="landing-container landing-section">
+        <div className="landing-section-heading">
+          <p className="landing-kicker">Platform</p>
+          <h2>Build, ship, and operate.</h2>
+          <p>Go from a codebase or a project idea to deployment and day-to-day operations.</p>
+        </div>
+        <div className="capability-grid">
+          {capabilities.map(({ icon: Icon, title, text, layout, detail }) => (
+            <motion.article key={layout} className={`capability-card capability-card--${layout}`} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.34 }}>
+              <span className="capability-icon"><Icon size={23} strokeWidth={1.8} aria-hidden="true" /></span>
+              <h3>{title}</h3>
+              <p>{text}</p>
+              {layout === 'analysis' && <dl className="capability-details">{detail.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>}
+              {layout === 'generate' && <ul className="capability-file-list">{detail.map((file) => <li key={file}><FileCode2 size={15} aria-hidden="true" />{file}</li>)}</ul>}
+            </motion.article>
           ))}
         </div>
       </section>
 
-      <section className="border-y border-slate-800 bg-slate-950/65">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-          <h2 className="text-2xl font-bold text-white">How it works</h2>
-          <div className="mt-8 grid gap-4 md:grid-cols-4">
-            {['Select project type', 'Choose difficulty level', 'Generate project plan', 'Download ZIP/PDF files'].map((step, index) => (
-              <div key={step} className="relative rounded-lg border border-slate-800 bg-slate-900/70 p-5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-md border border-cyan-400/40 bg-cyan-400/10 text-sm font-bold text-cyan-100">{index + 1}</div>
-                <p className="mt-4 font-medium text-slate-100">{step}</p>
-                <p className="mt-2 text-sm leading-6 text-slate-500">
-                  {index === 0 ? 'Start with Docker, Kubernetes, CI/CD, Terraform, AWS, monitoring, or healing actions.' : null}
-                  {index === 1 ? 'Pick beginner, intermediate, or advanced to shape the generated plan.' : null}
-                  {index === 2 ? 'Create architecture notes, implementation steps, starter files, and README content.' : null}
-                  {index === 3 ? 'Export generated projects as downloadable ZIP and PDF files.' : null}
-                </p>
-              </div>
-            ))}
+      <section id="workflow" className="landing-workflow">
+        <div className="landing-container landing-section">
+          <div className="landing-section-heading">
+            <p className="landing-kicker">Project generator</p>
+            <h2>Go from requirements<br className="hidden sm:block" /> to starter files.</h2>
           </div>
+          <WorkflowPreview />
+          <ButtonLink to="/generate" variant="secondary" className="mt-7">Open the generator</ButtonLink>
         </div>
       </section>
+
+      <section className="landing-container landing-cta">
+        <div>
+          <h2>{user ? 'Open your workspace.' : 'Start your DevOps project.'}</h2>
+          <p>Generate a plan, import a repository, or pick up where you left off.</p>
+        </div>
+        <div className="landing-actions">
+          <ButtonLink to={user ? dashboardPath : '/signup'} size="lg">{user ? 'Open dashboard' : 'Create an account'}</ButtonLink>
+          {!user && <Link to="/login" className="landing-text-link">Log in</Link>}
+        </div>
+      </section>
+
+      <footer className="landing-footer">
+        <div className="landing-container">
+          <Brand />
+          <nav aria-label="Footer navigation"><a href="#capabilities">Platform</a><a href="#workflow">Workflow</a><Link to="/generate">Generator</Link></nav>
+        </div>
+      </footer>
     </div>
   )
 }

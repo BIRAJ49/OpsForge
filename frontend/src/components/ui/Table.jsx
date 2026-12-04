@@ -1,14 +1,14 @@
 export function Table({ columns, data, emptyMessage = 'No records found', tableClassName = '' }) {
   return (
-    <div className="rounded-lg border border-slate-800">
+    <div className="forge-table">
       <div className="divide-y divide-slate-800 md:hidden">
         {data.length ? (
           data.map((row, rowIndex) => (
             <article key={row.id || row.name || rowIndex} className="space-y-3 bg-slate-900/40 p-4">
               {columns.map((column) => (
                 <div key={column.key} className="grid gap-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{column.header}</p>
-                  <div className="min-w-0 text-sm text-slate-300">
+                  <p className="text-xs font-semibold text-slate-400">{column.header}</p>
+                  <div className="min-w-0 break-words text-sm text-slate-200">
                     {column.render ? column.render(row) : row[column.key]}
                   </div>
                 </div>
@@ -27,7 +27,7 @@ export function Table({ columns, data, emptyMessage = 'No records found', tableC
           <thead className="bg-slate-950/60 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               {columns.map((column) => (
-                <th key={column.key} className={`px-4 py-3 font-semibold ${column.headerClassName || 'whitespace-nowrap'}`}>
+                <th scope="col" key={column.key} className={`px-4 py-3 font-semibold ${column.headerClassName || 'whitespace-nowrap'}`}>
                   {column.header}
                 </th>
               ))}

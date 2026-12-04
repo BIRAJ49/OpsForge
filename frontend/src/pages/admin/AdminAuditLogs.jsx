@@ -23,12 +23,12 @@ export default function AdminAuditLogs() {
         setMessage(apiErrorMessage(error, 'Could not load audit logs.'))
       }
     }
-    loadLogs()
+    void loadLogs()
   }, [])
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <h1 className="text-3xl font-bold text-white">Audit Logs</h1>
+      <h1 className="page-title">Audit Logs</h1>
       {message ? <div className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">{message}</div> : null}
       <Card>
         <CardHeader title="Audit Events" description="Sensitive platform actions including login, user management, GitHub connection, GitOps, scans, and healing actions." />

@@ -101,7 +101,7 @@ export default function Overview() {
         setSource('fallback')
       }
     }
-    loadOverview()
+    void loadOverview()
   }, [])
 
   const openIncidents = incidents.filter((incident) => incident.status !== 'resolved')
@@ -123,8 +123,8 @@ export default function Overview() {
     <div className="space-y-6">
       <div>
         <p className="text-sm text-cyan-300">Platform overview</p>
-        <h1 className="mt-1 text-2xl font-bold text-white sm:text-3xl">DevOps control plane</h1>
-        <p className="mt-2 text-sm text-slate-400">Live summary from projects, monitoring, incidents, and security scans.</p>
+        <h1 className="page-title">DevOps control plane</h1>
+        <p className="page-description">Live summary from projects, monitoring, incidents, and security scans.</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -157,37 +157,37 @@ export default function Overview() {
         <ChartCard title="Projects by Deployment Target" description="Saved project deployment types by environment">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={deploymentChart(projects)}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="group" />
               <YAxis />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} />
-              <Bar dataKey="gitops" stackId="deploy" fill="#22d3ee" radius={[0, 0, 4, 4]} />
-              <Bar dataKey="kubernetes" stackId="deploy" fill="#38bdf8" />
-              <Bar dataKey="docker" stackId="deploy" fill="#a78bfa" />
-              <Bar dataKey="other" stackId="deploy" fill="#64748b" radius={[4, 4, 0, 0]} />
+              <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
+              <Bar dataKey="gitops" stackId="deploy" fill="var(--forge-accent)" radius={[0, 0, 4, 4]} />
+              <Bar dataKey="kubernetes" stackId="deploy" fill="#7ec5e5" />
+              <Bar dataKey="docker" stackId="deploy" fill="#b5a1ea" />
+              <Bar dataKey="other" stackId="deploy" fill="#879989" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
         <ChartCard title="CPU and Memory Usage" description="Cluster averages across production workloads">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={metricData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="time" />
               <YAxis />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} />
-              <Area type="monotone" dataKey="cpu" stroke="#38bdf8" fill="#38bdf833" />
-              <Area type="monotone" dataKey="memory" stroke="#a78bfa" fill="#a78bfa33" />
+              <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
+              <Area type="monotone" dataKey="cpu" stroke="#7ec5e5" fill="#7ec5e533" />
+              <Area type="monotone" dataKey="memory" stroke="#b5a1ea" fill="#b5a1ea33" />
             </AreaChart>
           </ResponsiveContainer>
         </ChartCard>
         <ChartCard title="Incidents by Severity" description="Open versus resolved incidents">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={incidentChart(incidents)}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="severity" />
               <YAxis />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} />
-              <Bar dataKey="open" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+              <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
+              <Bar dataKey="open" fill="var(--forge-danger)" radius={[4, 4, 0, 0]} />
               <Bar dataKey="resolved" fill="#10b981" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
@@ -195,10 +195,10 @@ export default function Overview() {
         <ChartCard title="Security Findings" description="Findings from recorded security scans">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={securityChart(scans)}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="severity" />
               <YAxis />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} />
+              <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
               <Line dataKey="count" stroke="#f59e0b" strokeWidth={2} />
             </LineChart>
           </ResponsiveContainer>

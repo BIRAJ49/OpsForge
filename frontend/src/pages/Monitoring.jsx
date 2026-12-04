@@ -20,10 +20,10 @@ import { api, unwrap } from '../services/api'
 function axisChart(children) {
   return (
     <>
-      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+      <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
       <XAxis dataKey="time" />
       <YAxis />
-      <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} />
+      <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
       {children}
     </>
   )
@@ -63,14 +63,14 @@ export default function Monitoring() {
         setData(resourceUsageData)
       }
     }
-    loadMonitoring()
+    void loadMonitoring()
   }, [])
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Monitoring</h1>
-        <p className="mt-1 text-sm text-slate-400">Cluster metrics from Prometheus with mock fallback for local development.</p>
+        <h1 className="page-title">Monitoring</h1>
+        <p className="page-description">Cluster metrics from Prometheus with mock fallback for local development.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
@@ -93,22 +93,22 @@ export default function Monitoring() {
       <div className="grid gap-6 xl:grid-cols-2">
         <ChartCard title="CPU Usage" description="Average cluster CPU utilization">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data}>{axisChart(<Area dataKey="cpu" stroke="#22d3ee" fill="#22d3ee33" />)}</AreaChart>
+            <AreaChart data={data}>{axisChart(<Area dataKey="cpu" stroke="var(--forge-accent)" fill="#639cc533" />)}</AreaChart>
           </ResponsiveContainer>
         </ChartCard>
         <ChartCard title="Memory Usage" description="Average cluster memory utilization">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data}>{axisChart(<Area dataKey="memory" stroke="#a78bfa" fill="#a78bfa33" />)}</AreaChart>
+            <AreaChart data={data}>{axisChart(<Area dataKey="memory" stroke="#b5a1ea" fill="#b5a1ea33" />)}</AreaChart>
           </ResponsiveContainer>
         </ChartCard>
         <ChartCard title="API Request Rate" description="Kubernetes API requests per minute">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>{axisChart(<Line dataKey="requests" stroke="#38bdf8" strokeWidth={2} />)}</LineChart>
+            <LineChart data={data}>{axisChart(<Line dataKey="requests" stroke="#7ec5e5" strokeWidth={2} />)}</LineChart>
           </ResponsiveContainer>
         </ChartCard>
         <ChartCard title="API Error Rate" description="Kubernetes API 5xx percentage">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>{axisChart(<Line dataKey="errors" stroke="#fb7185" strokeWidth={2} />)}</LineChart>
+            <LineChart data={data}>{axisChart(<Line dataKey="errors" stroke="var(--forge-danger)" strokeWidth={2} />)}</LineChart>
           </ResponsiveContainer>
         </ChartCard>
         <ChartCard title="API Latency" description="Kubernetes API p95 latency in milliseconds">

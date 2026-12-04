@@ -81,7 +81,8 @@ pip install -r requirements-dev.txt
 cp .env.example .env
 ```
 
-Update `.env` with a strong `JWT_SECRET_KEY` and a non-default `ADMIN_PASSWORD`.
+Update `.env` with your PostgreSQL connection string as `DATABASE_URL`, a
+strong `JWT_SECRET_KEY`, and a non-default `ADMIN_PASSWORD`.
 
 Run PostgreSQL locally or use Docker Compose. Then run migrations:
 
@@ -107,8 +108,16 @@ curl http://localhost:8000/api/health
 ```bash
 cd backend
 cp .env.example .env
-docker compose up --build
 ```
+
+Set `POSTGRES_PASSWORD` in `.env` before running `docker compose up --build`.
+Use a unique password, such as one generated with `openssl rand -hex 32`.
+Compose uses the same value for PostgreSQL, migrations, and the backend.
+
+If you already have a PostgreSQL volume, change the database role's password
+using `\password` in `psql`, put the new value in `.env`, and recreate the
+app containers. The PostgreSQL image applies `POSTGRES_PASSWORD` when it
+initializes a fresh data directory.
 
 This starts:
 

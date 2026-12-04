@@ -257,8 +257,13 @@ http://localhost:5173
 ```bash
 cd backend
 cp .env.example .env
-docker compose up --build
 ```
+
+Set `POSTGRES_PASSWORD` in `backend/.env` to a unique password, then run
+`docker compose up --build` from `backend/`. For the full stack, copy the root
+`.env.example` to `.env` and set `POSTGRES_PASSWORD` there. Keep
+`backend/.env` for the backend settings, then run the same command from the
+repository root.
 
 Backend API runs at:
 

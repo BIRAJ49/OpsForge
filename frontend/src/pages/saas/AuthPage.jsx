@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileCode2 } from 'lucide-react'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { Button } from '../../components/ui/Button'
 import { Card, CardContent } from '../../components/ui/Card'
@@ -142,25 +141,25 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
   }[view]
 
   return (
-    <main className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-[460px] items-center px-4 py-10">
-      <Card className="w-full border-slate-700/80 bg-slate-950/85 shadow-2xl shadow-slate-950/40">
-        <CardContent className="p-6 sm:p-7">
-          <div className="mb-6 flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-cyan-400/40 bg-cyan-400/10">
-              <FileCode2 className="h-5 w-5 text-cyan-300" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-white">{title}</h2>
-              <p className="mt-1 text-sm text-slate-400">{subtitle}</p>
-            </div>
-          </div>
+    <div className="auth-layout">
+      <aside className="auth-story">
+        <p className="page-kicker">OpsForge workspace</p>
+        <p className="auth-story-title">Your projects, from plan to production.</p>
+        <p>Generate deployment files, monitor workloads, and revisit your projects in one place.</p>
+      </aside>
+      <Card className="auth-form">
+        <CardContent className="auth-form-content">
+          <header className="mb-6">
+            <h1 className="page-title">{title}</h1>
+            <p className="page-description">{subtitle}</p>
+          </header>
           {message ? <div className="mb-4 rounded-md border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-100">{message}</div> : null}
           {error ? <div className="mb-4 rounded-md border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-100">{error}</div> : null}
           <form className="space-y-4" onSubmit={submit}>
             {view === 'signup' ? (
               <label className="block space-y-2">
                 <span className="text-sm text-slate-300">Full name</span>
-                <input name="name" required className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
+                <input name="name" autoComplete="name" required className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
               </label>
             ) : null}
             <label className="block space-y-2">
@@ -169,6 +168,7 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
                 key={view}
                 name="email"
                 type="email"
+                autoComplete="email"
                 required
                 value={['verify'].includes(view) ? pendingEmail : undefined}
                 defaultValue={view === 'verify' ? undefined : pendingEmail}
@@ -180,19 +180,19 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
             {view === 'verify' || (view === 'reset' && !resetCodeVerified) ? (
               <label className="block space-y-2">
                 <span className="text-sm text-slate-300">6-digit code</span>
-                <input name="code" required minLength={6} maxLength={6} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
+                <input name="code" inputMode="numeric" autoComplete="one-time-code" required minLength={6} maxLength={6} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
               </label>
             ) : null}
             {['login', 'signup'].includes(view) || (view === 'reset' && resetCodeVerified) ? (
               <label className="block space-y-2">
                 <span className="text-sm text-slate-300">{view === 'reset' ? 'New password' : 'Password'}</span>
-                <input name="password" type="password" required minLength={8} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
+                <input name="password" type="password" autoComplete={view === 'login' ? 'current-password' : 'new-password'} required minLength={8} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
               </label>
             ) : null}
             {view === 'signup' || (view === 'reset' && resetCodeVerified) ? (
               <label className="block space-y-2">
                 <span className="text-sm text-slate-300">Confirm password</span>
-                <input name="confirm_password" type="password" required minLength={8} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
+                <input name="confirm_password" type="password" autoComplete="new-password" required minLength={8} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
               </label>
             ) : null}
             <Button className="h-12 w-full text-sm shadow-lg shadow-cyan-950/30" loading={loading} disabled={loading}>
@@ -256,6 +256,6 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
           </div>
         </CardContent>
       </Card>
-    </main>
+    </div>
   )
 }

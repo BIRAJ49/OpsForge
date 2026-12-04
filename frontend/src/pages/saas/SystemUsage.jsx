@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { Download, FilePlus2, Users } from 'lucide-react'
 import { Card, CardContent, CardHeader } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
+import { DashboardMetric } from '../../components/ui/DashboardPanels'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { getGuestCount } from '../../utils/generator'
 
@@ -16,7 +18,7 @@ export default function SystemUsage() {
         setMessage(apiErrorMessage(error, 'Could not load backend usage. Showing local guest usage.'))
       }
     }
-    loadUsage()
+    void loadUsage()
   }, [])
 
   const guestGenerations = usage?.guest_generations ?? getGuestCount()
@@ -26,12 +28,12 @@ export default function SystemUsage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <h1 className="text-3xl font-bold text-white">System Usage</h1>
+      <h1 className="page-title">System Usage</h1>
       {message ? <div className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">{message}</div> : null}
       <div className="grid gap-4 sm:grid-cols-3">
-        <Card><CardContent><p className="text-sm text-slate-400">Guest generations</p><p className="mt-2 text-2xl font-bold text-white">{guestGenerations}</p></CardContent></Card>
-        <Card><CardContent><p className="text-sm text-slate-400">Registered generations</p><p className="mt-2 text-2xl font-bold text-white">{registeredGenerations}</p></CardContent></Card>
-        <Card><CardContent><p className="text-sm text-slate-400">Total downloads</p><p className="mt-2 text-2xl font-bold text-white">{totalDownloads}</p></CardContent></Card>
+        <DashboardMetric icon={FilePlus2} label="Guest generations" value={guestGenerations} />
+        <DashboardMetric icon={Users} label="Registered generations" value={registeredGenerations} tone="green" />
+        <DashboardMetric icon={Download} label="Total downloads" value={totalDownloads} tone="rose" />
       </div>
       <Card>
         <CardHeader title="Usage monitor" description="Backend usage signals ordered by download volume." />

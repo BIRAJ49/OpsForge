@@ -33,7 +33,7 @@ export default function Deployments() {
         setMessage(error.response?.data?.message || 'Could not load deployments')
       }
     }
-    loadDeployments()
+    void loadDeployments()
   }, [])
 
   async function deploymentAction(row, action) {
@@ -68,7 +68,7 @@ export default function Deployments() {
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader title="Deployments" description="Current release state, image versions, and self-healing actions." />
+        <CardHeader heading="h1" title="Deployments" description="Current release state, image versions, and self-healing actions." />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
           <Table columns={columns} data={rows} />

@@ -1,39 +1,73 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
+
+function buttonClasses(variant, size, className) {
+  return `forge-button forge-button--${variant} forge-button--${size} ${className}`
+}
+
+function animateButtonPress(event) {
+  const button = event.currentTarget
+  if (
+    event.defaultPrevented ||
+    button.matches(':disabled, [aria-disabled="true"]') ||
+    !button.closest('.workspace-user') ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) return
+
+  const ripple = button.querySelector('.forge-button-ripple')
+  if (!ripple?.animate) return
+
+  const { left, top, width, height } = button.getBoundingClientRect()
+  const keyboard = event.type === 'click'
+  const x = keyboard ? width / 2 : event.clientX - left
+  const y = keyboard ? height / 2 : event.clientY - top
+  const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y))
+
+  ripple.getAnimations().forEach((animation) => animation.cancel())
+  ripple.style.setProperty('--ripple-x', `${x}px`)
+  ripple.style.setProperty('--ripple-y', `${y}px`)
+  ripple.style.setProperty('--ripple-size', `${radius * 2}px`)
+  ripple.animate(
+    [{ scale: 0.08, opacity: 0.24 }, { scale: 1, opacity: 0 }],
+    { duration: 380, easing: 'cubic-bezier(.18, .72, .24, 1)' },
+  )
+}
+
+function handleButtonPointerDown(event, onPointerDown) {
+  onPointerDown?.(event)
+  if (event.isPrimary && event.button === 0) animateButtonPress(event)
+}
+
+function ButtonContent({ children, icon: Icon, loading }) {
+  return (
+    <>
+      <span className="forge-button-feedback" aria-hidden="true"><span className="forge-button-ripple" /></span>
+      {loading ? <span className="forge-button-spinner" aria-hidden="true" /> : Icon ? <Icon className="forge-button-icon" aria-hidden="true" /> : null}
+      {children}
+    </>
+  )
+}
 
 export function Button({
   children,
   variant = 'primary',
   size = 'md',
   className = '',
-  icon: Icon,
+  icon,
   loading = false,
   disabled,
   onClick,
+  onPointerDown,
   ...props
 }) {
   const [internalLoading, setInternalLoading] = useState(false)
   const isLoading = loading || internalLoading
   const isDisabled = disabled || isLoading
-  const variants = {
-    primary:
-      'border-cyan-400/50 bg-cyan-400 text-slate-950 shadow-cyan-950/30 hover:bg-cyan-300',
-    secondary:
-      'border-slate-700 bg-slate-800/80 text-slate-100 hover:border-cyan-500/60 hover:bg-slate-800',
-    ghost: 'border-transparent bg-transparent text-slate-300 hover:bg-slate-800/80 hover:text-white',
-    danger:
-      'border-rose-500/50 bg-rose-500/12 text-rose-200 hover:bg-rose-500/20',
-    warning:
-      'border-amber-500/50 bg-amber-500/12 text-amber-100 hover:bg-amber-500/20',
-  }
-  const sizes = {
-    sm: 'h-8 px-3 text-xs',
-    md: 'h-10 px-4 text-sm',
-    lg: 'h-11 px-5 text-sm',
-    icon: 'h-10 w-10 justify-center p-0',
-  }
 
   async function handleClick(event) {
-    if (!onClick || isDisabled) return
+    if (isDisabled) return
+    if (event.detail === 0) animateButtonPress(event)
+    if (!onClick) return
     const result = onClick(event)
     if (result && typeof result.then === 'function') {
       try {
@@ -47,18 +81,33 @@ export function Button({
 
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`}
+      className={buttonClasses(variant, size, className)}
       disabled={isDisabled}
+      aria-busy={isLoading || undefined}
       onClick={handleClick}
+      onPointerDown={(event) => handleButtonPointerDown(event, onPointerDown)}
       type={props.type || (onClick ? 'button' : 'submit')}
       {...props}
     >
-      {isLoading ? (
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-      ) : Icon ? (
-        <Icon className="h-4 w-4 shrink-0" />
-      ) : null}
-      {children}
+      <ButtonContent icon={icon} loading={isLoading}>{children}</ButtonContent>
     </button>
+  )
+}
+
+export function ButtonLink({ children, variant = 'primary', size = 'md', className = '', icon, onClick, onPointerDown, ...props }) {
+  function handleClick(event) {
+    if (event.detail === 0) animateButtonPress(event)
+    onClick?.(event)
+  }
+
+  return (
+    <Link
+      className={buttonClasses(variant, size, className)}
+      onClick={handleClick}
+      onPointerDown={(event) => handleButtonPointerDown(event, onPointerDown)}
+      {...props}
+    >
+      <ButtonContent icon={icon}>{children}</ButtonContent>
+    </Link>
   )
 }

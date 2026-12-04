@@ -1,51 +1,70 @@
-import { AlertCircle, RefreshCw, Search } from 'lucide-react'
+import { AlertCircle, RefreshCw, Search, TerminalSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { logs } from '../data/mockData'
 import { api, apiErrorMessage, unwrap } from '../services/api'
+import './logs-terminal.css'
 
-const severityTone = {
-  Info: 'blue',
-  Warning: 'amber',
-  Error: 'rose',
-  Critical: 'rose',
-  INFO: 'blue',
-  WARNING: 'amber',
-  ERROR: 'rose',
-  CRITICAL: 'rose',
+const sourceLabels = {
+  loki: 'Loki connected',
+  mock: 'Sample logs',
+  mock_fallback: 'Sample logs (fallback)',
 }
+
+const filterClass = 'h-11 w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-slate-100 focus:border-cyan-400'
 
 export default function Logs() {
   const [rows, setRows] = useState(logs)
   const [services, setServices] = useState(['billing-api', 'checkout-service', 'api-gateway'])
-  const [filters, setFilters] = useState({ namespace: 'opsforge-system', service: '', severity: '', search: '' })
+  const [namespaces, setNamespaces] = useState(null)
+  const [filters, setFilters] = useState({ namespace: '', service: '', severity: '', search: '' })
   const [meta, setMeta] = useState({ mode: 'mock', error: null })
   const [loading, setLoading] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
+  const namespace = filters.namespace || namespaces?.[0] || ''
 
   useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadNamespaces() {
+      try {
+        const projects = unwrap(await api.get('/projects', { signal: controller.signal }))
+        const projectNamespaces = projects.map(project => project.namespace).filter(Boolean)
+        setNamespaces([...new Set(projectNamespaces)].sort((left, right) => left.localeCompare(right)))
+      } catch {
+        if (!controller.signal.aborted) setNamespaces([])
+      }
+    }
+
+    void loadNamespaces()
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (!namespaces) return
+
     async function loadServices() {
       try {
         const params = new URLSearchParams()
-        if (filters.namespace) params.set('namespace', filters.namespace)
+        if (namespace) params.set('namespace', namespace)
         setServices(unwrap(await api.get(`/logs/services?${params.toString()}`)))
       } catch {
         setServices(['billing-api', 'checkout-service', 'api-gateway'])
       }
     }
-    loadServices()
-  }, [filters.namespace])
+    void loadServices()
+  }, [namespace, namespaces])
 
   useEffect(() => {
+    if (!namespaces) return
+
     async function loadLogs() {
       setLoading(true)
       setError('')
       try {
         const params = new URLSearchParams()
-        if (filters.namespace) params.set('namespace', filters.namespace)
+        if (namespace) params.set('namespace', namespace)
         if (filters.service) params.set('service', filters.service)
         if (filters.severity) params.set('severity', filters.severity)
         if (filters.search) params.set('search', filters.search)
@@ -66,47 +85,42 @@ export default function Logs() {
         setLoading(false)
       }
     }
-    loadLogs()
-  }, [filters, refreshKey])
+    void loadLogs()
+  }, [filters, namespace, namespaces, refreshKey])
 
   return (
-    <Card>
-      <CardHeader
-        title="Logs"
-        description="Cluster log stream from Loki with namespace, service, severity, and text filters."
-        action={
-          <Button size="sm" variant="secondary" icon={RefreshCw} loading={loading} onClick={() => setRefreshKey((value) => value + 1)}>
-            Refresh
-          </Button>
-        }
-      />
-      <CardContent>
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <Badge tone={meta.mode === 'loki' ? 'green' : 'amber'}>{meta.mode === 'loki' ? 'Loki connected' : meta.mode}</Badge>
-          <span className="text-xs text-slate-500">{rows.length} lines loaded</span>
+    <div className="min-w-0">
+      <header className="page-intro">
+        <div>
+          <h1 className="page-title">Logs</h1>
+          <p className="page-description">Cluster log stream from Loki with namespace, service, severity, and text filters.</p>
         </div>
+        <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => setRefreshKey((value) => value + 1)}>
+          Refresh
+        </Button>
+      </header>
+
+      <div className="space-y-4">
         {meta.error || error ? (
-          <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{error || `Using fallback logs: ${meta.error}`}</span>
           </div>
         ) : null}
-        <div className="grid gap-3 xl:grid-cols-[1fr_190px_190px_180px]">
+        <div role="group" aria-label="Log filters" className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,10.5rem))]">
           <label className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input value={filters.search} onChange={(event) => setFilters((value) => ({ ...value, search: event.target.value }))} className="h-11 w-full rounded-md border border-slate-700 bg-slate-950 pl-10 pr-3 text-sm text-slate-100 outline-none focus:border-cyan-400" placeholder="Search logs" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+            <input aria-label="Search logs" value={filters.search} onChange={(event) => setFilters((value) => ({ ...value, search: event.target.value }))} className={`${filterClass} pl-10`} placeholder="Search logs" />
           </label>
-          <select value={filters.namespace} onChange={(event) => setFilters((value) => ({ ...value, namespace: event.target.value, service: '' }))} className="h-11 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-cyan-400">
-            <option value="opsforge-system">opsforge-system</option>
-            <option value="opsforge-prod">opsforge-prod</option>
-            <option value="argocd">argocd</option>
-            <option value="monitoring">monitoring</option>
+          <select aria-label="Namespace" value={namespace} disabled={!namespaces?.length} onChange={(event) => setFilters((value) => ({ ...value, namespace: event.target.value, service: '' }))} className={filterClass}>
+            {!namespaces?.length && <option value="">Default namespace</option>}
+            {namespaces?.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
-          <select value={filters.service} onChange={(event) => setFilters((value) => ({ ...value, service: event.target.value }))} className="h-11 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-cyan-400">
+          <select aria-label="Service" value={filters.service} onChange={(event) => setFilters((value) => ({ ...value, service: event.target.value }))} className={filterClass}>
             <option value="">All services</option>
             {services.map((service) => <option key={service} value={service}>{service}</option>)}
           </select>
-          <select value={filters.severity} onChange={(event) => setFilters((value) => ({ ...value, severity: event.target.value }))} className="h-11 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-cyan-400">
+          <select aria-label="Severity" value={filters.severity} onChange={(event) => setFilters((value) => ({ ...value, severity: event.target.value }))} className={filterClass}>
             <option value="">All severities</option>
             <option value="INFO">Info</option>
             <option value="WARNING">Warning</option>
@@ -114,29 +128,45 @@ export default function Logs() {
             <option value="CRITICAL">Critical</option>
           </select>
         </div>
-        <div className="mt-5 overflow-hidden rounded-lg border border-slate-800 bg-[#050816] font-mono text-sm">
-          {loading ? (
-            <div className="flex items-center gap-3 px-4 py-8 text-cyan-100">
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" />
-              Loading logs
+        <section className="logs-terminal" aria-label="Cluster log terminal">
+          <div className="logs-terminal-header">
+            <div className="logs-terminal-namespace">
+              <TerminalSquare size={18} aria-hidden="true" />
+              <span>{namespace || 'Default namespace'}</span>
             </div>
-          ) : rows.length ? (
-            rows.map((log) => (
-              <div key={`${log.timestamp}-${log.service}-${log.message}`} className="border-b border-slate-900 px-4 py-3 last:border-b-0">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-slate-500">{log.timestamp}</span>
-                  <span className="text-xs text-cyan-200">{log.service}</span>
-                  {log.pod ? <span className="text-xs text-slate-500">{log.pod}</span> : null}
-                  <Badge tone={severityTone[log.severity]}>{log.severity}</Badge>
-                </div>
-                <pre className="whitespace-pre-wrap break-words text-slate-300">{log.message}</pre>
-              </div>
-            ))
-          ) : (
-            <div className="px-4 py-8 text-sm text-slate-400">No logs found for the selected filters.</div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+            <div className="logs-terminal-status">
+              <span className="logs-terminal-source" data-mode={meta.mode}>{sourceLabels[meta.mode] || meta.mode}</span>
+              <span>{rows.length} {rows.length === 1 ? 'line' : 'lines'} loaded</span>
+            </div>
+          </div>
+          <div className="logs-terminal-viewport" role="region" aria-label="Log output" aria-busy={loading}>
+            {loading ? (
+              <p className="logs-terminal-state" role="status">Loading logs…</p>
+            ) : rows.length ? (
+              <ul className="logs-terminal-lines">
+                {rows.map((log, index) => {
+                  const level = (log.severity || 'unknown').toLowerCase()
+                  return (
+                    <li key={`${log.timestamp}-${log.service}-${index}`} className="logs-terminal-line">
+                      <div className="logs-terminal-context">
+                        <time dateTime={log.timestamp}>{log.timestamp}</time>
+                        <span className="logs-terminal-level" data-level={level}>[{level.toUpperCase()}]</span>
+                        <span className="logs-terminal-service">
+                          {log.service}
+                          {log.pod && <span className="logs-terminal-pod">{log.pod}</span>}
+                        </span>
+                      </div>
+                      <pre className="logs-terminal-message">{log.message}</pre>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <p className="logs-terminal-state" role="status">No logs found for the selected filters.</p>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
   )
 }
