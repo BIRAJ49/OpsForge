@@ -1,14 +1,37 @@
-import { Bot, CheckCircle2, RotateCcw } from 'lucide-react'
+import { AlertCircle, Bot, CheckCircle2, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '../components/ui/Button'
-import { Card, CardContent } from '../components/ui/Card'
-import { StatusBadge } from '../components/ui/StatusBadge'
 import { incidents } from '../data/mockData'
 import { api, unwrap } from '../services/api'
+import './incidents.css'
+
+const actions = [
+  { endpoint: 'analyze', label: 'Analyze with AI', icon: Bot, variant: 'primary', success: 'Analysis complete.' },
+  { endpoint: 'resolve', label: 'Resolve', icon: CheckCircle2, variant: 'secondary', success: 'Incident resolved.' },
+  { endpoint: 'rollback', label: 'Rollback', icon: RotateCcw, variant: 'warning', success: 'Rollback requested.' },
+]
+
+function incidentKey(incident) {
+  return incident.id ?? incident.title
+}
+
+function IncidentStatus({ status }) {
+  return <span className="incident-status" data-status={status?.toLowerCase()}>{status}</span>
+}
+
+function IncidentSeverity({ severity }) {
+  return <span className="incident-severity" data-severity={severity?.toLowerCase()}>{severity}</span>
+}
 
 export default function Incidents() {
-  const [rows, setRows] = useState(incidents)
-  const [message, setMessage] = useState('')
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [selectedKey, setSelectedKey] = useState(null)
+  const [feedback, setFeedback] = useState({})
+  const [pendingActions, setPendingActions] = useState([])
+  const selected = rows.find((incident) => incidentKey(incident) === selectedKey) || rows[0]
+  const notice = selected && feedback[incidentKey(selected)]
 
   useEffect(() => {
     async function loadIncidents() {
@@ -24,52 +47,140 @@ export default function Incidents() {
           created: new Date(incident.created_at).toLocaleString(),
         })))
       } catch (error) {
-        setMessage(error.response?.data?.message || 'Could not load incidents')
+        setRows(incidents)
+        setLoadError(error.response?.data?.message || 'Could not load incidents')
+      } finally {
+        setLoading(false)
       }
     }
     loadIncidents()
   }, [])
 
-  async function action(incident, endpoint) {
+  async function runAction(incident, action) {
+    const { endpoint, success } = action
+    const requestKey = `${incident.id}:${endpoint}`
+    if (!incident.id || pendingActions.includes(requestKey)) return
+
+    setPendingActions((current) => [...current, requestKey])
+    setFeedback((current) => ({ ...current, [incident.id]: null }))
     try {
       const result = unwrap(await api.post(`/incidents/${incident.id}/${endpoint}`))
-      setMessage(endpoint === 'analyze' ? result.root_cause : `${endpoint} requested`)
+      if (endpoint === 'analyze' && result?.root_cause) {
+        setRows((current) => current.map((row) => row.id === incident.id ? { ...row, rootCause: result.root_cause } : row))
+      }
+      if (endpoint === 'resolve' && result?.status) {
+        setRows((current) => current.map((row) => row.id === incident.id ? { ...row, status: result.status } : row))
+      }
+      const message = endpoint === 'rollback' && result?.requires_admin_approval
+        ? 'Rollback requested. Awaiting admin approval.'
+        : success
+      setFeedback((current) => ({ ...current, [incident.id]: { message, tone: 'success' } }))
     } catch (error) {
-      setMessage(error.response?.data?.message || `Could not ${endpoint} incident`)
+      const message = error.response?.data?.message || `Could not ${endpoint} incident.`
+      setFeedback((current) => ({ ...current, [incident.id]: { message, tone: 'error' } }))
+    } finally {
+      setPendingActions((current) => current.filter((key) => key !== requestKey))
     }
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Incidents</h1>
-        <p className="mt-1 text-sm text-slate-400">Review incidents, request rollbacks, and track resolution work.</p>
-      </div>
-      {message ? <div className="rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
-      <div className="grid gap-4 xl:grid-cols-3">
-        {rows.map((incident) => (
-          <Card key={incident.title} hover>
-            <CardContent>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-white">{incident.title}</h2>
-                  <p className="mt-1 text-sm text-slate-500">{incident.created}</p>
+    <div className="min-w-0 space-y-4">
+      <header>
+        <h1 className="page-title">Incidents</h1>
+        <p className="page-description">Review incidents, request rollbacks, and track resolution work.</p>
+      </header>
+
+      {loadError && (
+        <div role="status" className="incident-load-notice">
+          <AlertCircle size={17} aria-hidden="true" />
+          <span>{loadError}. Showing sample incidents.</span>
+        </div>
+      )}
+
+      <div className="incident-workbench">
+        <div className="incident-layout">
+          <section className="incident-queue" aria-labelledby="incident-queue-title">
+            <div className="incident-queue-header">
+              <h2 id="incident-queue-title">Incident queue</h2>
+              {!loading && <span>{rows.length} {rows.length === 1 ? 'incident' : 'incidents'}</span>}
+            </div>
+
+            {selected ? (
+              <ul className="incident-queue-list custom-scrollbar">
+                {rows.map((incident) => (
+                  <li key={incidentKey(incident)}>
+                    <button
+                      type="button"
+                      className="incident-queue-row"
+                      aria-pressed={incidentKey(incident) === incidentKey(selected)}
+                      aria-controls="incident-detail"
+                      onClick={() => setSelectedKey(incidentKey(incident))}
+                    >
+                      <span className="incident-queue-row-top">
+                        <span className="incident-queue-title">{incident.title}</span>
+                        <IncidentSeverity severity={incident.severity} />
+                      </span>
+                      <span className="incident-queue-row-meta">
+                        <span className="incident-service">{incident.service}</span>
+                        <IncidentStatus status={incident.status} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p role="status" className="incident-empty">{loading ? 'Loading incidents…' : 'No incidents to review.'}</p>
+            )}
+          </section>
+
+          {selected && (
+            <section id="incident-detail" key={incidentKey(selected)} className="incident-detail" aria-labelledby="incident-detail-title">
+              <header className="incident-detail-header">
+                <h2 id="incident-detail-title">{selected.title}</h2>
+                <dl className="incident-metadata">
+                  <div>
+                    <dt>Severity</dt>
+                    <dd><IncidentSeverity severity={selected.severity} /></dd>
+                  </div>
+                  <div>
+                    <dt>Status</dt>
+                    <dd><IncidentStatus status={selected.status} /></dd>
+                  </div>
+                  <div>
+                    <dt>Service</dt>
+                    <dd className="incident-service">{selected.service}</dd>
+                  </div>
+                  <div>
+                    <dt>Reported</dt>
+                    <dd>{selected.created}</dd>
+                  </div>
+                </dl>
+              </header>
+              <div className="incident-detail-body">
+                <h3>Root cause</h3>
+                <p>{selected.rootCause}</p>
+              </div>
+              <footer className="incident-detail-footer">
+                <div role="group" aria-label="Incident actions" className="incident-actions">
+                  {actions.map((action) => (
+                    <Button
+                      key={action.endpoint}
+                      size="sm"
+                      variant={action.variant}
+                      icon={action.icon}
+                      disabled={!selected.id}
+                      loading={pendingActions.includes(`${selected.id}:${action.endpoint}`)}
+                      onClick={() => runAction(selected, action)}
+                    >
+                      {action.label}
+                    </Button>
+                  ))}
                 </div>
-                <StatusBadge status={incident.severity} />
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <StatusBadge status={incident.status} />
-                <span className="rounded-full border border-slate-700 px-2.5 py-1 text-xs text-slate-300">{incident.service}</span>
-              </div>
-              <p className="mt-4 text-sm leading-6 text-slate-400">{incident.rootCause}</p>
-              <div className="mt-5 flex flex-wrap gap-2">
-                <Button size="sm" icon={Bot} onClick={() => action(incident, 'analyze')} disabled={!incident.id}>Analyze with AI</Button>
-                <Button size="sm" variant="secondary" icon={CheckCircle2} onClick={() => action(incident, 'resolve')} disabled={!incident.id}>Resolve</Button>
-                <Button size="sm" variant="warning" icon={RotateCcw} onClick={() => action(incident, 'rollback')} disabled={!incident.id}>Rollback</Button>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+                {notice && <p role="status" className="incident-feedback" data-tone={notice.tone}>{notice.message}</p>}
+              </footer>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   )
