@@ -44,6 +44,10 @@ def register_exception_handlers(app: FastAPI) -> None:
             response = error_response(
                 "Email verification required", "EMAIL_VERIFICATION_REQUIRED", 403
             )
+        elif exc.status_code == 409 and exc.detail == "Connect GitHub to continue":
+            response = error_response(
+                "Connect GitHub to continue", "GITHUB_CONNECTION_REQUIRED", 409
+            )
         else:
             response = status_error(exc.status_code)
         for name, value in (exc.headers or {}).items():
