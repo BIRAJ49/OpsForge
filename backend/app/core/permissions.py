@@ -64,10 +64,16 @@ def namespaces_for_user(db: Session, user: User) -> set[str] | None:
         return None
     return {
         namespace
-        for (namespace,) in db.query(Project.namespace).filter(Project.owner_id == user.id).distinct().all()
+        for (namespace,) in db.query(Project.namespace)
+        .filter(Project.owner_id == user.id)
+        .distinct()
+        .all()
         if namespace
     }
 
 
 def request_meta(request: Request) -> tuple[str | None, str | None]:
-    return (request.client.host if request.client else None, request.headers.get("user-agent"))
+    return (
+        request.client.host if request.client else None,
+        request.headers.get("user-agent"),
+    )
