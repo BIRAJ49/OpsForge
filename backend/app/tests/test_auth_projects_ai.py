@@ -7,10 +7,10 @@ from app.models.user import User
 def test_registration_email_verification_login_refresh(client, monkeypatch):
     monkeypatch.setattr("app.services.email_service.generate_code", lambda: "123456")
     register = client.post("/api/auth/register", json={"name": "Dev User", "email": "dev@example.com", "password": "password-123"})
-    assert register.status_code == 201
+    assert register.status_code == 202
 
     repeat_register = client.post("/api/auth/register", json={"name": "Dev User", "email": "dev@example.com", "password": "new-password-123"})
-    assert repeat_register.status_code == 201
+    assert repeat_register.status_code == 202
 
     blocked_login = client.post("/api/auth/login", json={"email": "dev@example.com", "password": "password-123"})
     assert blocked_login.status_code == 401
@@ -23,6 +23,11 @@ def test_registration_email_verification_login_refresh(client, monkeypatch):
 
     login = client.post("/api/auth/login", json={"email": "dev@example.com", "password": "new-password-123"})
     assert login.status_code == 200
+    duplicate = client.post("/api/auth/register", json={
+        "name": "Other", "email": "dev@example.com", "password": "different-password",
+    })
+    assert duplicate.status_code == register.status_code
+    assert duplicate.json() == register.json()
     refresh_token = login.json()["data"]["refresh_token"]
 
     refresh = client.post("/api/auth/refresh", json={"refresh_token": refresh_token})
@@ -63,7 +68,7 @@ def test_project_creation_file_generation_and_ownership(client):
     other_token = other_login.json()["data"]["access_token"]
 
     forbidden = client.get(f"/api/projects/{project_id}", headers={"Authorization": f"Bearer {other_token}"})
-    assert forbidden.status_code == 403
+    assert forbidden.status_code == 404
 
 
 def test_admin_only_route_protection(client, admin_token):

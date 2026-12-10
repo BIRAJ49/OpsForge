@@ -54,10 +54,8 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
 
 def project_for_user(project_id: int, db: Session, user: User) -> Project:
     project = db.get(Project, project_id)
-    if not project:
+    if not project or (user.role != UserRole.ADMIN and project.owner_id != user.id):
         raise HTTPException(status_code=404, detail="Project not found")
-    if user.role != UserRole.ADMIN and project.owner_id != user.id:
-        raise HTTPException(status_code=403, detail="Permission denied")
     return project
 
 

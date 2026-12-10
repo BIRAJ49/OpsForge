@@ -186,7 +186,7 @@ def test_analysis_ownership_and_admin_access(client, admin_token):
     project_id = created["project"]["id"]
 
     denied = client.get(f"/api/projects/{project_id}/analysis", headers={"Authorization": f"Bearer {other_token}"})
-    assert denied.status_code == 403
+    assert denied.status_code == 404
 
     allowed = client.get(f"/api/projects/{project_id}/analysis", headers={"Authorization": f"Bearer {admin_token}"})
     assert allowed.status_code == 200

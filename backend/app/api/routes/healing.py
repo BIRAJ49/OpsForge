@@ -65,7 +65,7 @@ def execute(action_id: int, request: Request, db: Session = Depends(get_db), cur
         if action.project_id:
             project_for_user(action.project_id, db, current_user)
         elif action.requested_by != current_user.id:
-            raise HTTPException(status_code=403, detail="Permission denied")
+            raise HTTPException(status_code=404, detail="Healing action not found")
     project = db.get(Project, action.project_id) if action.project_id else None
     execute_action(action, current_user, project)
     ip, ua = request_meta(request)

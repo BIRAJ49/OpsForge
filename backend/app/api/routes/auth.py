@@ -18,7 +18,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
     ip, ua = request_meta(request)
     record_audit(db, user_id=user.id, action="User registration", resource_type="user", resource_id=user.id, ip_address=ip, user_agent=ua)
     db.commit()
-    return success_response("Registration successful. Verify your email with the 6-digit code.", UserOut.model_validate(user).model_dump(), 201)
+    return success_response("If verification is needed, check your email for a code.", status_code=202)
 
 
 @router.post("/login", dependencies=[Depends(rate_limit("login", 8, 300))])

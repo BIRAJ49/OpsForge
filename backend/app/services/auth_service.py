@@ -35,7 +35,7 @@ def register(db: Session, payload: RegisterRequest) -> User:
     existing = db.scalar(select(User).where(User.email == payload.email.lower()))
     if existing:
         if existing.is_verified:
-            raise HTTPException(status_code=409, detail="Email already registered")
+            return existing
         existing.name = payload.name
         existing.password_hash = hash_password(payload.password)
         create_email_code(db, existing)

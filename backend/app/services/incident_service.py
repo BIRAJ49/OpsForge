@@ -24,7 +24,7 @@ def get_incident(db: Session, incident_id: int, user: User) -> Incident:
         raise HTTPException(status_code=404, detail="Incident not found")
     project = db.get(Project, incident.project_id)
     if user.role != UserRole.ADMIN and project.owner_id != user.id:
-        raise HTTPException(status_code=403, detail="Permission denied")
+        raise HTTPException(status_code=404, detail="Incident not found")
     return incident
 
 
