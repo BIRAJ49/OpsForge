@@ -41,7 +41,9 @@ def register_exception_handlers(app: FastAPI) -> None:
         if exc.status_code >= 500:
             log_failure("Request failed", exc.__cause__ or exc)
         if exc.status_code == 403 and exc.detail == "Email verification required":
-            response = error_response("Email verification required", "EMAIL_VERIFICATION_REQUIRED", 403)
+            response = error_response(
+                "Email verification required", "EMAIL_VERIFICATION_REQUIRED", 403
+            )
         else:
             response = status_error(exc.status_code)
         for name, value in (exc.headers or {}).items():
@@ -58,7 +60,11 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(DBAPIError)
     async def database_error(_: Request, exc: DBAPIError) -> JSONResponse:
         log_failure("Database operation failed", exc)
-        state = getattr(exc.orig, "pgcode", None) or getattr(exc.orig, "sqlstate", None) or ""
+        state = (
+            getattr(exc.orig, "pgcode", None)
+            or getattr(exc.orig, "sqlstate", None)
+            or ""
+        )
         if state == "23505":
             return status_error(409)
         if exc.connection_invalidated or state.startswith("08"):
