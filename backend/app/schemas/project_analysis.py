@@ -94,6 +94,17 @@ class ProjectAnalysisOut(BaseModel):
     risk_score: int
     security_warnings: list
     analysis_json: dict
+
+    @field_validator("analysis_json")
+    @classmethod
+    def public_analysis(cls, value: dict) -> dict:
+        # Older records can contain provider response bodies in both diagnostic fields.
+        return {
+            key: item
+            for key, item in value.items()
+            if key not in {"project_profile_ai", "generated_files_ai"}
+        }
+
     created_at: datetime
     updated_at: datetime
 
