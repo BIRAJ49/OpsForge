@@ -174,3 +174,60 @@ def test_rule_based_incident_analysis(client):
     )
     assert analysis.status_code == 200
     assert "crashing" in analysis.json()["data"]["root_cause"].lower()
+
+
+def test_missing_and_foreign_healing_actions_are_indistinguishable(client, admin_token):
+    from app.models.healing_action import HealingAction
+
+    owner_token = _verified_user_token(client)
+    owner_headers = {"Authorization": f"Bearer {owner_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    with SessionLocal() as db:
+        admin = db.scalar(select(User).where(User.role == "ADMIN"))
+        action = HealingAction(action_type="restart", requested_by=admin.id)
+        db.add(action)
+        db.commit()
+        action_id = action.id
+    denied = client.post(
+        f"/api/healing/actions/{action_id}/execute", headers=owner_headers
+    )
+    absent = client.post("/api/healing/actions/999999/execute", headers=owner_headers)
+    assert denied.status_code == absent.status_code == 404
+    assert denied.json() == absent.json()
+    assert (
+        client.post(
+            "/api/healing/actions/999999/approve", headers=admin_headers
+        ).status_code
+        == 404
+    )
+
+
+def test_foreign_incident_is_not_disclosed(client, admin_token):
+    user_token = _verified_user_token(client)
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    user_headers = {"Authorization": f"Bearer {user_token}"}
+    project = client.post(
+        "/api/projects",
+        headers=admin_headers,
+        json={
+            "name": "Private Project",
+            "app_type": "backend",
+            "deployment_type": "kubernetes",
+            "environment": "dev",
+        },
+    ).json()["data"]
+    incident = client.post(
+        "/api/incidents",
+        headers=admin_headers,
+        json={
+            "project_id": project["id"],
+            "title": "Private incident",
+            "severity": "high",
+            "source": "kubernetes",
+            "affected_service": "backend",
+        },
+    ).json()["data"]
+    denied = client.get(f"/api/incidents/{incident['id']}", headers=user_headers)
+    absent = client.get("/api/incidents/999999", headers=user_headers)
+    assert denied.status_code == absent.status_code == 404
+    assert denied.json() == absent.json()

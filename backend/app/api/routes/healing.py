@@ -27,6 +27,7 @@ from app.services.healing_service import (
 )
 
 router = APIRouter(prefix="/healing", tags=["healing"])
+ACTION_NOT_FOUND = "Healing action not found"
 
 
 @router.post("/analyze")
@@ -87,7 +88,9 @@ def create_action(
     )
 
 
-@router.post("/actions/{action_id}/approve")
+@router.post(
+    "/actions/{action_id}/approve", responses={404: {"description": ACTION_NOT_FOUND}}
+)
 def approve(
     action_id: int,
     request: Request,
@@ -96,7 +99,7 @@ def approve(
 ):
     action = db.get(HealingAction, action_id)
     if not action:
-        raise HTTPException(status_code=404, detail="Healing action not found")
+        raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
     approve_action(action, admin)
     ip, ua = request_meta(request)
     record_audit(
@@ -114,7 +117,9 @@ def approve(
     )
 
 
-@router.post("/actions/{action_id}/execute")
+@router.post(
+    "/actions/{action_id}/execute", responses={404: {"description": ACTION_NOT_FOUND}}
+)
 def execute(
     action_id: int,
     request: Request,
@@ -123,12 +128,12 @@ def execute(
 ):
     action = db.get(HealingAction, action_id)
     if not action:
-        raise HTTPException(status_code=404, detail="Healing action not found")
+        raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
     if current_user.role != UserRole.ADMIN:
         if action.project_id:
             project_for_user(action.project_id, db, current_user)
         elif action.requested_by != current_user.id:
-            raise HTTPException(status_code=404, detail="Healing action not found")
+            raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
     project = db.get(Project, action.project_id) if action.project_id else None
     execute_action(action, current_user, project)
     ip, ua = request_meta(request)
