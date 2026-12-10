@@ -79,7 +79,11 @@ def emit_email_code(email: str, purpose: str, code: str) -> None:
                     settings.APP_ENV.lower() not in {"development", "local", "test"}
                     or settings.SMTP_USERNAME
                 ):
-                    client.starttls(context=ssl.create_default_context())
+                    tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                    tls_context.load_default_certs()
+                    tls_context.verify_mode = ssl.CERT_REQUIRED
+                    tls_context.check_hostname = True
+                    client.starttls(context=tls_context)
                 if settings.SMTP_USERNAME:
                     client.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD or "")
                 client.send_message(message)
