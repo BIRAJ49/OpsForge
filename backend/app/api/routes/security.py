@@ -19,7 +19,7 @@ def scan(project_id: int, scan_type: str = "image", db: Session = Depends(get_db
     project = project_for_user(project_id, db, current_user)
     result = scan_project(db, project, scan_type)
     db.commit()
-    return success_response("Security scan completed", SecurityScanOut.model_validate(result).model_dump(), 201)
+    return success_response("Security scan report created", SecurityScanOut.model_validate(result).model_dump(), 201)
 
 
 @router.get("/scans")
