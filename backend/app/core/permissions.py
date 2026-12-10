@@ -54,10 +54,8 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
 
 def project_for_user(project_id: int, db: Session, user: User) -> Project:
     project = db.get(Project, project_id)
-    if not project:
+    if not project or (user.role != UserRole.ADMIN and project.owner_id != user.id):
         raise HTTPException(status_code=404, detail="Project not found")
-    if user.role != UserRole.ADMIN and project.owner_id != user.id:
-        raise HTTPException(status_code=403, detail="Permission denied")
     return project
 
 
@@ -66,10 +64,16 @@ def namespaces_for_user(db: Session, user: User) -> set[str] | None:
         return None
     return {
         namespace
-        for (namespace,) in db.query(Project.namespace).filter(Project.owner_id == user.id).distinct().all()
+        for (namespace,) in db.query(Project.namespace)
+        .filter(Project.owner_id == user.id)
+        .distinct()
+        .all()
         if namespace
     }
 
 
 def request_meta(request: Request) -> tuple[str | None, str | None]:
-    return (request.client.host if request.client else None, request.headers.get("user-agent"))
+    return (
+        request.client.host if request.client else None,
+        request.headers.get("user-agent"),
+    )
