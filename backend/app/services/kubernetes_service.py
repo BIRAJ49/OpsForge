@@ -9,7 +9,12 @@ from fastapi import HTTPException
 
 from app.core.config import settings
 from app.core.logging import log_failure
-from app.services.ai_service import ai_runtime_status, sanitize_ai_text, suggest_detailed_kubernetes_fix, suggest_kubernetes_fix
+from app.services.ai_service import (
+    ai_runtime_status,
+    sanitize_ai_text,
+    suggest_detailed_kubernetes_fix,
+    suggest_kubernetes_fix,
+)
 from app.services.rule_based_ai_service import analyze_text
 
 
@@ -25,7 +30,10 @@ class KubernetesService:
             if settings.KUBERNETES_MODE == "incluster":
                 config.load_incluster_config()
             elif settings.KUBECONFIG_PATH:
-                config.load_kube_config(config_file=settings.KUBECONFIG_PATH, context=settings.KUBERNETES_CONTEXT)
+                config.load_kube_config(
+                    config_file=settings.KUBECONFIG_PATH,
+                    context=settings.KUBERNETES_CONTEXT,
+                )
             else:
                 config.load_kube_config(context=settings.KUBERNETES_CONTEXT)
             self._configured = True
@@ -76,7 +84,9 @@ class KubernetesService:
         return waiting_reason or pod.status.phase or "Unknown"
 
     def _pod_restarts(self, pod) -> int:
-        return sum(status.restart_count for status in pod.status.container_statuses or [])
+        return sum(
+            status.restart_count for status in pod.status.container_statuses or []
+        )
 
     def _pod_ready_count(self, pod) -> int:
         return sum(1 for status in pod.status.container_statuses or [] if status.ready)
@@ -89,7 +99,9 @@ class KubernetesService:
             return items
         return [item for item in items if item.metadata.namespace in namespaces]
 
-    def _namespace_visible(self, namespace: str | None, namespaces: set[str] | None) -> bool:
+    def _namespace_visible(
+        self, namespace: str | None, namespaces: set[str] | None
+    ) -> bool:
         return namespaces is None or bool(namespace and namespace in namespaces)
 
     def namespaces(self, namespaces: set[str] | None = None) -> dict:
@@ -129,14 +141,20 @@ class KubernetesService:
             handler = handlers.get(resource)
             if not handler:
                 raise HTTPException(400, "Unsupported resource")
-            return {"status": "live", "resource": resource, "items": handler(namespaces)}
+            return {
+                "status": "live",
+                "resource": resource,
+                "items": handler(namespaces),
+            }
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(502, "Cluster operation failed") from exc
 
     def _pods(self, namespaces: set[str] | None = None) -> list[dict[str, Any]]:
-        pods = self._filter_namespace_items(self.core.list_pod_for_all_namespaces().items, namespaces)
+        pods = self._filter_namespace_items(
+            self.core.list_pod_for_all_namespaces().items, namespaces
+        )
         return [
             {
                 "name": pod.metadata.name,
@@ -156,12 +174,16 @@ class KubernetesService:
         ]
 
     def _deployments(self, namespaces: set[str] | None = None) -> list[dict[str, Any]]:
-        deployments = self._filter_namespace_items(self.apps.list_deployment_for_all_namespaces().items, namespaces)
+        deployments = self._filter_namespace_items(
+            self.apps.list_deployment_for_all_namespaces().items, namespaces
+        )
         return [
             {
                 "name": item.metadata.name,
                 "namespace": item.metadata.namespace,
-                "status": "Healthy" if (item.status.ready_replicas or 0) == (item.spec.replicas or 0) else "Progressing",
+                "status": "Healthy"
+                if (item.status.ready_replicas or 0) == (item.spec.replicas or 0)
+                else "Progressing",
                 "replicas": item.spec.replicas or 0,
                 "ready": item.status.ready_replicas or 0,
                 "available": item.status.available_replicas or 0,
@@ -171,21 +193,28 @@ class KubernetesService:
         ]
 
     def _services(self, namespaces: set[str] | None = None) -> list[dict[str, Any]]:
-        services = self._filter_namespace_items(self.core.list_service_for_all_namespaces().items, namespaces)
+        services = self._filter_namespace_items(
+            self.core.list_service_for_all_namespaces().items, namespaces
+        )
         return [
             {
                 "name": item.metadata.name,
                 "namespace": item.metadata.namespace,
                 "type": item.spec.type,
                 "cluster_ip": item.spec.cluster_ip,
-                "ports": [f"{port.port}:{port.target_port}/{port.protocol}" for port in item.spec.ports or []],
+                "ports": [
+                    f"{port.port}:{port.target_port}/{port.protocol}"
+                    for port in item.spec.ports or []
+                ],
                 "age": self._age(item.metadata.creation_timestamp),
             }
             for item in services
         ]
 
     def _ingress(self, namespaces: set[str] | None = None) -> list[dict[str, Any]]:
-        ingresses = self._filter_namespace_items(self.networking.list_ingress_for_all_namespaces().items, namespaces)
+        ingresses = self._filter_namespace_items(
+            self.networking.list_ingress_for_all_namespaces().items, namespaces
+        )
         return [
             {
                 "name": item.metadata.name,
@@ -203,7 +232,9 @@ class KubernetesService:
         ]
 
     def _configmaps(self, namespaces: set[str] | None = None) -> list[dict[str, Any]]:
-        configmaps = self._filter_namespace_items(self.core.list_config_map_for_all_namespaces().items, namespaces)
+        configmaps = self._filter_namespace_items(
+            self.core.list_config_map_for_all_namespaces().items, namespaces
+        )
         return [
             {
                 "name": item.metadata.name,
@@ -215,7 +246,10 @@ class KubernetesService:
         ]
 
     def _hpa(self, namespaces: set[str] | None = None) -> list[dict[str, Any]]:
-        hpas = self._filter_namespace_items(self.autoscaling.list_horizontal_pod_autoscaler_for_all_namespaces().items, namespaces)
+        hpas = self._filter_namespace_items(
+            self.autoscaling.list_horizontal_pod_autoscaler_for_all_namespaces().items,
+            namespaces,
+        )
         return [
             {
                 "name": item.metadata.name,
@@ -230,8 +264,12 @@ class KubernetesService:
             for item in hpas
         ]
 
-    def _find_pod_namespace(self, pod_name: str, namespaces: set[str] | None = None) -> str | None:
-        pods = self.core.list_pod_for_all_namespaces(field_selector=f"metadata.name={pod_name}").items
+    def _find_pod_namespace(
+        self, pod_name: str, namespaces: set[str] | None = None
+    ) -> str | None:
+        pods = self.core.list_pod_for_all_namespaces(
+            field_selector=f"metadata.name={pod_name}"
+        ).items
         pods = self._filter_namespace_items(pods, namespaces)
         return pods[0].metadata.namespace if pods else None
 
@@ -241,7 +279,14 @@ class KubernetesService:
                 return owner
         return None
 
-    def _safe_log_lines(self, pod_name: str, namespace: str, container: str | None = None, previous: bool = False, tail_lines: int = 80) -> list[str]:
+    def _safe_log_lines(
+        self,
+        pod_name: str,
+        namespace: str,
+        container: str | None = None,
+        previous: bool = False,
+        tail_lines: int = 80,
+    ) -> list[str]:
         try:
             logs = self.core.read_namespaced_pod_log(
                 name=pod_name,
@@ -289,11 +334,15 @@ class KubernetesService:
         replica_set_owner = self._owner_reference(pod, "ReplicaSet")
         if not replica_set_owner:
             return None, None
-        replica_set = self.apps.read_namespaced_replica_set(name=replica_set_owner.name, namespace=pod.metadata.namespace)
+        replica_set = self.apps.read_namespaced_replica_set(
+            name=replica_set_owner.name, namespace=pod.metadata.namespace
+        )
         deployment_owner = self._owner_reference(replica_set, "Deployment")
         if not deployment_owner:
             return replica_set_owner.name, None
-        deployment = self.apps.read_namespaced_deployment(name=deployment_owner.name, namespace=pod.metadata.namespace)
+        deployment = self.apps.read_namespaced_deployment(
+            name=deployment_owner.name, namespace=pod.metadata.namespace
+        )
         return replica_set_owner.name, deployment
 
     def _deployment_yaml(self, deployment) -> str:
@@ -305,17 +354,26 @@ class KubernetesService:
         serialized["metadata"] = metadata
         return sanitize_ai_text(yaml.safe_dump(serialized, sort_keys=False))[:7000]
 
-    def detailed_pod_ai_fix(self, pod_name: str, namespace: str | None = None, namespaces: set[str] | None = None) -> dict:
+    def detailed_pod_ai_fix(
+        self,
+        pod_name: str,
+        namespace: str | None = None,
+        namespaces: set[str] | None = None,
+    ) -> dict:
         if not self._load_config():
             raise HTTPException(503, "Cluster unavailable")
         try:
             if namespace and not self._namespace_visible(namespace, namespaces):
                 raise HTTPException(403, "Access denied")
-            target_namespace = namespace or self._find_pod_namespace(pod_name, namespaces)
+            target_namespace = namespace or self._find_pod_namespace(
+                pod_name, namespaces
+            )
             if not target_namespace:
                 raise HTTPException(404, "Pod not found")
 
-            pod = self.core.read_namespaced_pod(name=pod_name, namespace=target_namespace)
+            pod = self.core.read_namespaced_pod(
+                name=pod_name, namespace=target_namespace
+            )
             events = self.core.list_namespaced_event(
                 namespace=target_namespace,
                 field_selector=f"involvedObject.name={pod_name}",
@@ -331,9 +389,15 @@ class KubernetesService:
                 for event in events[-8:]
             ]
             container_statuses = self._container_status_payload(pod)
-            primary_container = container_statuses[0]["name"] if container_statuses else None
-            current_logs = self._safe_log_lines(pod_name, target_namespace, container=primary_container, previous=False)
-            previous_logs = self._safe_log_lines(pod_name, target_namespace, container=primary_container, previous=True)
+            primary_container = (
+                container_statuses[0]["name"] if container_statuses else None
+            )
+            current_logs = self._safe_log_lines(
+                pod_name, target_namespace, container=primary_container, previous=False
+            )
+            previous_logs = self._safe_log_lines(
+                pod_name, target_namespace, container=primary_container, previous=True
+            )
             replica_set_name = None
             deployment = None
             deployment_error = None
@@ -378,20 +442,34 @@ class KubernetesService:
                     f"phase={phase}",
                     f"ready={ready}",
                     f"restarts={restarts}",
-                    *[f"{event['type']} {event['reason']}: {event['message']}" for event in event_payload],
+                    *[
+                        f"{event['type']} {event['reason']}: {event['message']}"
+                        for event in event_payload
+                    ],
                     *current_logs[-20:],
                     *previous_logs[-20:],
                 ]
             )
             rule_analysis = analyze_text(evidence_text)
             diagnostics = {}
-            ai_fix = suggest_detailed_kubernetes_fix(evidence, rule_analysis, diagnostics)
+            ai_fix = suggest_detailed_kubernetes_fix(
+                evidence, rule_analysis, diagnostics
+            )
             fallback = {
                 "likely_cause": rule_analysis["root_cause"],
                 "suggested_fix": rule_analysis["suggested_fix"],
-                "recommended_command": rule_analysis["recommended_command"].replace("<pod>", pod_name).replace("<namespace>", target_namespace),
+                "recommended_command": rule_analysis["recommended_command"]
+                .replace("<pod>", pod_name)
+                .replace("<namespace>", target_namespace),
                 "patch_preview": "",
-                "evidence_used": ["pod status", "container status", "recent events", "current logs", "previous logs", "deployment yaml"],
+                "evidence_used": [
+                    "pod status",
+                    "container status",
+                    "recent events",
+                    "current logs",
+                    "previous logs",
+                    "deployment yaml",
+                ],
                 "risk_level": "medium",
                 "safe_to_execute": False,
                 "confidence": "medium",
@@ -428,8 +506,15 @@ class KubernetesService:
             namespace = self._find_pod_namespace(pod_name, namespaces)
             if not namespace:
                 raise HTTPException(404, "Pod not found")
-            logs = self.core.read_namespaced_pod_log(name=pod_name, namespace=namespace, tail_lines=200)
-            return {"status": "live", "pod_name": pod_name, "namespace": namespace, "logs": logs.splitlines()}
+            logs = self.core.read_namespaced_pod_log(
+                name=pod_name, namespace=namespace, tail_lines=200
+            )
+            return {
+                "status": "live",
+                "pod_name": pod_name,
+                "namespace": namespace,
+                "logs": logs.splitlines(),
+            }
         except HTTPException:
             raise
         except Exception as exc:
@@ -442,7 +527,9 @@ class KubernetesService:
             namespace = self._find_pod_namespace(pod_name, namespaces)
             if not namespace:
                 raise HTTPException(404, "Pod not found")
-            events = self.core.list_namespaced_event(namespace=namespace, field_selector=f"involvedObject.name={pod_name}").items
+            events = self.core.list_namespaced_event(
+                namespace=namespace, field_selector=f"involvedObject.name={pod_name}"
+            ).items
             return {
                 "status": "live",
                 "pod_name": pod_name,
@@ -468,10 +555,14 @@ class KubernetesService:
         if not self._load_config():
             raise HTTPException(503, "Cluster unavailable")
         try:
-            pods = self._filter_namespace_items(self.core.list_pod_for_all_namespaces().items, namespaces)
+            pods = self._filter_namespace_items(
+                self.core.list_pod_for_all_namespaces().items, namespaces
+            )
             incidents = []
             ai_summary = ai_runtime_status()
-            ai_summary.update({"attempted": False, "assisted_incidents": 0, "last_error": None})
+            ai_summary.update(
+                {"attempted": False, "assisted_incidents": 0, "last_error": None}
+            )
             unhealthy_statuses = {
                 "CrashLoopBackOff",
                 "ImagePullBackOff",
@@ -493,7 +584,12 @@ class KubernetesService:
                 containers = self._pod_container_count(pod)
                 not_ready = containers > 0 and ready < containers
                 high_restart_count = restarts >= 3
-                is_unhealthy = status in unhealthy_statuses or phase in {"Failed", "Unknown", "Pending"} or high_restart_count or not_ready
+                is_unhealthy = (
+                    status in unhealthy_statuses
+                    or phase in {"Failed", "Unknown", "Pending"}
+                    or high_restart_count
+                    or not_ready
+                )
 
                 if phase == "Succeeded":
                     continue
@@ -536,17 +632,32 @@ class KubernetesService:
                     "events": event_summaries,
                 }
                 ai_diagnostics = {}
-                ai_fix = suggest_kubernetes_fix(incident_payload, analysis, ai_diagnostics)
+                ai_fix = suggest_kubernetes_fix(
+                    incident_payload, analysis, ai_diagnostics
+                )
                 if ai_diagnostics.get("attempted"):
                     ai_summary["attempted"] = True
                 if ai_diagnostics.get("last_error"):
                     ai_summary["last_error"] = ai_diagnostics["last_error"]
                 if ai_fix:
                     ai_summary["assisted_incidents"] += 1
-                final_cause = ai_fix.get("likely_cause") if ai_fix else analysis["root_cause"]
-                final_fix = ai_fix.get("suggested_fix") if ai_fix else analysis["suggested_fix"]
-                final_command = ai_fix.get("recommended_command") if ai_fix else analysis["recommended_command"]
-                final_severity = ai_fix.get("severity") if ai_fix and ai_fix.get("severity") in {"Low", "Medium", "High", "Critical"} else severity
+                final_cause = (
+                    ai_fix.get("likely_cause") if ai_fix else analysis["root_cause"]
+                )
+                final_fix = (
+                    ai_fix.get("suggested_fix") if ai_fix else analysis["suggested_fix"]
+                )
+                final_command = (
+                    ai_fix.get("recommended_command")
+                    if ai_fix
+                    else analysis["recommended_command"]
+                )
+                final_severity = (
+                    ai_fix.get("severity")
+                    if ai_fix
+                    and ai_fix.get("severity") in {"Low", "Medium", "High", "Critical"}
+                    else severity
+                )
 
                 incidents.append(
                     {
@@ -560,9 +671,9 @@ class KubernetesService:
                         "severity": final_severity,
                         "likely_cause": final_cause,
                         "suggested_fix": final_fix,
-                        "recommended_command": final_command
-                        .replace("<pod>", name)
-                        .replace("<namespace>", namespace),
+                        "recommended_command": final_command.replace(
+                            "<pod>", name
+                        ).replace("<namespace>", namespace),
                         "rule_based_cause": analysis["root_cause"],
                         "rule_based_fix": analysis["suggested_fix"],
                         "ai_assisted": bool(ai_fix),
@@ -570,7 +681,9 @@ class KubernetesService:
                         "ai_model": ai_fix.get("ai_model") if ai_fix else None,
                         "ai_confidence": ai_fix.get("confidence") if ai_fix else None,
                         "ai_attempted": bool(ai_diagnostics.get("attempted")),
-                        "ai_fallback_reason": ai_diagnostics.get("last_error") if not ai_fix else None,
+                        "ai_fallback_reason": ai_diagnostics.get("last_error")
+                        if not ai_fix
+                        else None,
                         "rollback_recommendation": analysis["rollback_recommendation"],
                         "prevention_advice": analysis["prevention_advice"],
                         "events": event_summaries,
@@ -578,7 +691,13 @@ class KubernetesService:
                 )
 
             severity_order = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}
-            incidents.sort(key=lambda item: (severity_order.get(item["severity"], 4), item["namespace"], item["pod_name"]))
+            incidents.sort(
+                key=lambda item: (
+                    severity_order.get(item["severity"], 4),
+                    item["namespace"],
+                    item["pod_name"],
+                )
+            )
             return {
                 "status": "live",
                 "summary": {
@@ -594,22 +713,33 @@ class KubernetesService:
         except Exception as exc:
             raise HTTPException(502, "Cluster operation failed") from exc
 
-    def restart_pod_owner(self, pod_name: str, namespace: str | None = None, namespaces: set[str] | None = None) -> dict:
+    def restart_pod_owner(
+        self,
+        pod_name: str,
+        namespace: str | None = None,
+        namespaces: set[str] | None = None,
+    ) -> dict:
         if not self._load_config():
             raise HTTPException(503, "Cluster unavailable")
         try:
             if namespace and not self._namespace_visible(namespace, namespaces):
                 raise HTTPException(403, "Access denied")
-            target_namespace = namespace or self._find_pod_namespace(pod_name, namespaces)
+            target_namespace = namespace or self._find_pod_namespace(
+                pod_name, namespaces
+            )
             if not target_namespace:
                 raise HTTPException(404, "Pod not found")
 
-            pod = self.core.read_namespaced_pod(name=pod_name, namespace=target_namespace)
+            pod = self.core.read_namespaced_pod(
+                name=pod_name, namespace=target_namespace
+            )
             replica_set_owner = self._owner_reference(pod, "ReplicaSet")
             if not replica_set_owner:
                 raise HTTPException(409, "Pod cannot be restarted")
 
-            replica_set = self.apps.read_namespaced_replica_set(name=replica_set_owner.name, namespace=target_namespace)
+            replica_set = self.apps.read_namespaced_replica_set(
+                name=replica_set_owner.name, namespace=target_namespace
+            )
             deployment_owner = self._owner_reference(replica_set, "Deployment")
             if not deployment_owner:
                 raise HTTPException(409, "Pod cannot be restarted")
@@ -627,7 +757,9 @@ class KubernetesService:
                     }
                 }
             }
-            self.apps.patch_namespaced_deployment(name=deployment_owner.name, namespace=target_namespace, body=body)
+            self.apps.patch_namespaced_deployment(
+                name=deployment_owner.name, namespace=target_namespace, body=body
+            )
             return {
                 "status": "executed",
                 "message": f"Restarted deployment {deployment_owner.name} in namespace {target_namespace}",
