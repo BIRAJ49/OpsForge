@@ -12,7 +12,11 @@ from app.services.rule_based_ai_service import analyze_text
 
 
 def list_incidents(db: Session, user: User) -> list[Incident]:
-    stmt = select(Incident).join(Project, Incident.project_id == Project.id).order_by(Incident.created_at.desc())
+    stmt = (
+        select(Incident)
+        .join(Project, Incident.project_id == Project.id)
+        .order_by(Incident.created_at.desc())
+    )
     if user.role != UserRole.ADMIN:
         stmt = stmt.where(Project.owner_id == user.id)
     return list(db.scalars(stmt))
@@ -24,7 +28,7 @@ def get_incident(db: Session, incident_id: int, user: User) -> Incident:
         raise HTTPException(status_code=404, detail="Incident not found")
     project = db.get(Project, incident.project_id)
     if user.role != UserRole.ADMIN and project.owner_id != user.id:
-        raise HTTPException(status_code=403, detail="Permission denied")
+        raise HTTPException(status_code=404, detail="Incident not found")
     return incident
 
 
@@ -49,7 +53,9 @@ def resolve_incident(incident: Incident, user: User) -> Incident:
 
 
 def analyze_incident(incident: Incident) -> dict:
-    evidence = "\n".join([incident.title, incident.root_cause_summary or "", incident.evidence or ""])
+    evidence = "\n".join(
+        [incident.title, incident.root_cause_summary or "", incident.evidence or ""]
+    )
     analysis = analyze_text(evidence)
     incident.ai_analysis = analysis
     incident.root_cause_summary = analysis["root_cause"]
