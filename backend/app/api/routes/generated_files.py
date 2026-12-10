@@ -14,7 +14,7 @@ from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.schemas.generated_file import GeneratedFileOptionOut, GeneratedFileOut, GenerateFilesRequest
 from app.services.audit_service import record_audit
-from app.services.generator_service import build_file_options, generate_files
+from app.services.generator_service import UnsupportedGeneratedFile, build_file_options, generate_files
 from app.services.integration_service import get_user_config_value
 
 router = APIRouter(tags=["generated-files"])
@@ -109,8 +109,8 @@ def generate(project_id: int, request: Request, payload: GenerateFilesRequest | 
         raise HTTPException(status_code=400, detail="Select at least one file to generate")
     try:
         files = generate_files(db, project, get_user_config_value(db, "github", current_user, "login"), selected_file_paths)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UnsupportedGeneratedFile as exc:
+        raise HTTPException(status_code=400, detail="Unsupported generated file") from exc
     ip, ua = request_meta(request)
     record_audit(db, user_id=current_user.id, action="File generation", resource_type="project", resource_id=project.id, ip_address=ip, user_agent=ua)
     db.commit()

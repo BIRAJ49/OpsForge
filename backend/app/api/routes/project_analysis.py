@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.permissions import get_current_user, project_for_user, request_meta
+from app.core.logging import log_failure
 from app.core.response import error_response, success_response
 from app.models.project import AppType, DeploymentType, Environment
 from app.models.project_analysis import AnalysisFileSummary, UploadedProject, UploadStatus, UploadType
@@ -83,13 +84,15 @@ def upload_project(
         return success_response("Project analyzed successfully", {"project": {"id": project.id, "name": project.name}, "upload": UploadedProjectOut.model_validate(upload).model_dump(), "analysis": ProjectAnalysisOut.model_validate(analysis).model_dump()}, 201)
     except HTTPException as exc:
         upload.status = UploadStatus.failed
-        upload.error_message = str(exc.detail)
+        upload.error_message = "Upload failed"
         db.commit()
-        return error_response(str(exc.detail), "INVALID_UPLOAD" if exc.status_code < 500 else "ANALYSIS_FAILED", exc.status_code)
-    except Exception:
-        upload.status = UploadStatus.failed
-        upload.error_message = "Analysis failed"
-        db.commit()
+        message = "Invalid upload" if exc.status_code < 500 else "Analysis unavailable"
+        if exc.detail == "ZIP path traversal is not allowed":
+            message = "ZIP path traversal is not allowed"
+        return error_response(message, "INVALID_UPLOAD" if exc.status_code < 500 else "ANALYSIS_FAILED", exc.status_code)
+    except Exception as exc:
+        db.rollback()
+        log_failure("Project analysis failed", exc)
         return error_response("Analysis failed", "ANALYSIS_FAILED", 500)
     finally:
         if root:
@@ -130,9 +133,10 @@ def import_from_github(payload: GithubImportRequest, request: Request, db: Sessi
         return success_response("GitHub repo analyzed successfully", {"project": {"id": project.id, "name": project.name}, "analysis": ProjectAnalysisOut.model_validate(analysis).model_dump()}, 201)
     except HTTPException as exc:
         db.rollback()
-        return error_response(str(exc.detail), "GITHUB_IMPORT_FAILED", exc.status_code)
-    except Exception:
+        return error_response("GitHub import failed", "GITHUB_IMPORT_FAILED", exc.status_code)
+    except Exception as exc:
         db.rollback()
+        log_failure("GitHub import failed", exc)
         return error_response("GitHub import failed", "GITHUB_IMPORT_FAILED", 500)
     finally:
         if root:

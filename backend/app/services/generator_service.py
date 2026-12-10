@@ -60,6 +60,10 @@ def build_file_options(project: Project, github_username: str | None = None) -> 
     ]
 
 
+class UnsupportedGeneratedFile(ValueError):
+    pass
+
+
 def generate_files(db: Session, project: Project, github_username: str | None = None, selected_file_paths: list[str] | None = None) -> list[GeneratedFile]:
     specs = build_files(project, github_username)
     if selected_file_paths is not None:
@@ -67,7 +71,7 @@ def generate_files(db: Session, project: Project, github_username: str | None = 
         available = {file_spec["file_path"] for file_spec in specs}
         unsupported = selected - available
         if unsupported:
-            raise ValueError(f"Unsupported generated file path: {sorted(unsupported)[0]}")
+            raise UnsupportedGeneratedFile("Unsupported generated file")
         specs = [file_spec for file_spec in specs if file_spec["file_path"] in selected]
 
     db.execute(delete(GeneratedFile).where(GeneratedFile.project_id == project.id))

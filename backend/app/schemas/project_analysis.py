@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.project import DeploymentType, Environment
 from app.models.project_analysis import UploadStatus, UploadType
@@ -60,6 +60,12 @@ class UploadedProjectOut(BaseModel):
     total_size: int
     status: UploadStatus
     error_message: str | None
+
+    @field_validator("error_message")
+    @classmethod
+    def public_error(cls, value: str | None) -> str | None:
+        return "Upload failed" if value else None
+
     created_at: datetime
     updated_at: datetime
 
