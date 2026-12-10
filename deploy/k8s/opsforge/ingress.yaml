@@ -4,6 +4,8 @@ metadata:
   name: opsforge
   namespace: opsforge-system
   annotations:
+    nginx.ingress.kubernetes.io/default-backend: opsforge-error-pages
+    nginx.ingress.kubernetes.io/custom-http-errors: "413,502,503,504"
     cert-manager.io/cluster-issuer: letsencrypt-production
     nginx.ingress.kubernetes.io/proxy-body-size: "500m"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
