@@ -151,8 +151,8 @@ export default function ResultPage() {
       if (repoResult.status !== 'configured') {
         setMessage(
           repoResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={repoResult.message || 'GitHub is not connected for this account.'} />
-            : repoResult.message || 'GitHub repository was not created',
+            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
+            : 'GitHub repository was not created',
         )
         return
       }
@@ -160,8 +160,8 @@ export default function ResultPage() {
       if (pushResult.status !== 'configured' || pushResult.files_pushed === 0) {
         setMessage(
           pushResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={pushResult.message || 'GitHub is not connected for this account.'} />
-            : pushResult.message || 'Generated files were not pushed to GitHub',
+            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
+            : 'Generated files were not pushed to GitHub',
         )
         return
       }

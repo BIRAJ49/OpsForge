@@ -250,7 +250,7 @@ describe('release workspace flows', () => {
   })
 
   it('handles an unavailable generated result and keeps the generator link usable', async () => {
-    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('The project service is temporarily unavailable.'))
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('Internal upstream diagnostic'))
 
     await render(createElement(Routes, null,
       createElement(Route, { path: '/result/:id', element: createElement(ResultPage) }),
@@ -258,7 +258,7 @@ describe('release workspace flows', () => {
 
     expect(get).toHaveBeenCalledWith('/projects/7/result')
     expect(container.querySelector('h1').textContent).toBe('Project unavailable')
-    expect(container.querySelector('[role="alert"]').textContent).toBe('The project service is temporarily unavailable.')
+    expect(container.querySelector('[role="alert"]').textContent).toBe('Could not load the generated project.')
     expect(container.querySelector('a[href="/generate"]').textContent).toBe('Generate Project')
   })
 

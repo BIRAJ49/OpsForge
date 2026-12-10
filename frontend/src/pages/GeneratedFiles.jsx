@@ -169,8 +169,8 @@ export default function GeneratedFiles() {
       if (repoResult.status !== 'configured') {
         showMessage(
           repoResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={repoResult.message || 'GitHub is not connected for this account.'} />
-            : repoResult.message || 'GitHub repository was not created',
+            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
+            : 'GitHub repository was not created',
           repoResult.status === 'requires_connection' ? 'info' : 'error',
         )
         return
@@ -179,15 +179,15 @@ export default function GeneratedFiles() {
       if (pushResult.status !== 'configured' || pushResult.files_pushed === 0) {
         showMessage(
           pushResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={pushResult.message || 'GitHub is not connected for this account.'} />
-            : pushResult.message || 'Generated files were not pushed to GitHub',
+            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
+            : 'Generated files were not pushed to GitHub',
           pushResult.status === 'requires_connection' ? 'info' : 'error',
         )
         return
       }
       const appResult = unwrap(await api.post(`/projects/${projectId}/gitops/application?path=k8s`))
       if (!['created', 'updated'].includes(appResult.status)) {
-        showMessage(`Generated files pushed, but Argo CD registration needs attention: ${appResult.message}`, 'info')
+        showMessage('Generated files pushed. Argo CD registration needs attention.', 'info')
         return
       }
       showMessage(`Generated files pushed to GitHub and Argo CD app ${appResult.app_name} ${appResult.status}.`, 'success')
