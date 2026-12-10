@@ -1,3 +1,4 @@
+import logging
 import json
 import shutil
 import subprocess
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.project import Project
 from app.models.security_scan import SecurityScan
+from app.utils.scan_report import public_scan_report
 
 
 def _summarize(result: dict) -> dict:
@@ -31,19 +33,42 @@ def _normalize_image_ref(image: str) -> str:
 
 
 def _safe_default_image(project: Project) -> str:
-    project_name = re.sub(r"[^a-z0-9._-]+", "-", project.name.lower()).strip("-") or f"project-{project.id}"
-    image = settings.GHCR_IMAGE_FORMAT.replace("{project-name}", project_name).replace("{tag}", "latest")
+    project_name = (
+        re.sub(r"[^a-z0-9._-]+", "-", project.name.lower()).strip("-")
+        or f"project-{project.id}"
+    )
+    image = settings.GHCR_IMAGE_FORMAT.replace("{project-name}", project_name).replace(
+        "{tag}", "latest"
+    )
     return _normalize_image_ref(image)
 
 
-def scan_project(db: Session, project: Project, scan_type: str = "image") -> SecurityScan:
+def scan_project(
+    db: Session, project: Project, scan_type: str = "image"
+) -> SecurityScan:
     if not settings.TRIVY_ENABLED or not shutil.which(settings.TRIVY_PATH):
-        raise HTTPException(status_code=400, detail="Trivy is not installed or TRIVY_ENABLED=false")
-    target = _normalize_image_ref(project.registry_image) if project.registry_image else _safe_default_image(project)
-    cmd = [settings.TRIVY_PATH, "image", "--format", "json", "--no-progress", "--timeout", "5m", target]
+        raise HTTPException(status_code=503, detail="Scanner unavailable")
+    target = (
+        _normalize_image_ref(project.registry_image)
+        if project.registry_image
+        else _safe_default_image(project)
+    )
+    cmd = [
+        settings.TRIVY_PATH,
+        "image",
+        "--format",
+        "json",
+        "--no-progress",
+        "--timeout",
+        "5m",
+        target,
+    ]
     try:
-        completed = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=360)
+        completed = subprocess.run(
+            cmd, check=False, capture_output=True, text=True, timeout=360
+        )
     except subprocess.TimeoutExpired:
+        logging.getLogger(__name__).warning("Scan timed out")
         completed = None
         result = {"ArtifactName": target, "error": "Trivy scan timed out"}
     else:
@@ -51,19 +76,23 @@ def scan_project(db: Session, project: Project, scan_type: str = "image") -> Sec
             result = json.loads(completed.stdout or "{}") if completed.stdout else {}
         except json.JSONDecodeError:
             result = {}
-        if completed.stderr:
-            result["stderr"] = completed.stderr.strip()
+        if completed.returncode != 0 or "Results" not in result:
+            logging.getLogger(__name__).warning(
+                "Scan failed exit_status=%d", completed.returncode
+            )
         result.setdefault("ArtifactName", target)
     counts = _summarize(result)
     scan = SecurityScan(
         project_id=project.id,
         scan_type=scan_type,
-        status="completed" if completed and completed.returncode in (0, 1) else "failed",
+        status="completed"
+        if completed and completed.returncode == 0 and "Results" in result
+        else "failed",
         critical_count=counts["CRITICAL"],
         high_count=counts["HIGH"],
         medium_count=counts["MEDIUM"],
         low_count=counts["LOW"],
-        result_json=result,
+        result_json=public_scan_report(result),
     )
     db.add(scan)
     db.flush()
