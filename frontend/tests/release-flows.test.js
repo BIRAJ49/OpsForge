@@ -409,6 +409,25 @@ describe('release workspace flows', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('keeps generated result publishing failures generic and supports reconnecting', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(enveloped({
+      title: 'Example project', projectType: 'backend', difficulty: 'beginner',
+      requirement: 'Example', overview: 'Example', features: [], architecture: [],
+      tools: [], steps: [], folderStructure: [], files: {}, project: {},
+    }))
+    const post = vi.spyOn(api, 'post')
+    await render(createElement(Routes, null,
+      createElement(Route, { path: '/result/:id', element: createElement(ResultPage) }),
+    ), '/result/backend-7')
+    post.mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_CONNECTION_REQUIRED', message: 'internal diagnostic' } } })
+    await click(button('Push to GitHub'))
+    expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
+    post.mockRejectedValueOnce(new Error('internal diagnostic'))
+    await click(button('Push to GitHub'))
+    expect(container.textContent).toContain('Could not push the generated files')
+    expect(container.textContent).not.toContain('internal diagnostic')
+  })
+
   it('updates the landing-page workflow example and cleans up smooth scrolling', async () => {
     await render(createElement('div', null, createElement(AppNav), createElement(LandingPage)))
     const controller = vi.mocked(Lenis).mock.instances.at(-1)
