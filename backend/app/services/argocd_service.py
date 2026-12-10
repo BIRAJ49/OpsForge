@@ -17,7 +17,9 @@ from app.services.namespace_service import user_app_namespace
 
 def app_name(project: Project) -> str:
     environment = getattr(project.environment, "value", project.environment)
-    return settings.ARGOCD_APP_FORMAT.replace("{project-name}", project.name).replace("{environment}", environment)
+    return settings.ARGOCD_APP_FORMAT.replace("{project-name}", project.name).replace(
+        "{environment}", environment
+    )
 
 
 def configured() -> bool:
@@ -29,7 +31,10 @@ def _load_kubernetes_config() -> bool:
         if settings.KUBERNETES_MODE == "incluster":
             config.load_incluster_config()
         elif settings.KUBECONFIG_PATH:
-            config.load_kube_config(config_file=settings.KUBECONFIG_PATH, context=settings.KUBERNETES_CONTEXT)
+            config.load_kube_config(
+                config_file=settings.KUBECONFIG_PATH,
+                context=settings.KUBERNETES_CONTEXT,
+            )
         else:
             config.load_kube_config(context=settings.KUBERNETES_CONTEXT)
         return True
@@ -60,7 +65,8 @@ def _application_from_crd(data: dict) -> dict:
         "project": spec.get("project"),
         "repo_url": source.get("repoURL"),
         "path": source.get("path"),
-        "target_revision": source.get("targetRevision") or settings.GITHUB_DEFAULT_BRANCH,
+        "target_revision": source.get("targetRevision")
+        or settings.GITHUB_DEFAULT_BRANCH,
         "destination_namespace": destination.get("namespace"),
         "sync_status": sync_status.get("status", "unknown"),
         "health_status": health_status.get("status", "unknown"),
@@ -72,13 +78,18 @@ def _application_from_crd(data: dict) -> dict:
         "self_heal": bool(automated.get("selfHeal")),
         "message": "Argo CD application loaded",
         "history": [
-            {key: item.get(key) for key in ("revision", "deployedAt", "deployStartedAt")}
+            {
+                key: item.get(key)
+                for key in ("revision", "deployedAt", "deployStartedAt")
+            }
             for item in status_data.get("history") or []
         ],
     }
 
 
-def _base_status(project: Project, message: str = "Application status unavailable") -> dict:
+def _base_status(
+    project: Project, message: str = "Application status unavailable"
+) -> dict:
     name = app_name(project)
     namespace = _destination_namespace(project)
     return {
@@ -103,11 +114,16 @@ def _base_status(project: Project, message: str = "Application status unavailabl
 
 def _repo_url_for_project(project: Project) -> str:
     repo = settings.GITHUB_PROJECT_REPO_FORMAT.replace("{project-name}", project.name)
-    return project.github_repo_url or f"https://github.com/{settings.GITHUB_USERNAME}/{repo}"
+    return (
+        project.github_repo_url
+        or f"https://github.com/{settings.GITHUB_USERNAME}/{repo}"
+    )
 
 
 def _destination_namespace(project: Project) -> str:
-    return user_app_namespace(getattr(project.environment, "value", project.environment), project.namespace)
+    return user_app_namespace(
+        getattr(project.environment, "value", project.environment), project.namespace
+    )
 
 
 def application_manifest(project: Project, path: str = "k8s") -> dict:
@@ -195,14 +211,17 @@ def create_or_update_application(project: Project, path: str = "k8s") -> dict:
     except ApiException as exc:
         if exc.status != 409:
             raise HTTPException(502, "GitOps operation failed") from exc
-        api.patch_namespaced_custom_object(
-            group="argoproj.io",
-            version="v1alpha1",
-            namespace=settings.ARGOCD_NAMESPACE,
-            plural="applications",
-            name=name,
-            body=manifest,
-        )
+        try:
+            api.patch_namespaced_custom_object(
+                group="argoproj.io",
+                version="v1alpha1",
+                namespace=settings.ARGOCD_NAMESPACE,
+                plural="applications",
+                name=name,
+                body=manifest,
+            )
+        except ApiException as patch_error:
+            raise HTTPException(502, "GitOps operation failed") from patch_error
         status_value = "updated"
     return {
         "status": status_value,
@@ -225,17 +244,27 @@ async def list_applications() -> dict:
                 )
             if resp.status_code == 200:
                 items = resp.json().get("items", [])
-                return {"mode": "argocd_api", "items": [_application_from_crd(item) for item in items], "error": None}
+                return {
+                    "mode": "argocd_api",
+                    "items": [_application_from_crd(item) for item in items],
+                    "error": None,
+                }
         except Exception as exc:
             log_failure("Argo API fallback", exc)
             fallback_error = "GITOPS_FALLBACK"
         else:
             fallback_error = "GITOPS_FALLBACK"
-            logging.getLogger(__name__).warning("Argo API returned %s", resp.status_code)
+            logging.getLogger(__name__).warning(
+                "Argo API returned %s", resp.status_code
+            )
     else:
         fallback_error = None
     try:
-        return {"mode": "kubernetes_crd", "items": list_applications_from_kubernetes(), "error": fallback_error}
+        return {
+            "mode": "kubernetes_crd",
+            "items": list_applications_from_kubernetes(),
+            "error": fallback_error,
+        }
     except ApiException as exc:
         raise HTTPException(502, "GitOps operation failed") from exc
 
@@ -245,9 +274,16 @@ async def status(project: Project) -> dict:
     base = _base_status(project)
     if configured():
         async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.get(f"{settings.ARGOCD_SERVER}/api/v1/applications/{name}", headers={"Authorization": f"Bearer {settings.ARGOCD_TOKEN}"})
+            resp = await client.get(
+                f"{settings.ARGOCD_SERVER}/api/v1/applications/{name}",
+                headers={"Authorization": f"Bearer {settings.ARGOCD_TOKEN}"},
+            )
         if resp.status_code == 200:
-            return {**base, **_application_from_crd(resp.json()), "message": "Argo CD status loaded from API"}
+            return {
+                **base,
+                **_application_from_crd(resp.json()),
+                "message": "Argo CD status loaded from API",
+            }
     app = _get_application_from_kubernetes(name)
     if app:
         return {**base, **app, "message": "Argo CD status loaded from Kubernetes"}
@@ -260,17 +296,28 @@ async def sync(project: Project) -> dict:
     if not configured():
         raise HTTPException(503, "GitOps unavailable")
     async with httpx.AsyncClient(timeout=20) as client:
-        resp = await client.post(f"{settings.ARGOCD_SERVER}/api/v1/applications/{app_name(project)}/sync", headers={"Authorization": f"Bearer {settings.ARGOCD_TOKEN}"})
+        resp = await client.post(
+            f"{settings.ARGOCD_SERVER}/api/v1/applications/{app_name(project)}/sync",
+            headers={"Authorization": f"Bearer {settings.ARGOCD_TOKEN}"},
+        )
     if resp.status_code not in (200, 202):
         logging.getLogger(__name__).warning("Argo sync returned %s", resp.status_code)
         raise HTTPException(502, "GitOps sync failed")
-    return {"status": "pending", "app_name": app_name(project), "message": "Sync requested"}
+    return {
+        "status": "pending",
+        "app_name": app_name(project),
+        "message": "Sync requested",
+    }
 
 
 async def refresh(project: Project) -> dict:
     name = app_name(project)
     if configured():
-        return {"status": "pending", "app_name": name, "message": "Refresh adapter ready for configured Argo CD"}
+        return {
+            "status": "pending",
+            "app_name": name,
+            "message": "Refresh adapter ready for configured Argo CD",
+        }
     api = _custom_api()
     if not api:
         raise HTTPException(503, "GitOps unavailable")
@@ -287,7 +334,11 @@ async def refresh(project: Project) -> dict:
         if exc.status == 404:
             raise HTTPException(404, "Application not found") from exc
         raise HTTPException(502, "GitOps operation failed") from exc
-    return {"status": "pending", "app_name": name, "message": "Argo CD refresh requested through Kubernetes"}
+    return {
+        "status": "pending",
+        "app_name": name,
+        "message": "Argo CD refresh requested through Kubernetes",
+    }
 
 
 def history(project: Project) -> list[dict]:
@@ -295,11 +346,21 @@ def history(project: Project) -> list[dict]:
     if app and app.get("history"):
         return [
             {
-                "revision": item.get("revision") or item.get("deployStartedAt") or "unknown",
+                "revision": item.get("revision")
+                or item.get("deployStartedAt")
+                or "unknown",
                 "deployed_at": item.get("deployedAt") or item.get("deployStartedAt"),
                 "status": "deployed",
-                "message": item.get("source", {}).get("path") or "Argo CD deployment history",
+                "message": item.get("source", {}).get("path")
+                or "Argo CD deployment history",
             }
             for item in app["history"]
         ]
-    return [{"revision": "main", "deployed_at": datetime.now(UTC).isoformat(), "status": "pending", "message": "No Argo CD history found"}]
+    return [
+        {
+            "revision": "main",
+            "deployed_at": datetime.now(UTC).isoformat(),
+            "status": "pending",
+            "message": "No Argo CD history found",
+        }
+    ]
