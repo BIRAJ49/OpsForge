@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from functools import lru_cache
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -269,27 +269,85 @@ def _fallback_text_ai_fix(
     }
 
 
+AI_UNAVAILABLE = "AI assistance unavailable"
+RETRY_STATUSES = {400, 402, 404, 408, 409, 429, 500, 502, 503, 504}
+
+
+def _set_diagnostics(diagnostics, **updates):
+    if diagnostics is not None:
+        diagnostics.update(updates)
+
+
+def _ai_ready(diagnostics):
+    _set_diagnostics(
+        diagnostics, **ai_runtime_status(), attempted=False, last_error=None
+    )
+    ready = (
+        settings.AI_ENABLED
+        and settings.AI_PROVIDER.lower() == "openrouter"
+        and bool(settings.OPENROUTER_API_KEY)
+    )
+    if not ready:
+        _set_diagnostics(diagnostics, last_error=AI_UNAVAILABLE)
+    return ready
+
+
+def _request_model(model, prompt, system_prompt, temperature, max_tokens):
+    response = httpx.post(
+        OPENROUTER_CHAT_URL,
+        headers={
+            "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": settings.FRONTEND_URL,
+            "X-Title": settings.APP_NAME,
+        },
+        json={
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(prompt)},
+            ],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        },
+        timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
+    )
+    if response.status_code in RETRY_STATUSES:
+        logging.getLogger(__name__).warning(
+            "AI request returned %d", response.status_code
+        )
+        return None
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"]["content"]
+
+
+def _suggest(
+    prompt, system_prompt, temperature, max_tokens, normalize: Callable, diagnostics
+):
+    for model in _openrouter_model_candidates():
+        _set_diagnostics(diagnostics, attempted=True)
+        try:
+            content = _request_model(
+                model, prompt, system_prompt, temperature, max_tokens
+            )
+            result = normalize(content, model) if content is not None else None
+            if result:
+                _set_diagnostics(diagnostics, last_error=None, selected_model=model)
+                return result
+        except httpx.TimeoutException as exc:
+            log_failure("AI timeout", exc)
+        except Exception as exc:
+            log_failure("AI request failed", exc)
+        _set_diagnostics(diagnostics, last_error=AI_UNAVAILABLE)
+    return None
+
+
 def suggest_kubernetes_fix(
     incident: dict[str, Any],
     rule_analysis: dict[str, Any],
     diagnostics: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    if diagnostics is not None:
-        diagnostics.update(ai_runtime_status())
-        diagnostics["attempted"] = False
-
-        diagnostics["last_error"] = None
-    if not settings.AI_ENABLED:
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
-        return None
-    if settings.AI_PROVIDER.lower() != "openrouter":
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
-        return None
-    if not settings.OPENROUTER_API_KEY:
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
+    if not _ai_ready(diagnostics):
         return None
 
     sanitized_events = [
@@ -321,79 +379,26 @@ def suggest_kubernetes_fix(
             "confidence": "low|medium|high",
         },
     }
-    headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": settings.FRONTEND_URL,
-        "X-Title": settings.APP_NAME,
-    }
 
-    retry_statuses = {400, 402, 404, 408, 409, 429, 500, 502, 503, 504}
-    for model in _openrouter_model_candidates():
-        if diagnostics is not None:
-            diagnostics["attempted"] = True
+    def normalize(content, model):
+        parsed = _extract_json(content)
+        if not parsed:
+            return _fallback_text_ai_fix(content, rule_analysis, model=model)
+        normalized = _normalize_ai_fix(parsed, model=model)
+        return (
+            normalized
+            if normalized["likely_cause"] and normalized["suggested_fix"]
+            else None
+        )
 
-        body = {
-            "model": model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You are a senior Kubernetes SRE. Return only compact valid JSON with practical remediation.",
-                },
-                {"role": "user", "content": json.dumps(user_prompt)},
-            ],
-            "temperature": 0.2,
-            "max_tokens": 700,
-        }
-        try:
-            response = httpx.post(
-                OPENROUTER_CHAT_URL,
-                headers=headers,
-                json=body,
-                timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
-            )
-            if response.status_code in retry_statuses:
-                logging.getLogger(__name__).warning(
-                    "AI request returned %d", response.status_code
-                )
-                if diagnostics is not None:
-                    diagnostics["last_error"] = "AI assistance unavailable"
-                continue
-            response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"]
-            parsed = _extract_json(content)
-            if not parsed:
-                fallback = _fallback_text_ai_fix(content, rule_analysis, model=model)
-                if fallback:
-                    if diagnostics is not None:
-                        diagnostics["last_error"] = None
-                        diagnostics["selected_model"] = model
-                    return fallback
-                if diagnostics is not None:
-                    diagnostics["last_error"] = "AI assistance unavailable"
-                continue
-            normalized = _normalize_ai_fix(parsed, model=model)
-            if normalized["likely_cause"] and normalized["suggested_fix"]:
-                if diagnostics is not None:
-                    diagnostics["last_error"] = None
-                    diagnostics["selected_model"] = model
-                return normalized
-        except httpx.TimeoutException as exc:
-            log_failure("AI timeout", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-        except httpx.HTTPError as exc:
-            log_failure("AI request failed", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-        except Exception as exc:
-            log_failure("AI request failed", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-    return None
+    return _suggest(
+        user_prompt,
+        "You are a senior Kubernetes SRE. Return only compact valid JSON with practical remediation.",
+        0.2,
+        700,
+        normalize,
+        diagnostics,
+    )
 
 
 def suggest_detailed_kubernetes_fix(
@@ -401,22 +406,7 @@ def suggest_detailed_kubernetes_fix(
     rule_analysis: dict[str, Any],
     diagnostics: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    if diagnostics is not None:
-        diagnostics.update(ai_runtime_status())
-        diagnostics["attempted"] = False
-
-        diagnostics["last_error"] = None
-    if not settings.AI_ENABLED:
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
-        return None
-    if settings.AI_PROVIDER.lower() != "openrouter":
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
-        return None
-    if not settings.OPENROUTER_API_KEY:
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
+    if not _ai_ready(diagnostics):
         return None
 
     user_prompt = {
@@ -441,72 +431,26 @@ def suggest_detailed_kubernetes_fix(
             "confidence": "low|medium|high",
         },
     }
-    headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": settings.FRONTEND_URL,
-        "X-Title": settings.APP_NAME,
-    }
-    retry_statuses = {400, 402, 404, 408, 409, 429, 500, 502, 503, 504}
-    for model in _openrouter_model_candidates():
-        if diagnostics is not None:
-            diagnostics["attempted"] = True
 
-        body = {
-            "model": model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You are a senior Kubernetes SRE. Return only valid JSON with safe, practical remediation.",
-                },
-                {"role": "user", "content": json.dumps(user_prompt)},
-            ],
-            "temperature": 0.15,
-            "max_tokens": 1000,
-        }
-        try:
-            response = httpx.post(
-                OPENROUTER_CHAT_URL,
-                headers=headers,
-                json=body,
-                timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
-            )
-            if response.status_code in retry_statuses:
-                logging.getLogger(__name__).warning(
-                    "AI request returned %d", response.status_code
-                )
-                if diagnostics is not None:
-                    diagnostics["last_error"] = "AI assistance unavailable"
-                continue
-            response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"]
-            parsed = _extract_json(content)
-            if not parsed:
-                if diagnostics is not None:
-                    diagnostics["last_error"] = "AI assistance unavailable"
-                continue
-            normalized = _normalize_detailed_kubernetes_fix(parsed, model=model)
-            if normalized["likely_cause"] and normalized["suggested_fix"]:
-                if diagnostics is not None:
-                    diagnostics["last_error"] = None
-                    diagnostics["selected_model"] = model
-                return normalized
-        except httpx.TimeoutException as exc:
-            log_failure("AI timeout", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-        except httpx.HTTPError as exc:
-            log_failure("AI request failed", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-        except Exception as exc:
-            log_failure("AI request failed", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-    return None
+    def normalize(content, model):
+        parsed = _extract_json(content)
+        if not parsed:
+            return None
+        normalized = _normalize_detailed_kubernetes_fix(parsed, model=model)
+        return (
+            normalized
+            if normalized["likely_cause"] and normalized["suggested_fix"]
+            else None
+        )
+
+    return _suggest(
+        user_prompt,
+        "You are a senior Kubernetes SRE. Return only valid JSON with safe, practical remediation.",
+        0.15,
+        1000,
+        normalize,
+        diagnostics,
+    )
 
 
 def suggest_project_profile(
@@ -514,22 +458,7 @@ def suggest_project_profile(
     fallback_profile: dict[str, Any],
     diagnostics: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    if diagnostics is not None:
-        diagnostics.update(ai_runtime_status())
-        diagnostics["attempted"] = False
-
-        diagnostics["last_error"] = None
-    if not settings.AI_ENABLED:
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
-        return None
-    if settings.AI_PROVIDER.lower() != "openrouter":
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
-        return None
-    if not settings.OPENROUTER_API_KEY:
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
+    if not _ai_ready(diagnostics):
         return None
 
     safe_analysis = {
@@ -592,74 +521,26 @@ def suggest_project_profile(
             "notes": ["string"],
         },
     }
-    headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": settings.FRONTEND_URL,
-        "X-Title": settings.APP_NAME,
-    }
-    retry_statuses = {400, 402, 404, 408, 409, 429, 500, 502, 503, 504}
-    for model in _openrouter_model_candidates():
-        if diagnostics is not None:
-            diagnostics["attempted"] = True
 
-        body = {
-            "model": model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You are a senior platform engineer. Return only valid JSON for a deployable project profile.",
-                },
-                {"role": "user", "content": json.dumps(user_prompt)},
-            ],
-            "temperature": 0.1,
-            "max_tokens": 1400,
-        }
-        try:
-            response = httpx.post(
-                OPENROUTER_CHAT_URL,
-                headers=headers,
-                json=body,
-                timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
-            )
-            if response.status_code in retry_statuses:
-                logging.getLogger(__name__).warning(
-                    "AI request returned %d", response.status_code
-                )
-                if diagnostics is not None:
-                    diagnostics["last_error"] = "AI assistance unavailable"
-                continue
-            response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"]
-            parsed = _extract_json(content)
-            if not parsed:
-                if diagnostics is not None:
-                    diagnostics["last_error"] = "AI assistance unavailable"
-                continue
-            normalized = _normalize_project_profile(
-                parsed, fallback_profile, model=model
-            )
-            if normalized.get("frontend") or normalized.get("backend"):
-                if diagnostics is not None:
-                    diagnostics["last_error"] = None
-                    diagnostics["selected_model"] = model
-                return normalized
-        except httpx.TimeoutException as exc:
-            log_failure("AI timeout", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-        except httpx.HTTPError as exc:
-            log_failure("AI request failed", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-        except Exception as exc:
-            log_failure("AI request failed", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-    return None
+    def normalize(content, model):
+        parsed = _extract_json(content)
+        if not parsed:
+            return None
+        normalized = _normalize_project_profile(parsed, fallback_profile, model=model)
+        return (
+            normalized
+            if normalized.get("frontend") or normalized.get("backend")
+            else None
+        )
+
+    return _suggest(
+        user_prompt,
+        "You are a senior platform engineer. Return only valid JSON for a deployable project profile.",
+        0.1,
+        1400,
+        normalize,
+        diagnostics,
+    )
 
 
 def suggest_generated_file_content(
@@ -668,22 +549,7 @@ def suggest_generated_file_content(
     analysis_context: dict[str, Any],
     diagnostics: dict[str, Any] | None = None,
 ) -> dict[str, str] | None:
-    if diagnostics is not None:
-        diagnostics.update(ai_runtime_status())
-        diagnostics["attempted"] = False
-
-        diagnostics["last_error"] = None
-    if not settings.AI_ENABLED:
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
-        return None
-    if settings.AI_PROVIDER.lower() != "openrouter":
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
-        return None
-    if not settings.OPENROUTER_API_KEY:
-        if diagnostics is not None:
-            diagnostics["last_error"] = "AI assistance unavailable"
+    if not _ai_ready(diagnostics):
         return None
 
     fallback_spec = {
@@ -707,69 +573,20 @@ def suggest_generated_file_content(
             "content": "string",
         },
     }
-    headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": settings.FRONTEND_URL,
-        "X-Title": settings.APP_NAME,
-    }
-    retry_statuses = {400, 402, 404, 408, 409, 429, 500, 502, 503, 504}
-    for model in _openrouter_model_candidates():
-        if diagnostics is not None:
-            diagnostics["attempted"] = True
 
-        body = {
-            "model": model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You are a senior DevOps engineer. Return only valid JSON for one generated file.",
-                },
-                {"role": "user", "content": json.dumps(user_prompt)},
-            ],
-            "temperature": 0.12,
-            "max_tokens": 2200,
-        }
-        try:
-            response = httpx.post(
-                OPENROUTER_CHAT_URL,
-                headers=headers,
-                json=body,
-                timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
-            )
-            if response.status_code in retry_statuses:
-                logging.getLogger(__name__).warning(
-                    "AI request returned %d", response.status_code
-                )
-                if diagnostics is not None:
-                    diagnostics["last_error"] = "AI assistance unavailable"
-                continue
-            response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"]
-            parsed = _extract_json(content)
-            if not parsed:
-                if diagnostics is not None:
-                    diagnostics["last_error"] = "AI assistance unavailable"
-                continue
-            normalized = _normalize_generated_file(parsed, fallback_spec, model=model)
-            if normalized:
-                if diagnostics is not None:
-                    diagnostics["last_error"] = None
-                    diagnostics["selected_model"] = model
-                return normalized
-        except httpx.TimeoutException as exc:
-            log_failure("AI timeout", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-        except httpx.HTTPError as exc:
-            log_failure("AI request failed", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-        except Exception as exc:
-            log_failure("AI request failed", exc)
-            if diagnostics is not None:
-                diagnostics["last_error"] = "AI assistance unavailable"
-            continue
-    return None
+    def normalize(content, model):
+        parsed = _extract_json(content)
+        return (
+            _normalize_generated_file(parsed, fallback_spec, model=model)
+            if parsed
+            else None
+        )
+
+    return _suggest(
+        user_prompt,
+        "You are a senior DevOps engineer. Return only valid JSON for one generated file.",
+        0.12,
+        2200,
+        normalize,
+        diagnostics,
+    )
