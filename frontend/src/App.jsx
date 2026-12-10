@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { MotionConfig, motion } from 'framer-motion'
 import { AppNav } from './components/layout/AppNav'
@@ -101,6 +101,27 @@ function AdminRequired({ user }) {
   )
 }
 
+function ErrorScreen({ title }) {
+  return (
+    <main className="mx-auto max-w-xl px-6 py-16">
+      <h1 className="text-2xl font-semibold">{title}</h1>
+      <a className="mt-4 inline-block underline" href="/">Go to OpsForge</a>
+    </main>
+  )
+}
+
+class RenderErrorBoundary extends Component {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    return this.state.failed ? <ErrorScreen title="Something went wrong" /> : this.props.children
+  }
+}
+
 function ProtectedRoute({ user, admin = false, userOnly = false, children }) {
   if (!user) return <AuthRequired />
   if (admin && user.role !== 'ADMIN') return <AdminRequired user={user} />
@@ -164,8 +185,7 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
           <Route path="/admin/generated-projects" element={<ProtectedRoute user={user} admin><SaasAdminProjects /></ProtectedRoute>} />
           <Route path="/admin/system-usage" element={<ProtectedRoute user={user} admin><SystemUsage /></ProtectedRoute>} />
           <Route path="/admin/audit-logs" element={<ProtectedRoute user={user} admin><AdminAuditLogs /></ProtectedRoute>} />
-          <Route path="/admin/*" element={<Navigate to="/admin/dashboard" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<ErrorScreen title="Page not found" />} />
         </Routes>
       </Suspense>
     </motion.div>
@@ -256,10 +276,12 @@ function AppShell() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <MotionConfig reducedMotion="user">
-        <AppShell />
-      </MotionConfig>
-    </BrowserRouter>
+    <RenderErrorBoundary>
+      <BrowserRouter>
+        <MotionConfig reducedMotion="user">
+          <AppShell />
+        </MotionConfig>
+      </BrowserRouter>
+    </RenderErrorBoundary>
   )
 }
