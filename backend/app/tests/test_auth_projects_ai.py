@@ -231,3 +231,46 @@ def test_foreign_incident_is_not_disclosed(client, admin_token):
     absent = client.get("/api/incidents/999999", headers=user_headers)
     assert denied.status_code == absent.status_code == 404
     assert denied.json() == absent.json()
+
+
+def test_authorized_healing_workflow(client, admin_token):
+    user_token = _verified_user_token(client)
+    user_headers = {"Authorization": f"Bearer {user_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    project = client.post(
+        "/api/projects",
+        headers=user_headers,
+        json={
+            "name": "Healing Project",
+            "app_type": "backend",
+            "deployment_type": "kubernetes",
+            "environment": "dev",
+        },
+    ).json()["data"]
+    created = client.post(
+        "/api/healing/actions",
+        headers=user_headers,
+        json={"project_id": project["id"], "action_type": "collect logs"},
+    )
+    assert created.status_code == 201
+    action_id = created.json()["data"]["id"]
+    response = client.get("/api/healing/actions", headers=user_headers)
+    assert any(item["id"] == action_id for item in response.json()["data"])
+    assert (
+        client.post(
+            f"/api/healing/actions/{action_id}/approve", headers=user_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/healing/actions/{action_id}/approve", headers=admin_headers
+        ).status_code
+        == 200
+    )
+    executed = client.post(
+        f"/api/healing/actions/{action_id}/execute", headers=user_headers
+    )
+    assert executed.status_code == 200
+    assert executed.json()["data"]["status"] == "executed"
+    assert client.get("/api/incidents", headers=user_headers).status_code == 200
