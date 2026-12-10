@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 from time import perf_counter
+from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,8 +32,8 @@ from app.api.routes import (
 )
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
-from app.core.exceptions import register_exception_handlers
-from app.core.logging import configure_logging
+from app.core.exceptions import register_exception_handlers, unexpected_error
+from app.core.logging import configure_logging, request_id, log_failure
 from app.core.response import error_response, success_response
 from app.models import *  # noqa: F403
 from app.services.auth_service import seed_admin
@@ -82,15 +83,22 @@ async def lifespan(app: FastAPI):
         engine.dispose()
 
 
-app = FastAPI(title=settings.APP_NAME, debug=settings.APP_DEBUG, lifespan=lifespan)
+app = FastAPI(title=settings.APP_NAME, debug=settings.APP_DEBUG and settings.APP_ENV.lower() in {"development", "local", "test"}, lifespan=lifespan)
 
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     started_at = perf_counter()
+    token = request_id.set(uuid4().hex)
     status_code = 500
     try:
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            if app.debug:
+                raise
+            response = unexpected_error(exc)
+        response.headers["X-Request-ID"] = request_id.get()
         status_code = response.status_code
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -106,6 +114,7 @@ async def security_headers(request: Request, call_next):
             )
         return response
     finally:
+        request_id.reset(token)
         if request.url.path != "/metrics":
             method = _metric_method(request.method)
             route = _metric_route(request)
@@ -168,7 +177,7 @@ def health_ready():
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
     except Exception as exc:
-        logger.warning("Database readiness probe failed: %s", type(exc).__name__)
+        log_failure("Database readiness probe failed", exc)
         return error_response(
             "OpsForge API is not ready", "DATABASE_UNAVAILABLE", status_code=503
         )

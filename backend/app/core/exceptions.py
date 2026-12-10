@@ -1,48 +1,75 @@
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from httpx import RequestError, TimeoutException
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.logging import log_failure
+from app.core.response import error_response
 
-class AppException(Exception):
-    def __init__(self, message: str, error_code: str = "BAD_REQUEST", status_code: int = 400):
-        self.message = message
-        self.error_code = error_code
-        self.status_code = status_code
+ERRORS = {
+    400: ("BAD_REQUEST", "Invalid request"),
+    401: ("UNAUTHORIZED", "Authentication required"),
+    403: ("FORBIDDEN", "Access denied"),
+    404: ("NOT_FOUND", "Resource not found"),
+    405: ("METHOD_NOT_ALLOWED", "Method not allowed"),
+    409: ("CONFLICT", "Request conflicts with the current state"),
+    413: ("PAYLOAD_TOO_LARGE", "Request is too large"),
+    422: ("VALIDATION_ERROR", "Validation failed"),
+    429: ("RATE_LIMITED", "Too many requests"),
+    500: ("INTERNAL_SERVER_ERROR", "Internal server error"),
+    502: ("UPSTREAM_FAILURE", "An external service failed"),
+    503: ("SERVICE_UNAVAILABLE", "Service temporarily unavailable"),
+    504: ("UPSTREAM_TIMEOUT", "An external service timed out"),
+}
+
+
+def status_error(status: int) -> JSONResponse:
+    code, message = ERRORS.get(status, ("HTTP_ERROR", "Request could not be completed"))
+    return error_response(message, code, status)
+
+
+def unexpected_error(exc: Exception) -> JSONResponse:
+    log_failure("Unhandled request error", exc)
+    return status_error(500)
 
 
 def register_exception_handlers(app: FastAPI) -> None:
-    @app.exception_handler(AppException)
-    async def app_exception_handler(_: Request, exc: AppException) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"success": False, "message": exc.message, "error_code": exc.error_code},
-        )
-
     @app.exception_handler(StarletteHTTPException)
-    async def http_exception_handler(_: Request, exc: StarletteHTTPException) -> JSONResponse:
-        code = "HTTP_ERROR"
+    async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        if exc.status_code >= 500:
+            log_failure("Request failed", exc.__cause__ or exc)
+        if exc.status_code == 403 and exc.detail == "Email verification required":
+            response = error_response("Email verification required", "EMAIL_VERIFICATION_REQUIRED", 403)
+        else:
+            response = status_error(exc.status_code)
+        for name, value in (exc.headers or {}).items():
+            if name.lower() in {"www-authenticate", "allow", "retry-after"}:
+                response.headers[name] = value
         if exc.status_code == 401:
-            code = "UNAUTHORIZED"
-        elif exc.status_code == 403:
-            code = "FORBIDDEN"
-        elif exc.status_code == 404:
-            code = "NOT_FOUND"
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"success": False, "message": str(exc.detail), "error_code": code},
-        )
+            response.headers.setdefault("WWW-Authenticate", "Bearer")
+        return response
 
     @app.exception_handler(RequestValidationError)
-    async def validation_exception_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
-        return JSONResponse(
-            status_code=422,
-            content={"success": False, "message": "Validation failed", "error_code": "VALIDATION_ERROR", "details": exc.errors()},
-        )
+    async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        return status_error(422)
+
+    @app.exception_handler(DBAPIError)
+    async def database_error(_: Request, exc: DBAPIError) -> JSONResponse:
+        log_failure("Database operation failed", exc)
+        state = getattr(exc.orig, "pgcode", None) or getattr(exc.orig, "sqlstate", None) or ""
+        if state == "23505":
+            return status_error(409)
+        if exc.connection_invalidated or state.startswith("08"):
+            return status_error(503)
+        return status_error(500)
+
+    @app.exception_handler(RequestError)
+    async def upstream_error(_: Request, exc: RequestError) -> JSONResponse:
+        log_failure("Upstream request failed", exc)
+        return status_error(504 if isinstance(exc, TimeoutException) else 502)
 
     @app.exception_handler(Exception)
-    async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONResponse:
-        return JSONResponse(
-            status_code=500,
-            content={"success": False, "message": "Internal server error", "error_code": "INTERNAL_SERVER_ERROR"},
-        )
+    async def unhandled(_: Request, exc: Exception) -> JSONResponse:
+        return unexpected_error(exc)

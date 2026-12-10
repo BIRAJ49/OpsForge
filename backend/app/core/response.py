@@ -14,5 +14,6 @@ def success_response(message: str, data: Any = None, status_code: int = 200) -> 
 def error_response(message: str, error_code: str, status_code: int = 400) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
+        headers={"Cache-Control": "no-store"},
         content={"success": False, "message": message, "error_code": error_code},
     )
