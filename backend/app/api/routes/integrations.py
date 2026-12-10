@@ -91,7 +91,7 @@ def github_user_connect(payload: IntegrationConnect, request: Request, db: Sessi
 @router.post("/github/oauth/start")
 def github_oauth_start(current_user=Depends(get_current_user)):
     if not settings.GITHUB_OAUTH_CLIENT_ID:
-        raise HTTPException(status_code=400, detail="GitHub OAuth client ID is not configured")
+        raise HTTPException(status_code=503, detail="Integration temporarily unavailable")
     query = urlencode(
         {
             "client_id": settings.GITHUB_OAUTH_CLIENT_ID,
@@ -116,7 +116,7 @@ def github_user_disconnect(request: Request, db: Session = Depends(get_db), curr
 @router.get("/github/oauth/callback")
 async def github_oauth_callback(code: str, state: str, request: Request, db: Session = Depends(get_db)):
     if not settings.GITHUB_OAUTH_CLIENT_ID or not settings.GITHUB_OAUTH_CLIENT_SECRET:
-        raise HTTPException(status_code=400, detail="GitHub OAuth is not configured")
+        raise HTTPException(status_code=503, detail="Integration temporarily unavailable")
     user_id = _decode_github_oauth_state(state)
     async with httpx.AsyncClient(timeout=30) as client:
         token_response = await client.post(
