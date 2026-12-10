@@ -1,4 +1,5 @@
 """Redact whole telemetry lines that may contain credentials before returning them."""
+
 import re
 
 SENSITIVE = re.compile(
@@ -10,4 +11,6 @@ SENSITIVE = re.compile(
 
 
 def public_telemetry(text: str) -> str:
-    return "\n".join("[REDACTED]" if SENSITIVE.search(line) else line for line in text.split("\n"))
+    return "\n".join(
+        "[REDACTED]" if SENSITIVE.search(line) else line for line in text.split("\n")
+    )
