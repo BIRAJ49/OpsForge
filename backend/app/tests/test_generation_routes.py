@@ -96,3 +96,84 @@ def test_analysis_missing_and_import_failures(client, admin_token, monkeypatch):
         )
         assert result.status_code == expected
         assert "internal diagnostic" not in result.text
+
+
+def test_import_analysis_and_regeneration_routes(
+    client, admin_token, monkeypatch, tmp_path
+):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "requirements.txt").write_text("fastapi\nuvicorn\n")
+    (source / "main.py").write_text("from fastapi import FastAPI\napp = FastAPI()\n")
+    monkeypatch.setattr(
+        project_analysis, "clone_github_repo", Mock(return_value=source)
+    )
+    cleanup = Mock()
+    monkeypatch.setattr(project_analysis, "cleanup_upload_path", cleanup)
+    imported = client.post(
+        "/api/projects/import-from-github",
+        headers=headers,
+        json={
+            "project_name": "Imported example",
+            "github_repo_url": "https://github.com/example/project",
+        },
+    )
+    assert imported.status_code == 201
+    project = imported.json()["data"]["project"]["id"]
+    base = f"/api/projects/{project}"
+    assert client.get(f"{base}/upload-status", headers=headers).status_code == 200
+    assert (
+        client.post(f"{base}/analyze-github-repo", headers=headers, json={}).status_code
+        == 200
+    )
+    assert cleanup.call_count == 2
+    assert client.post(f"{base}/analyze", headers=headers).status_code == 200
+    assert client.get(f"{base}/analysis/files", headers=headers).status_code == 200
+    options = client.get(f"{base}/analysis/generate/options", headers=headers)
+    assert options.status_code == 200
+    analysis = client.get(f"{base}/analysis", headers=headers).json()["data"]
+    profile = (
+        analysis.get("project_profile")
+        or analysis.get("analysis_json", {}).get("project_profile")
+        or {}
+    )
+    assert (
+        client.put(
+            f"{base}/analysis/profile",
+            headers=headers,
+            json={"project_profile": profile},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"{base}/generate-from-analysis",
+            headers=headers,
+            json={"selected_file_paths": []},
+        ).status_code
+        == 400
+    )
+    file_path = options.json()["data"][0]["file_path"]
+    assert (
+        client.post(
+            f"{base}/generate-from-analysis",
+            headers=headers,
+            json={"selected_file_paths": [file_path]},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"{base}/regenerate-file", headers=headers, json={"file_path": file_path}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"{base}/regenerate-file",
+            headers=headers,
+            json={"file_path": "invalid.file"},
+        ).status_code
+        == 400
+    )
