@@ -18,42 +18,71 @@ def repo_owner(github_username: str | None = None) -> str:
 
 
 def image_name(project: Project, tag: str = "latest") -> str:
-    return settings.GHCR_IMAGE_FORMAT.replace("{project-name}", project.name).replace("{tag}", tag)
+    return settings.GHCR_IMAGE_FORMAT.replace("{project-name}", project.name).replace(
+        "{tag}", tag
+    )
 
 
 def github_headers(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
 
 
 def _upstream_failure(operation: str, status: int) -> HTTPException:
-    logging.getLogger(__name__).warning("GitHub operation failed operation=%s upstream_status=%d", operation, status)
+    logging.getLogger(__name__).warning(
+        "GitHub operation failed operation=%s upstream_status=%d", operation, status
+    )
     return HTTPException(502, "GitHub operation failed")
 
 
-async def _check_created_repo(client: httpx.AsyncClient, response: httpx.Response, token: str, owner: str, name: str) -> None:
+async def _check_created_repo(
+    client: httpx.AsyncClient,
+    response: httpx.Response,
+    token: str,
+    owner: str,
+    name: str,
+) -> None:
     if response.status_code in (200, 201):
         return
     # GitHub also uses 422 for invalid repository names and other validation failures.
     if response.status_code == 422:
-        existing = await client.get(f"https://api.github.com/repos/{owner}/{name}", headers=github_headers(token))
+        existing = await client.get(
+            f"https://api.github.com/repos/{owner}/{name}",
+            headers=github_headers(token),
+        )
         if existing.status_code == 200:
             return
     raise _upstream_failure("create repository", response.status_code)
 
 
-async def create_repo(db: Session, project: Project, token: str | None, github_username: str | None = None) -> dict:
+async def create_repo(
+    db: Session, project: Project, token: str | None, github_username: str | None = None
+) -> dict:
     if not token:
         raise HTTPException(409, "Connect GitHub to continue")
     name = repo_name(project)
     async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post("https://api.github.com/user/repos", headers=github_headers(token), json={"name": name, "private": False, "auto_init": True})
+        resp = await client.post(
+            "https://api.github.com/user/repos",
+            headers=github_headers(token),
+            json={"name": name, "private": False, "auto_init": True},
+        )
         owner = repo_owner(github_username)
         await _check_created_repo(client, resp, token, owner, name)
     project.github_repo_url = f"https://github.com/{owner}/{name}"
     return {"status": "configured", "repo": name, "url": project.github_repo_url}
 
 
-async def push_files(db: Session, project: Project, files: list[GeneratedFile], token: str | None, github_username: str | None = None) -> dict:
+async def push_files(
+    db: Session,
+    project: Project,
+    files: list[GeneratedFile],
+    token: str | None,
+    github_username: str | None = None,
+) -> dict:
     if not token:
         raise HTTPException(409, "Connect GitHub to continue")
     repo = repo_name(project)
@@ -85,7 +114,14 @@ async def push_files(db: Session, project: Project, files: list[GeneratedFile], 
                 )
                 if blob_resp.status_code not in (200, 201):
                     raise _upstream_failure("blob", blob_resp.status_code)
-                tree_items.append({"path": file.file_path, "mode": "100644", "type": "blob", "sha": blob_resp.json()["sha"]})
+                tree_items.append(
+                    {
+                        "path": file.file_path,
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": blob_resp.json()["sha"],
+                    }
+                )
 
             tree_resp = await client.post(
                 f"https://api.github.com/repos/{owner}/{repo}/git/trees",
@@ -98,7 +134,11 @@ async def push_files(db: Session, project: Project, files: list[GeneratedFile], 
             new_commit_resp = await client.post(
                 f"https://api.github.com/repos/{owner}/{repo}/git/commits",
                 headers=github_headers(token),
-                json={"message": "OpsForge: add generated DevOps files", "tree": tree_resp.json()["sha"], "parents": [base_commit_sha]},
+                json={
+                    "message": "OpsForge: add generated DevOps files",
+                    "tree": tree_resp.json()["sha"],
+                    "parents": [base_commit_sha],
+                },
             )
             if new_commit_resp.status_code not in (200, 201):
                 raise _upstream_failure("new_commit", new_commit_resp.status_code)
@@ -109,7 +149,12 @@ async def push_files(db: Session, project: Project, files: list[GeneratedFile], 
                 json={"sha": new_commit_resp.json()["sha"], "force": False},
             )
             if update_resp.status_code == 200:
-                return {"status": "configured", "repo": repo, "files_pushed": len(files), "files_total": len(files)}
+                return {
+                    "status": "configured",
+                    "repo": repo,
+                    "files_pushed": len(files),
+                    "files_total": len(files),
+                }
             last_commit_sha = new_commit_resp.json()["sha"]
 
         if last_commit_sha:
@@ -119,23 +164,50 @@ async def push_files(db: Session, project: Project, files: list[GeneratedFile], 
                 json={"sha": last_commit_sha, "force": True},
             )
             if force_resp.status_code == 200:
-                return {"status": "configured", "repo": repo, "files_pushed": len(files), "files_total": len(files)}
+                return {
+                    "status": "configured",
+                    "repo": repo,
+                    "files_pushed": len(files),
+                    "files_total": len(files),
+                }
             raise _upstream_failure("update branch", force_resp.status_code)
 
     raise HTTPException(502, "GitHub branch update failed")
 
 
-async def create_gitops_repo(token: str | None, github_username: str | None = None) -> dict:
+async def create_gitops_repo(
+    token: str | None, github_username: str | None = None
+) -> dict:
     if not token:
         raise HTTPException(409, "Connect GitHub to continue")
     async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post("https://api.github.com/user/repos", headers=github_headers(token), json={"name": settings.GITHUB_GITOPS_REPO, "private": False, "auto_init": True})
+        resp = await client.post(
+            "https://api.github.com/user/repos",
+            headers=github_headers(token),
+            json={
+                "name": settings.GITHUB_GITOPS_REPO,
+                "private": False,
+                "auto_init": True,
+            },
+        )
         owner = repo_owner(github_username)
-        await _check_created_repo(client, resp, token, owner, settings.GITHUB_GITOPS_REPO)
-    return {"status": "configured", "repo": settings.GITHUB_GITOPS_REPO, "url": f"https://github.com/{owner}/{settings.GITHUB_GITOPS_REPO}"}
+        await _check_created_repo(
+            client, resp, token, owner, settings.GITHUB_GITOPS_REPO
+        )
+    return {
+        "status": "configured",
+        "repo": settings.GITHUB_GITOPS_REPO,
+        "url": f"https://github.com/{owner}/{settings.GITHUB_GITOPS_REPO}",
+    }
 
 
-async def update_gitops_image(project: Project, image_tag: str, token: str | None = None) -> dict:
+async def update_gitops_image(
+    project: Project, image_tag: str, token: str | None = None
+) -> dict:
     if not token:
         raise HTTPException(409, "Connect GitHub to continue")
-    return {"status": "pending", "message": "GitOps image update endpoint prepared; commit adapter can be enabled with repo layout details", "image": image_name(project, image_tag)}
+    return {
+        "status": "pending",
+        "message": "GitOps image update endpoint prepared; commit adapter can be enabled with repo layout details",
+        "image": image_name(project, image_tag),
+    }
