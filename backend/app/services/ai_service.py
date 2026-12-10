@@ -14,7 +14,9 @@ OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 
 SECRET_PATTERNS = [
     re.compile(r"(?i)(password|token|secret|api[_-]?key|authorization)\s*[:=]\s*\S+"),
-    re.compile(r"(?i)(aws_access_key_id|aws_secret_access_key|github_token)\s*[:=]\s*\S+"),
+    re.compile(
+        r"(?i)(aws_access_key_id|aws_secret_access_key|github_token)\s*[:=]\s*\S+"
+    ),
     re.compile(r"(?i)(database_url|redis_url)\s*[:=]\s*\S+"),
 ]
 
@@ -38,7 +40,11 @@ def _openrouter_free_models() -> tuple[str, ...]:
         response = httpx.get(OPENROUTER_MODELS_URL, timeout=10)
         response.raise_for_status()
         models = response.json().get("data", [])
-        return tuple(model["id"] for model in models if str(model.get("id", "")).endswith(":free"))
+        return tuple(
+            model["id"]
+            for model in models
+            if str(model.get("id", "")).endswith(":free")
+        )
     except Exception as exc:
         log_failure("Model discovery unavailable", exc)
         return ()
@@ -63,10 +69,6 @@ def ai_runtime_status() -> dict[str, Any]:
     return {
         "enabled": settings.AI_ENABLED,
         "provider": settings.AI_PROVIDER,
-
-
-
-
     }
 
 
@@ -90,7 +92,11 @@ def _extract_json(content: str) -> dict[str, Any] | None:
             parsed = json.loads(parsed.strip().strip("`"))
         return parsed if isinstance(parsed, dict) else None
     except json.JSONDecodeError:
-        inner_match = re.search(r"\{.*\}", match.group(0).replace("\\n", "\n").replace('\\"', '"'), re.DOTALL)
+        inner_match = re.search(
+            r"\{.*\}",
+            match.group(0).replace("\\n", "\n").replace('\\"', '"'),
+            re.DOTALL,
+        )
         if not inner_match:
             return None
         try:
@@ -109,9 +115,15 @@ def _clean_ai_field(value: Any, *, limit: int = 900) -> str:
 
 
 def _normalize_ai_fix(payload: dict[str, Any], *, model: str) -> dict[str, Any]:
-    likely_cause = _clean_ai_field(payload.get("likely_cause") or payload.get("root_cause"), limit=500)
-    suggested_fix = _clean_ai_field(payload.get("suggested_fix") or payload.get("fix"), limit=900)
-    recommended_command = _clean_ai_field(payload.get("recommended_command") or payload.get("command"), limit=300)
+    likely_cause = _clean_ai_field(
+        payload.get("likely_cause") or payload.get("root_cause"), limit=500
+    )
+    suggested_fix = _clean_ai_field(
+        payload.get("suggested_fix") or payload.get("fix"), limit=900
+    )
+    recommended_command = _clean_ai_field(
+        payload.get("recommended_command") or payload.get("command"), limit=300
+    )
     return {
         "likely_cause": likely_cause,
         "suggested_fix": suggested_fix,
@@ -124,12 +136,22 @@ def _normalize_ai_fix(payload: dict[str, Any], *, model: str) -> dict[str, Any]:
     }
 
 
-def _normalize_detailed_kubernetes_fix(payload: dict[str, Any], *, model: str) -> dict[str, Any]:
+def _normalize_detailed_kubernetes_fix(
+    payload: dict[str, Any], *, model: str
+) -> dict[str, Any]:
     return {
-        "likely_cause": _clean_ai_field(payload.get("likely_cause") or payload.get("root_cause"), limit=700),
-        "suggested_fix": _clean_ai_field(payload.get("suggested_fix") or payload.get("fix"), limit=1200),
-        "recommended_command": _clean_ai_field(payload.get("recommended_command") or payload.get("command"), limit=500),
-        "patch_preview": _clean_ai_field(payload.get("patch_preview") or payload.get("yaml_patch"), limit=1400),
+        "likely_cause": _clean_ai_field(
+            payload.get("likely_cause") or payload.get("root_cause"), limit=700
+        ),
+        "suggested_fix": _clean_ai_field(
+            payload.get("suggested_fix") or payload.get("fix"), limit=1200
+        ),
+        "recommended_command": _clean_ai_field(
+            payload.get("recommended_command") or payload.get("command"), limit=500
+        ),
+        "patch_preview": _clean_ai_field(
+            payload.get("patch_preview") or payload.get("yaml_patch"), limit=1400
+        ),
         "evidence_used": [
             _clean_ai_field(item, limit=240)
             for item in (payload.get("evidence_used") or [])
@@ -143,22 +165,66 @@ def _normalize_detailed_kubernetes_fix(payload: dict[str, Any], *, model: str) -
     }
 
 
-def _normalize_project_profile(payload: dict[str, Any], fallback_profile: dict[str, Any], *, model: str) -> dict[str, Any]:
-    profile = {**fallback_profile, **{key: value for key, value in payload.items() if key in {"project_type", "frontend", "backend", "databases", "cache", "environment_variables", "notes"}}}
-    profile["frontend"] = {**(fallback_profile.get("frontend") or {}), **(profile.get("frontend") or {})}
-    profile["backend"] = {**(fallback_profile.get("backend") or {}), **(profile.get("backend") or {})}
-    profile["databases"] = [str(item).strip() for item in (profile.get("databases") or []) if str(item).strip()][:8]
-    profile["cache"] = [str(item).strip() for item in (profile.get("cache") or []) if str(item).strip()][:8]
-    profile["environment_variables"] = [str(item).strip() for item in (profile.get("environment_variables") or []) if str(item).strip()][:80]
-    profile["notes"] = [_clean_ai_field(item, limit=260) for item in (profile.get("notes") or []) if _clean_ai_field(item, limit=260)][:8]
-    profile["confidence"] = str(payload.get("confidence") or fallback_profile.get("confidence") or "medium").strip().lower()
+def _normalize_project_profile(
+    payload: dict[str, Any], fallback_profile: dict[str, Any], *, model: str
+) -> dict[str, Any]:
+    profile = {
+        **fallback_profile,
+        **{
+            key: value
+            for key, value in payload.items()
+            if key
+            in {
+                "project_type",
+                "frontend",
+                "backend",
+                "databases",
+                "cache",
+                "environment_variables",
+                "notes",
+            }
+        },
+    }
+    profile["frontend"] = {
+        **(fallback_profile.get("frontend") or {}),
+        **(profile.get("frontend") or {}),
+    }
+    profile["backend"] = {
+        **(fallback_profile.get("backend") or {}),
+        **(profile.get("backend") or {}),
+    }
+    profile["databases"] = [
+        str(item).strip()
+        for item in (profile.get("databases") or [])
+        if str(item).strip()
+    ][:8]
+    profile["cache"] = [
+        str(item).strip() for item in (profile.get("cache") or []) if str(item).strip()
+    ][:8]
+    profile["environment_variables"] = [
+        str(item).strip()
+        for item in (profile.get("environment_variables") or [])
+        if str(item).strip()
+    ][:80]
+    profile["notes"] = [
+        _clean_ai_field(item, limit=260)
+        for item in (profile.get("notes") or [])
+        if _clean_ai_field(item, limit=260)
+    ][:8]
+    profile["confidence"] = (
+        str(payload.get("confidence") or fallback_profile.get("confidence") or "medium")
+        .strip()
+        .lower()
+    )
     profile["ai_assisted"] = True
     profile["ai_provider"] = "openrouter"
     profile["ai_model"] = model
     return profile
 
 
-def _normalize_generated_file(payload: dict[str, Any], fallback_spec: dict[str, str], *, model: str) -> dict[str, str] | None:
+def _normalize_generated_file(
+    payload: dict[str, Any], fallback_spec: dict[str, str], *, model: str
+) -> dict[str, str] | None:
     content = payload.get("content")
     if not isinstance(content, str) or not content.strip():
         return None
@@ -172,7 +238,9 @@ def _normalize_generated_file(payload: dict[str, Any], fallback_spec: dict[str, 
     }
 
 
-def _fallback_text_ai_fix(content: str, rule_analysis: dict[str, Any], *, model: str) -> dict[str, Any] | None:
+def _fallback_text_ai_fix(
+    content: str, rule_analysis: dict[str, Any], *, model: str
+) -> dict[str, Any] | None:
     clean = _clean_ai_field(content, limit=1200)
     if clean.startswith("{") or '"suggested_fix"' in clean or '"likely_cause"' in clean:
         suggested = re.search(r'"suggested_fix"\s*:\s*"([^"]+)"', clean)
@@ -186,9 +254,13 @@ def _fallback_text_ai_fix(content: str, rule_analysis: dict[str, Any], *, model:
     if not clean:
         return None
     return {
-        "likely_cause": rule_analysis.get("root_cause", "Kubernetes incident detected."),
+        "likely_cause": rule_analysis.get(
+            "root_cause", "Kubernetes incident detected."
+        ),
         "suggested_fix": clean[:1200],
-        "recommended_command": rule_analysis.get("recommended_command", "kubectl describe pod <pod> -n <namespace>"),
+        "recommended_command": rule_analysis.get(
+            "recommended_command", "kubectl describe pod <pod> -n <namespace>"
+        ),
         "severity": str(rule_analysis.get("severity", "medium")).title(),
         "confidence": "medium",
         "ai_assisted": True,
@@ -197,7 +269,11 @@ def _fallback_text_ai_fix(content: str, rule_analysis: dict[str, Any], *, model:
     }
 
 
-def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, Any], diagnostics: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def suggest_kubernetes_fix(
+    incident: dict[str, Any],
+    rule_analysis: dict[str, Any],
+    diagnostics: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     if diagnostics is not None:
         diagnostics.update(ai_runtime_status())
         diagnostics["attempted"] = False
@@ -216,7 +292,9 @@ def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, An
             diagnostics["last_error"] = "AI assistance unavailable"
         return None
 
-    sanitized_events = [sanitize_ai_text(event) for event in incident.get("events", [])[:8]]
+    sanitized_events = [
+        sanitize_ai_text(event) for event in incident.get("events", [])[:8]
+    ]
     user_prompt = {
         "task": "Suggest a concise Kubernetes incident fix.",
         "constraints": [
@@ -275,7 +353,9 @@ def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, An
                 timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
             )
             if response.status_code in retry_statuses:
-                logging.getLogger(__name__).warning("AI request returned %d", response.status_code)
+                logging.getLogger(__name__).warning(
+                    "AI request returned %d", response.status_code
+                )
                 if diagnostics is not None:
                     diagnostics["last_error"] = "AI assistance unavailable"
                 continue
@@ -316,7 +396,11 @@ def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, An
     return None
 
 
-def suggest_detailed_kubernetes_fix(evidence: dict[str, Any], rule_analysis: dict[str, Any], diagnostics: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def suggest_detailed_kubernetes_fix(
+    evidence: dict[str, Any],
+    rule_analysis: dict[str, Any],
+    diagnostics: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     if diagnostics is not None:
         diagnostics.update(ai_runtime_status())
         diagnostics["attempted"] = False
@@ -388,7 +472,9 @@ def suggest_detailed_kubernetes_fix(evidence: dict[str, Any], rule_analysis: dic
                 timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
             )
             if response.status_code in retry_statuses:
-                logging.getLogger(__name__).warning("AI request returned %d", response.status_code)
+                logging.getLogger(__name__).warning(
+                    "AI request returned %d", response.status_code
+                )
                 if diagnostics is not None:
                     diagnostics["last_error"] = "AI assistance unavailable"
                 continue
@@ -423,7 +509,11 @@ def suggest_detailed_kubernetes_fix(evidence: dict[str, Any], rule_analysis: dic
     return None
 
 
-def suggest_project_profile(static_analysis: dict[str, Any], fallback_profile: dict[str, Any], diagnostics: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def suggest_project_profile(
+    static_analysis: dict[str, Any],
+    fallback_profile: dict[str, Any],
+    diagnostics: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     if diagnostics is not None:
         diagnostics.update(ai_runtime_status())
         diagnostics["attempted"] = False
@@ -453,7 +543,9 @@ def suggest_project_profile(static_analysis: dict[str, Any], fallback_profile: d
         "detected_ports": static_analysis.get("detected_ports"),
         "detected_databases": static_analysis.get("detected_databases"),
         "detected_cache": static_analysis.get("detected_cache"),
-        "detected_env_var_names": sorted((static_analysis.get("detected_env_vars") or {}).keys()),
+        "detected_env_var_names": sorted(
+            (static_analysis.get("detected_env_vars") or {}).keys()
+        ),
         "existing_devops_files": static_analysis.get("existing_devops_files"),
         "missing_devops_files": static_analysis.get("missing_devops_files"),
         "file_count": static_analysis.get("file_count"),
@@ -524,9 +616,16 @@ def suggest_project_profile(static_analysis: dict[str, Any], fallback_profile: d
             "max_tokens": 1400,
         }
         try:
-            response = httpx.post(OPENROUTER_CHAT_URL, headers=headers, json=body, timeout=settings.AI_REQUEST_TIMEOUT_SECONDS)
+            response = httpx.post(
+                OPENROUTER_CHAT_URL,
+                headers=headers,
+                json=body,
+                timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
+            )
             if response.status_code in retry_statuses:
-                logging.getLogger(__name__).warning("AI request returned %d", response.status_code)
+                logging.getLogger(__name__).warning(
+                    "AI request returned %d", response.status_code
+                )
                 if diagnostics is not None:
                     diagnostics["last_error"] = "AI assistance unavailable"
                 continue
@@ -537,7 +636,9 @@ def suggest_project_profile(static_analysis: dict[str, Any], fallback_profile: d
                 if diagnostics is not None:
                     diagnostics["last_error"] = "AI assistance unavailable"
                 continue
-            normalized = _normalize_project_profile(parsed, fallback_profile, model=model)
+            normalized = _normalize_project_profile(
+                parsed, fallback_profile, model=model
+            )
             if normalized.get("frontend") or normalized.get("backend"):
                 if diagnostics is not None:
                     diagnostics["last_error"] = None
@@ -585,7 +686,9 @@ def suggest_generated_file_content(
             diagnostics["last_error"] = "AI assistance unavailable"
         return None
 
-    fallback_spec = {key: spec[key] for key in ("file_name", "file_path", "file_type", "content")}
+    fallback_spec = {
+        key: spec[key] for key in ("file_name", "file_path", "file_type", "content")
+    }
     user_prompt = {
         "task": "Improve this generated DevOps file for the analyzed project.",
         "constraints": [
@@ -628,9 +731,16 @@ def suggest_generated_file_content(
             "max_tokens": 2200,
         }
         try:
-            response = httpx.post(OPENROUTER_CHAT_URL, headers=headers, json=body, timeout=settings.AI_REQUEST_TIMEOUT_SECONDS)
+            response = httpx.post(
+                OPENROUTER_CHAT_URL,
+                headers=headers,
+                json=body,
+                timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
+            )
             if response.status_code in retry_statuses:
-                logging.getLogger(__name__).warning("AI request returned %d", response.status_code)
+                logging.getLogger(__name__).warning(
+                    "AI request returned %d", response.status_code
+                )
                 if diagnostics is not None:
                     diagnostics["last_error"] = "AI assistance unavailable"
                 continue
