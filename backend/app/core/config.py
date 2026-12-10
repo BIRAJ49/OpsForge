@@ -12,7 +12,7 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "OpsForge"
     APP_ENV: str = "development"
-    APP_DEBUG: bool = True
+    APP_DEBUG: bool = False
     API_PREFIX: str = "/api"
 
     DATABASE_URL: str = Field(min_length=1)
