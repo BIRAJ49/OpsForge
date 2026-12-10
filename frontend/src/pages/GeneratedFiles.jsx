@@ -192,7 +192,11 @@ export default function GeneratedFiles() {
       }
       showMessage(`Generated files pushed to GitHub and Argo CD app ${appResult.app_name} ${appResult.status}.`, 'success')
     } catch (error) {
-      showMessage(apiErrorMessage(error, 'GitHub integration token is required before pushing files'), 'error')
+      const needsConnection = error.response?.data?.error_code === 'GITHUB_CONNECTION_REQUIRED'
+      const message = needsConnection
+        ? <ConnectGitHubMessage text="Connect your GitHub account to continue." />
+        : apiErrorMessage(error, 'Could not push the generated files')
+      showMessage(message, needsConnection ? 'info' : 'error')
     }
   }
 

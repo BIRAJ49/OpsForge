@@ -167,7 +167,11 @@ export default function ResultPage() {
       }
       setMessage(`Generated files pushed to GitHub: ${pushResult.files_pushed}/${pushResult.files_total}`)
     } catch (error) {
-      setMessage(apiErrorMessage(error, 'GitHub integration token is required before pushing files'))
+      const needsConnection = error.response?.data?.error_code === 'GITHUB_CONNECTION_REQUIRED'
+      const message = needsConnection
+        ? <ConnectGitHubMessage text="Connect your GitHub account to continue." />
+        : apiErrorMessage(error, 'Could not push the generated files')
+      setMessage(message)
     }
   }
 

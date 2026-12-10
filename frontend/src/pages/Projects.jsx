@@ -106,7 +106,11 @@ export default function Projects({ user, onLoginClick }) {
       const appResult = unwrap(await api.post(`/projects/${row.id}/gitops/application?path=k8s`))
       setMessage(`Generated files pushed to GitHub for ${row.name}. Argo CD app ${appResult.app_name} ${appResult.status}.`)
     } catch (error) {
-      setMessage(apiErrorMessage(error, 'GitHub integration token is required before pushing files'))
+      const needsConnection = error.response?.data?.error_code === 'GITHUB_CONNECTION_REQUIRED'
+      const message = needsConnection
+        ? <ConnectGitHubMessage text="Connect your GitHub account to continue." />
+        : apiErrorMessage(error, 'Could not push the generated files')
+      setMessage(message)
     }
   }
 
