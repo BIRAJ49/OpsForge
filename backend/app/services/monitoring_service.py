@@ -4,6 +4,8 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.core.logging import log_failure
+from app.core.telemetry import public_telemetry
 
 
 def _mock_series(name: str, base: int) -> list[dict]:
@@ -63,7 +65,8 @@ def _query_range(metric_name: str, query: str) -> dict:
                 for timestamp, value in values
             ],
         }
-    except Exception:
+    except Exception as exc:
+        log_failure("Prometheus query failed", exc)
         return _mock_metric(metric_name)
 
 
@@ -102,7 +105,8 @@ def overview() -> dict:
             "active_alerts": len(alerts()),
             "service_health": [],
         }
-    except Exception:
+    except Exception as exc:
+        log_failure("Prometheus query failed", exc)
         return {**overview_mock(), "mode": "mock_fallback"}
 
 
@@ -137,10 +141,11 @@ def alerts() -> list[dict]:
                 "severity": alert.get("labels", {}).get("severity", "warning"),
                 "service": alert.get("labels", {}).get("service") or alert.get("labels", {}).get("namespace", "cluster"),
                 "status": alert.get("state", "firing"),
-                "summary": alert.get("annotations", {}).get("summary"),
+                "summary": public_telemetry(alert.get("annotations", {}).get("summary") or ""),
             }
             for alert in data.get("alerts", [])
             if alert.get("state") == "firing"
         ]
-    except Exception:
+    except Exception as exc:
+        log_failure("Prometheus query failed", exc)
         return []

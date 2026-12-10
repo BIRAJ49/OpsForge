@@ -4,6 +4,8 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.core.logging import log_failure
+from app.core.telemetry import public_telemetry
 
 
 MOCK_LOGS = [
@@ -102,7 +104,7 @@ def _loki_query(namespace: str | None, service: str | None, search: str | None, 
                     "container": stream.get("container"),
                     "service": service_name,
                     "severity": detected_severity,
-                    "message": message,
+                    "message": public_telemetry(message),
                     "source": "loki",
                 }
             )
@@ -127,8 +129,9 @@ def logs(
             rows = [row for row in rows if row["severity"].lower() == severity.lower()]
         return {"mode": "loki", "rows": rows, "error": None}
     except Exception as exc:
+        log_failure("Loki query failed", exc)
         rows = _mock_logs(service=service, severity=severity, search=search)
-        return {"mode": "mock_fallback", "rows": rows, "error": str(exc)}
+        return {"mode": "mock_fallback", "rows": rows, "error": "LOGS_FALLBACK"}
 
 
 def services(namespace: str | None = None) -> list[str]:
@@ -137,5 +140,6 @@ def services(namespace: str | None = None) -> list[str]:
     try:
         rows = _loki_query(namespace or settings.LOKI_DEFAULT_NAMESPACE, None, None, 500)
         return sorted({row["service"] for row in rows if row.get("service")})
-    except Exception:
+    except Exception as exc:
+        log_failure("Loki service discovery failed", exc)
         return sorted({row["service"] for row in MOCK_LOGS})
