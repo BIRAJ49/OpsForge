@@ -5,7 +5,7 @@ import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
 import { deployments, timeline } from '../data/mockData'
-import { api, unwrap } from '../services/api'
+import { api, unwrap, apiErrorMessage } from '../services/api'
 
 export default function Deployments() {
   const [rows, setRows] = useState(deployments)
@@ -30,7 +30,7 @@ export default function Deployments() {
         }
         setRows(all.length ? all : [])
       } catch (error) {
-        setMessage(error.response?.data?.message || 'Could not load deployments')
+        setMessage(apiErrorMessage(error, 'Could not load deployments'))
       }
     }
     void loadDeployments()
@@ -41,7 +41,7 @@ export default function Deployments() {
       await api.post(`/deployments/${row.id}/${action}`)
       setMessage(`${action} requested for ${row.name}`)
     } catch (error) {
-      setMessage(error.response?.data?.message || `Could not ${action} deployment`)
+      setMessage(apiErrorMessage(error, `Could not ${action} deployment`))
     }
   }
 

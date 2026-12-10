@@ -46,7 +46,7 @@ export default function GitOps() {
         status: item.status || loadedStatus.sync_status,
         time: item.deployed_at || 'pending',
       })))
-      if (appPayload.error) setMessage(`GitOps API fallback: ${appPayload.error}`)
+      if (appPayload.error) setMessage('Showing fallback GitOps data.')
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not load GitOps status'))
     } finally {
@@ -65,7 +65,7 @@ export default function GitOps() {
     if (!project) return
     try {
       const result = unwrap(await api.post(`/projects/${project.id}/gitops/sync`))
-      setMessage(result.message || 'Sync requested')
+      setMessage(result.status === 'pending' ? 'Sync requested' : 'Sync unavailable')
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not sync GitOps app'))
     }
@@ -75,7 +75,7 @@ export default function GitOps() {
     if (!project) return
     try {
       const result = unwrap(await api.post(`/projects/${project.id}/gitops/refresh`))
-      setMessage(result.message || 'Refresh requested')
+      setMessage(result.status === 'pending' ? 'Refresh requested' : 'Refresh unavailable')
       await loadGitOps(project.id)
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not refresh GitOps app'))
@@ -132,7 +132,7 @@ export default function GitOps() {
       <Card>
         <CardHeader
           title="Desired State vs Live State"
-          description={status?.message || 'Argo CD desired/live state for the selected project.'}
+          description={'Argo CD desired/live state for the selected project.'}
           action={
             <div className="flex gap-2">
               <Button variant="secondary" icon={RotateCw} onClick={refreshApp}>Refresh App</Button>

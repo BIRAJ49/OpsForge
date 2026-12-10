@@ -288,7 +288,7 @@ export default function Kubernetes() {
                     </p>
                     <p className="mt-1 text-xs opacity-80">
                       Provider: {incidentScan.summary.ai.provider || 'rule_based'} · enabled: {String(incidentScan.summary.ai.enabled)} · attempted: {String(incidentScan.summary.ai.attempted)}
-                      {incidentScan.summary.ai.last_error ? ` · last error: ${incidentScan.summary.ai.last_error}` : ''}
+                      {incidentScan.summary.ai.last_error ? ' · AI assistance unavailable' : ''}
                     </p>
                   </div>
                 ) : null}
@@ -319,7 +319,7 @@ export default function Kubernetes() {
                             </p>
                           ) : incident.ai_fallback_reason ? (
                             <p className="rounded-md border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
-                              Rule-based fallback: {incident.ai_fallback_reason}
+                              AI assistance unavailable. Showing rule-based results.
                             </p>
                           ) : null}
                           <pre className="custom-scrollbar overflow-auto rounded-md border border-slate-800 bg-slate-900 p-3 text-xs text-cyan-100">{incident.recommended_command}</pre>
@@ -482,7 +482,7 @@ export default function Kubernetes() {
               ) : null}
               {!panelLoading && podPanel?.data?.status === 'error' ? (
                 <div className="mb-3 rounded-md border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-                  {podPanel.data.message || 'Kubernetes returned an error for this pod.'}
+                  {'Kubernetes returned an error for this pod.'}
                 </div>
               ) : null}
               {!panelLoading && podPanel?.type === 'logs' ? (
@@ -583,7 +583,7 @@ export default function Kubernetes() {
         ) : null}
         {!panelLoading && podPanel?.data?.status === 'error' ? (
           <div className="mb-3 rounded-md border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-            {podPanel.data.message || 'Kubernetes returned an error for this pod.'}
+            {'Kubernetes returned an error for this pod.'}
           </div>
         ) : null}
         {!panelLoading && podPanel?.type === 'logs' ? (
