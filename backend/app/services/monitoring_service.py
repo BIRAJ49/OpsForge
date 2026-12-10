@@ -4,19 +4,35 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.core.logging import log_failure
+from app.core.telemetry import public_telemetry
 
 
 def _mock_series(name: str, base: int) -> list[dict]:
     now = datetime.now(UTC)
     return [
-        {"timestamp": (now - timedelta(minutes=(5 - i) * 5)).isoformat(), "value": base + ((i * 7) % 18)}
+        {
+            "timestamp": (now - timedelta(minutes=(5 - i) * 5)).isoformat(),
+            "value": base + ((i * 7) % 18),
+        }
         for i in range(6)
     ]
 
 
 def _mock_metric(metric_name: str) -> dict:
-    bases = {"cpu": 55, "memory": 68, "request-rate": 0, "error-rate": 0, "latency": 0, "restarts": 1}
-    return {"metric": metric_name, "mode": "mock", "data": _mock_series(metric_name, bases.get(metric_name, 10))}
+    bases = {
+        "cpu": 55,
+        "memory": 68,
+        "request-rate": 0,
+        "error-rate": 0,
+        "latency": 0,
+        "restarts": 1,
+    }
+    return {
+        "metric": metric_name,
+        "mode": "mock",
+        "data": _mock_series(metric_name, bases.get(metric_name, 10)),
+    }
 
 
 def _prometheus_get(path: str, params: dict[str, Any]) -> dict:
@@ -59,21 +75,27 @@ def _query_range(metric_name: str, query: str) -> dict:
             "metric": metric_name,
             "mode": "prometheus",
             "data": [
-                {"timestamp": datetime.fromtimestamp(float(timestamp), UTC).isoformat(), "value": round(float(value), 2)}
+                {
+                    "timestamp": datetime.fromtimestamp(
+                        float(timestamp), UTC
+                    ).isoformat(),
+                    "value": round(float(value), 2),
+                }
                 for timestamp, value in values
             ],
         }
-    except Exception:
+    except Exception as exc:
+        log_failure("Prometheus query failed", exc)
         return _mock_metric(metric_name)
 
 
 PROMETHEUS_QUERIES = {
     "cpu": '100 * sum(rate(container_cpu_usage_seconds_total{container!="",image!=""}[5m])) / sum(machine_cpu_cores)',
     "memory": '100 * sum(container_memory_working_set_bytes{container!="",image!=""}) / sum(machine_memory_bytes)',
-    "request-rate": 'sum(rate(apiserver_request_total[5m])) * 60',
+    "request-rate": "sum(rate(apiserver_request_total[5m])) * 60",
     "error-rate": '100 * sum(rate(apiserver_request_total{code=~"5.."}[5m])) / clamp_min(sum(rate(apiserver_request_total[5m])), 1)',
-    "latency": 'histogram_quantile(0.95, sum(rate(apiserver_request_duration_seconds_bucket[5m])) by (le)) * 1000',
-    "restarts": 'sum(increase(kube_pod_container_status_restarts_total[5m]))',
+    "latency": "histogram_quantile(0.95, sum(rate(apiserver_request_duration_seconds_bucket[5m])) by (le)) * 1000",
+    "restarts": "sum(increase(kube_pod_container_status_restarts_total[5m]))",
 }
 
 
@@ -102,7 +124,8 @@ def overview() -> dict:
             "active_alerts": len(alerts()),
             "service_health": [],
         }
-    except Exception:
+    except Exception as exc:
+        log_failure("Prometheus query failed", exc)
         return {**overview_mock(), "mode": "mock_fallback"}
 
 
@@ -135,12 +158,16 @@ def alerts() -> list[dict]:
             {
                 "name": alert.get("labels", {}).get("alertname", "PrometheusAlert"),
                 "severity": alert.get("labels", {}).get("severity", "warning"),
-                "service": alert.get("labels", {}).get("service") or alert.get("labels", {}).get("namespace", "cluster"),
+                "service": alert.get("labels", {}).get("service")
+                or alert.get("labels", {}).get("namespace", "cluster"),
                 "status": alert.get("state", "firing"),
-                "summary": alert.get("annotations", {}).get("summary"),
+                "summary": public_telemetry(
+                    alert.get("annotations", {}).get("summary") or ""
+                ),
             }
             for alert in data.get("alerts", [])
             if alert.get("state") == "firing"
         ]
-    except Exception:
+    except Exception as exc:
+        log_failure("Prometheus query failed", exc)
         return []

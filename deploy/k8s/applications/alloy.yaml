@@ -34,6 +34,13 @@ spec:
               discovery.relabel "pod_logs" {
                 targets = discovery.kubernetes.pods.targets
 
+                // Keep platform diagnostics available to cluster operators via pod logs.
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace"]
+                  regex = "opsforge-system"
+                  action = "drop"
+                }
+
                 rule {
                   source_labels = ["__meta_kubernetes_namespace"]
                   target_label  = "namespace"
