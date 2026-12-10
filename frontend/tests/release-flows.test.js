@@ -21,6 +21,12 @@ import UserDashboard from '../src/pages/saas/UserDashboard'
 import { api, apiErrorMessage } from '../src/services/api'
 import GeneratedFiles from '../src/pages/GeneratedFiles'
 import App from '../src/App'
+import Deployments from '../src/pages/Deployments'
+import Projects from '../src/pages/Projects'
+import GitOps from '../src/pages/GitOps'
+import HealingActions from '../src/pages/HealingActions'
+import Logs from '../src/pages/Logs'
+import AuthPage from '../src/pages/saas/AuthPage'
 
 vi.mock('lenis', () => ({
   default: vi.fn(function () {
@@ -306,6 +312,101 @@ describe('release workspace flows', () => {
     await click(push)
     expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
     expect(container.textContent).not.toContain('internal detail')
+  })
+
+  it('keeps deployment errors generic', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('internal diagnostic'))
+    vi.spyOn(api, 'post').mockRejectedValue(new Error('internal diagnostic'))
+    await render(createElement(Deployments))
+    expect(get).toHaveBeenCalledWith('/projects')
+    expect(container.textContent).toContain('Could not load deployments')
+    await click(button('Restart'))
+    expect(container.textContent).toContain('Could not restart deployment')
+    expect(container.textContent).not.toContain('internal diagnostic')
+  })
+
+  it('keeps project operations safe on upstream errors', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, name: 'Test project', stack: 'Node', environment: 'dev' }]))
+    const post = vi.spyOn(api, 'post')
+    vi.spyOn(api, 'delete').mockRejectedValue(new Error('internal diagnostic'))
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    await render(createElement(Projects, { user }))
+    post.mockRejectedValueOnce(new Error('internal diagnostic'))
+    await click(button('Deploy'))
+    expect(container.textContent).toContain('Could not trigger deployment')
+    post.mockResolvedValueOnce(enveloped({ status: 'requires_connection', message: 'internal diagnostic' }))
+    await click(button('Push'))
+    expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
+    post.mockResolvedValueOnce(enveloped({ status: 'configured' })).mockResolvedValueOnce(enveloped({ status: 'failed', message: 'internal diagnostic' }))
+    await click(button('Push'))
+    expect(container.textContent).toContain('Generated files were not pushed to GitHub')
+    post.mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_CONNECTION_REQUIRED', message: 'internal diagnostic' } } })
+    await click(button('Push'))
+    expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
+    await click(button('Delete'))
+    expect(container.textContent).toContain('Could not delete project')
+    expect(container.textContent).not.toContain('internal diagnostic')
+    get.mockRejectedValue(new Error('internal diagnostic'))
+    await render(createElement(Projects, { user: { ...user } }))
+    expect(container.textContent).toContain('Could not load backend projects')
+  })
+
+  it('does not disclose GitOps integration diagnostics', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'Test project' }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'fallback', error: 'internal diagnostic' })
+      if (path.endsWith('/status')) return enveloped({ app_name: 'test', sync_status: 'Unknown' })
+      return enveloped([])
+    })
+    const post = vi.spyOn(api, 'post')
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(container.textContent).toContain('Showing fallback GitOps data.')
+    post.mockResolvedValueOnce(enveloped({ status: 'failed', message: 'internal diagnostic' }))
+    await click(button('Sync'))
+    expect(container.textContent).toContain('Sync unavailable')
+    post.mockResolvedValueOnce(enveloped({ status: 'pending', message: 'internal diagnostic' }))
+    await click(button('Sync'))
+    expect(container.textContent).toContain('Sync requested')
+    post.mockResolvedValueOnce(enveloped({ status: 'failed', message: 'internal diagnostic' }))
+    await click(button('Refresh App'))
+    expect(post).toHaveBeenCalledWith('/projects/7/gitops/refresh')
+    expect(container.textContent).not.toContain('internal diagnostic')
+  })
+
+  it('keeps healing result details private', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, action_type: 'restart', status: 'approved', parameters: {} }]))
+    vi.spyOn(api, 'post').mockResolvedValue(enveloped({ id: 7, action_type: 'restart', status: 'executed', result: { message: 'internal diagnostic' } }))
+    await render(createElement(HealingActions, { user }))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    await click(button('Execute'))
+    expect(container.textContent).toContain('Healing action #7 executed.')
+    expect(container.textContent).toContain('Action result recorded.')
+    expect(container.textContent).not.toContain('internal diagnostic')
+  })
+
+  it('keeps fallback log errors generic', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ namespace: 'dev' }])
+      if (path.startsWith('/logs/services')) return enveloped([])
+      return enveloped({ mode: 'mock_fallback', error: 'internal diagnostic', rows: [] })
+    })
+    await render(createElement(Logs))
+    expect(container.textContent).toContain('Live logs are unavailable. Showing fallback logs.')
+    expect(container.textContent).not.toContain('internal diagnostic')
+  })
+
+  it('rejects mismatched signup passwords before sending them', async () => {
+    const post = vi.spyOn(api, 'post')
+    await render(createElement(AuthPage, { mode: 'signup' }))
+    const form = container.querySelector('form')
+    form.querySelector('[name="name"]').value = 'Test Operator'
+    form.querySelector('[name="email"]').value = 'example@example.com'
+    form.querySelector('[name="password"]').value = 'example-password-one'
+    form.querySelector('[name="confirm_password"]').value = 'example-password-two'
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(container.textContent).toContain('Passwords do not match')
+    expect(post).not.toHaveBeenCalled()
   })
 
   it('updates the landing-page workflow example and cleans up smooth scrolling', async () => {
