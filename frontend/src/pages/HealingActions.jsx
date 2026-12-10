@@ -64,7 +64,7 @@ export default function HealingActions({ user }) {
     try {
       const executed = unwrap(await api.post(`/healing/actions/${action.id}/execute`))
       setRows((current) => current.map((item) => (item.id === executed.id ? executed : item)))
-      setMessage(executed.result?.message || `Healing action #${executed.id} executed.`)
+      setMessage(`Healing action #${executed.id} executed.`)
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not execute healing action'))
     }
@@ -130,7 +130,7 @@ export default function HealingActions({ user }) {
                         <pre className="custom-scrollbar max-w-full overflow-auto rounded-md border border-slate-800 bg-slate-900 p-3 text-xs text-cyan-100">{row.parameters.evidence_command}</pre>
                       ) : null}
                       {row.result?.message ? (
-                        <div className="rounded-md border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">{row.result.message}</div>
+                        <div className="rounded-md border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">Action result recorded.</div>
                       ) : null}
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2 xl:justify-end">
