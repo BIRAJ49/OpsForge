@@ -4,9 +4,11 @@ from typing import Any
 
 import yaml
 from kubernetes import client, config
-from kubernetes.client import ApiException
+
+from fastapi import HTTPException
 
 from app.core.config import settings
+from app.core.logging import log_failure
 from app.services.ai_service import ai_runtime_status, sanitize_ai_text, suggest_detailed_kubernetes_fix, suggest_kubernetes_fix
 from app.services.rule_based_ai_service import analyze_text
 
@@ -15,7 +17,6 @@ class KubernetesService:
     def __init__(self) -> None:
         self.namespace = settings.KUBERNETES_DEFAULT_NAMESPACE
         self._configured = False
-        self._config_error: str | None = None
 
     def _load_config(self) -> bool:
         if self._configured:
@@ -30,7 +31,7 @@ class KubernetesService:
             self._configured = True
             return True
         except Exception as exc:
-            self._config_error = str(exc)
+            log_failure("Cluster configuration unavailable", exc)
             return False
 
     @cached_property
@@ -48,25 +49,6 @@ class KubernetesService:
     @cached_property
     def autoscaling(self):
         return client.AutoscalingV2Api()
-
-    def _not_connected(self, resource: str) -> dict:
-        return {
-            "status": "not_connected",
-            "resource": resource,
-            "message": self._config_error or "Kubernetes config is not configured or cluster is not reachable",
-            "context": settings.KUBERNETES_CONTEXT,
-            "namespace": self.namespace,
-            "items": [],
-        }
-
-    def _error(self, resource: str, exc: Exception) -> dict:
-        return {
-            "status": "error",
-            "resource": resource,
-            "message": str(exc),
-            "namespace": self.namespace,
-            "items": [],
-        }
 
     def _age(self, created_at) -> str:
         if not created_at:
@@ -112,7 +94,7 @@ class KubernetesService:
 
     def namespaces(self, namespaces: set[str] | None = None) -> dict:
         if not self._load_config():
-            return self._not_connected("namespaces")
+            raise HTTPException(503, "Cluster unavailable")
         try:
             namespace_items = self.core.list_namespace().items
             return {
@@ -127,12 +109,14 @@ class KubernetesService:
                     if namespaces is None or ns.metadata.name in namespaces
                 ],
             }
+        except HTTPException:
+            raise
         except Exception as exc:
-            return self._error("namespaces", exc)
+            raise HTTPException(502, "Cluster operation failed") from exc
 
     def list_resource(self, resource: str, namespaces: set[str] | None = None) -> dict:
         if not self._load_config():
-            return self._not_connected(resource)
+            raise HTTPException(503, "Cluster unavailable")
         try:
             handlers = {
                 "pods": self._pods,
@@ -144,10 +128,12 @@ class KubernetesService:
             }
             handler = handlers.get(resource)
             if not handler:
-                return {"status": "unsupported", "resource": resource, "items": []}
+                raise HTTPException(400, "Unsupported resource")
             return {"status": "live", "resource": resource, "items": handler(namespaces)}
+        except HTTPException:
+            raise
         except Exception as exc:
-            return self._error(resource, exc)
+            raise HTTPException(502, "Cluster operation failed") from exc
 
     def _pods(self, namespaces: set[str] | None = None) -> list[dict[str, Any]]:
         pods = self._filter_namespace_items(self.core.list_pod_for_all_namespaces().items, namespaces)
@@ -265,10 +251,9 @@ class KubernetesService:
                 tail_lines=tail_lines,
             )
             return [sanitize_ai_text(line) for line in logs.splitlines()[-tail_lines:]]
-        except ApiException as exc:
-            return [f"Kubernetes log read failed: {exc.reason}"]
         except Exception as exc:
-            return [f"Kubernetes log read failed: {str(exc)}"]
+            log_failure("Pod log tail unavailable", exc)
+            return []
 
     def _container_status_payload(self, pod) -> list[dict[str, Any]]:
         payload = []
@@ -322,13 +307,13 @@ class KubernetesService:
 
     def detailed_pod_ai_fix(self, pod_name: str, namespace: str | None = None, namespaces: set[str] | None = None) -> dict:
         if not self._load_config():
-            return self._not_connected("pod_ai_fix")
+            raise HTTPException(503, "Cluster unavailable")
         try:
             if namespace and not self._namespace_visible(namespace, namespaces):
-                return {"status": "forbidden", "pod_name": pod_name, "message": "Namespace is not available for this user"}
+                raise HTTPException(403, "Access denied")
             target_namespace = namespace or self._find_pod_namespace(pod_name, namespaces)
             if not target_namespace:
-                return {"status": "not_found", "pod_name": pod_name, "message": f"Pod {pod_name} was not found"}
+                raise HTTPException(404, "Pod not found")
 
             pod = self.core.read_namespaced_pod(name=pod_name, namespace=target_namespace)
             events = self.core.list_namespaced_event(
@@ -355,7 +340,8 @@ class KubernetesService:
             try:
                 replica_set_name, deployment = self._deployment_for_pod(pod)
             except Exception as exc:
-                deployment_error = str(exc)
+                log_failure("Deployment details unavailable", exc)
+                deployment_error = "Deployment details unavailable"
 
             status = self._pod_status(pod)
             phase = pod.status.phase or "Unknown"
@@ -430,32 +416,32 @@ class KubernetesService:
                     "deployment_yaml_available": bool(evidence["deployment_yaml"]),
                 },
             }
-        except ApiException as exc:
-            return {"status": "error", "pod_name": pod_name, "namespace": namespace, "message": exc.reason}
+        except HTTPException:
+            raise
         except Exception as exc:
-            return {"status": "error", "pod_name": pod_name, "namespace": namespace, "message": str(exc)}
+            raise HTTPException(502, "Cluster operation failed") from exc
 
     def pod_logs(self, pod_name: str, namespaces: set[str] | None = None) -> dict:
         if not self._load_config():
-            return self._not_connected("pod_logs")
+            raise HTTPException(503, "Cluster unavailable")
         try:
             namespace = self._find_pod_namespace(pod_name, namespaces)
             if not namespace:
-                return {"status": "not_found", "pod_name": pod_name, "logs": []}
+                raise HTTPException(404, "Pod not found")
             logs = self.core.read_namespaced_pod_log(name=pod_name, namespace=namespace, tail_lines=200)
             return {"status": "live", "pod_name": pod_name, "namespace": namespace, "logs": logs.splitlines()}
-        except ApiException as exc:
-            return {"status": "error", "pod_name": pod_name, "message": exc.reason, "logs": []}
+        except HTTPException:
+            raise
         except Exception as exc:
-            return {"status": "error", "pod_name": pod_name, "message": str(exc), "logs": []}
+            raise HTTPException(502, "Cluster operation failed") from exc
 
     def pod_events(self, pod_name: str, namespaces: set[str] | None = None) -> dict:
         if not self._load_config():
-            return self._not_connected("pod_events")
+            raise HTTPException(503, "Cluster unavailable")
         try:
             namespace = self._find_pod_namespace(pod_name, namespaces)
             if not namespace:
-                return {"status": "not_found", "pod_name": pod_name, "events": []}
+                raise HTTPException(404, "Pod not found")
             events = self.core.list_namespaced_event(namespace=namespace, field_selector=f"involvedObject.name={pod_name}").items
             return {
                 "status": "live",
@@ -473,12 +459,14 @@ class KubernetesService:
                     for event in events
                 ],
             }
+        except HTTPException:
+            raise
         except Exception as exc:
-            return {"status": "error", "pod_name": pod_name, "message": str(exc), "events": []}
+            raise HTTPException(502, "Cluster operation failed") from exc
 
     def analyze_cluster_incidents(self, namespaces: set[str] | None = None) -> dict:
         if not self._load_config():
-            return self._not_connected("cluster_incidents")
+            raise HTTPException(503, "Cluster unavailable")
         try:
             pods = self._filter_namespace_items(self.core.list_pod_for_all_namespaces().items, namespaces)
             incidents = []
@@ -601,39 +589,30 @@ class KubernetesService:
                 },
                 "incidents": incidents,
             }
+        except HTTPException:
+            raise
         except Exception as exc:
-            return {"status": "error", "message": str(exc), "summary": {"pods_checked": 0, "incidents_found": 0, "healthy_pods": 0}, "incidents": []}
+            raise HTTPException(502, "Cluster operation failed") from exc
 
     def restart_pod_owner(self, pod_name: str, namespace: str | None = None, namespaces: set[str] | None = None) -> dict:
         if not self._load_config():
-            return self._not_connected("restart_pod_owner")
+            raise HTTPException(503, "Cluster unavailable")
         try:
             if namespace and not self._namespace_visible(namespace, namespaces):
-                return {"status": "forbidden", "message": "Namespace is not available for this user", "pod_name": pod_name}
+                raise HTTPException(403, "Access denied")
             target_namespace = namespace or self._find_pod_namespace(pod_name, namespaces)
             if not target_namespace:
-                return {"status": "not_found", "message": f"Pod {pod_name} was not found", "pod_name": pod_name}
+                raise HTTPException(404, "Pod not found")
 
             pod = self.core.read_namespaced_pod(name=pod_name, namespace=target_namespace)
             replica_set_owner = self._owner_reference(pod, "ReplicaSet")
             if not replica_set_owner:
-                return {
-                    "status": "unsupported",
-                    "message": "Pod is not managed by a ReplicaSet, so OpsForge could not infer a deployment restart target.",
-                    "pod_name": pod_name,
-                    "namespace": target_namespace,
-                }
+                raise HTTPException(409, "Pod cannot be restarted")
 
             replica_set = self.apps.read_namespaced_replica_set(name=replica_set_owner.name, namespace=target_namespace)
             deployment_owner = self._owner_reference(replica_set, "Deployment")
             if not deployment_owner:
-                return {
-                    "status": "unsupported",
-                    "message": "ReplicaSet is not managed by a Deployment, so OpsForge could not restart a deployment safely.",
-                    "pod_name": pod_name,
-                    "namespace": target_namespace,
-                    "replica_set": replica_set_owner.name,
-                }
+                raise HTTPException(409, "Pod cannot be restarted")
 
             restarted_at = datetime.now(UTC).isoformat()
             body = {
@@ -658,10 +637,10 @@ class KubernetesService:
                 "deployment": deployment_owner.name,
                 "restarted_at": restarted_at,
             }
-        except ApiException as exc:
-            return {"status": "error", "message": exc.reason, "pod_name": pod_name, "namespace": namespace}
+        except HTTPException:
+            raise
         except Exception as exc:
-            return {"status": "error", "message": str(exc), "pod_name": pod_name, "namespace": namespace}
+            raise HTTPException(502, "Cluster operation failed") from exc
 
 
 kubernetes_service = KubernetesService()
