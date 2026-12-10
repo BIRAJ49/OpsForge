@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from functools import lru_cache
 from typing import Any
@@ -6,6 +7,7 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.core.logging import log_failure
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
@@ -37,7 +39,8 @@ def _openrouter_free_models() -> tuple[str, ...]:
         response.raise_for_status()
         models = response.json().get("data", [])
         return tuple(model["id"] for model in models if str(model.get("id", "")).endswith(":free"))
-    except Exception:
+    except Exception as exc:
+        log_failure("Model discovery unavailable", exc)
         return ()
 
 
@@ -60,10 +63,10 @@ def ai_runtime_status() -> dict[str, Any]:
     return {
         "enabled": settings.AI_ENABLED,
         "provider": settings.AI_PROVIDER,
-        "openrouter_configured": bool(settings.OPENROUTER_API_KEY),
-        "primary_model": settings.OPENROUTER_MODEL if settings.AI_PROVIDER.lower() == "openrouter" else None,
-        "fallback_models_enabled": settings.OPENROUTER_USE_FREE_FALLBACKS,
-        "max_model_attempts": settings.OPENROUTER_MAX_MODEL_ATTEMPTS,
+
+
+
+
     }
 
 
@@ -198,19 +201,19 @@ def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, An
     if diagnostics is not None:
         diagnostics.update(ai_runtime_status())
         diagnostics["attempted"] = False
-        diagnostics["attempted_models"] = []
+
         diagnostics["last_error"] = None
     if not settings.AI_ENABLED:
         if diagnostics is not None:
-            diagnostics["last_error"] = "AI_ENABLED is false"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
     if settings.AI_PROVIDER.lower() != "openrouter":
         if diagnostics is not None:
-            diagnostics["last_error"] = f"Unsupported AI_PROVIDER for this flow: {settings.AI_PROVIDER}"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
     if not settings.OPENROUTER_API_KEY:
         if diagnostics is not None:
-            diagnostics["last_error"] = "OPENROUTER_API_KEY is not configured"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
 
     sanitized_events = [sanitize_ai_text(event) for event in incident.get("events", [])[:8]]
@@ -251,7 +254,7 @@ def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, An
     for model in _openrouter_model_candidates():
         if diagnostics is not None:
             diagnostics["attempted"] = True
-            diagnostics["attempted_models"].append(model)
+
         body = {
             "model": model,
             "messages": [
@@ -272,8 +275,9 @@ def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, An
                 timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
             )
             if response.status_code in retry_statuses:
+                logging.getLogger(__name__).warning("AI request returned %d", response.status_code)
                 if diagnostics is not None:
-                    diagnostics["last_error"] = f"{model} returned HTTP {response.status_code}: {response.text[:240]}"
+                    diagnostics["last_error"] = "AI assistance unavailable"
                 continue
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
@@ -286,7 +290,7 @@ def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, An
                         diagnostics["selected_model"] = model
                     return fallback
                 if diagnostics is not None:
-                    diagnostics["last_error"] = f"{model} returned an empty or unusable response"
+                    diagnostics["last_error"] = "AI assistance unavailable"
                 continue
             normalized = _normalize_ai_fix(parsed, model=model)
             if normalized["likely_cause"] and normalized["suggested_fix"]:
@@ -294,17 +298,20 @@ def suggest_kubernetes_fix(incident: dict[str, Any], rule_analysis: dict[str, An
                     diagnostics["last_error"] = None
                     diagnostics["selected_model"] = model
                 return normalized
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
+            log_failure("AI timeout", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} timed out after {settings.AI_REQUEST_TIMEOUT_SECONDS}s"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
         except httpx.HTTPError as exc:
+            log_failure("AI request failed", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} request failed: {str(exc)[:220]}"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
         except Exception as exc:
+            log_failure("AI request failed", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} failed: {type(exc).__name__}: {str(exc)[:220]}"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
     return None
 
@@ -313,19 +320,19 @@ def suggest_detailed_kubernetes_fix(evidence: dict[str, Any], rule_analysis: dic
     if diagnostics is not None:
         diagnostics.update(ai_runtime_status())
         diagnostics["attempted"] = False
-        diagnostics["attempted_models"] = []
+
         diagnostics["last_error"] = None
     if not settings.AI_ENABLED:
         if diagnostics is not None:
-            diagnostics["last_error"] = "AI_ENABLED is false"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
     if settings.AI_PROVIDER.lower() != "openrouter":
         if diagnostics is not None:
-            diagnostics["last_error"] = f"Unsupported AI_PROVIDER for this flow: {settings.AI_PROVIDER}"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
     if not settings.OPENROUTER_API_KEY:
         if diagnostics is not None:
-            diagnostics["last_error"] = "OPENROUTER_API_KEY is not configured"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
 
     user_prompt = {
@@ -360,7 +367,7 @@ def suggest_detailed_kubernetes_fix(evidence: dict[str, Any], rule_analysis: dic
     for model in _openrouter_model_candidates():
         if diagnostics is not None:
             diagnostics["attempted"] = True
-            diagnostics["attempted_models"].append(model)
+
         body = {
             "model": model,
             "messages": [
@@ -381,15 +388,16 @@ def suggest_detailed_kubernetes_fix(evidence: dict[str, Any], rule_analysis: dic
                 timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
             )
             if response.status_code in retry_statuses:
+                logging.getLogger(__name__).warning("AI request returned %d", response.status_code)
                 if diagnostics is not None:
-                    diagnostics["last_error"] = f"{model} returned HTTP {response.status_code}: {response.text[:240]}"
+                    diagnostics["last_error"] = "AI assistance unavailable"
                 continue
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
             parsed = _extract_json(content)
             if not parsed:
                 if diagnostics is not None:
-                    diagnostics["last_error"] = f"{model} returned an empty or unusable response"
+                    diagnostics["last_error"] = "AI assistance unavailable"
                 continue
             normalized = _normalize_detailed_kubernetes_fix(parsed, model=model)
             if normalized["likely_cause"] and normalized["suggested_fix"]:
@@ -397,17 +405,20 @@ def suggest_detailed_kubernetes_fix(evidence: dict[str, Any], rule_analysis: dic
                     diagnostics["last_error"] = None
                     diagnostics["selected_model"] = model
                 return normalized
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
+            log_failure("AI timeout", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} timed out after {settings.AI_REQUEST_TIMEOUT_SECONDS}s"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
         except httpx.HTTPError as exc:
+            log_failure("AI request failed", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} request failed: {str(exc)[:220]}"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
         except Exception as exc:
+            log_failure("AI request failed", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} failed: {type(exc).__name__}: {str(exc)[:220]}"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
     return None
 
@@ -416,19 +427,19 @@ def suggest_project_profile(static_analysis: dict[str, Any], fallback_profile: d
     if diagnostics is not None:
         diagnostics.update(ai_runtime_status())
         diagnostics["attempted"] = False
-        diagnostics["attempted_models"] = []
+
         diagnostics["last_error"] = None
     if not settings.AI_ENABLED:
         if diagnostics is not None:
-            diagnostics["last_error"] = "AI_ENABLED is false"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
     if settings.AI_PROVIDER.lower() != "openrouter":
         if diagnostics is not None:
-            diagnostics["last_error"] = f"Unsupported AI_PROVIDER for this flow: {settings.AI_PROVIDER}"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
     if not settings.OPENROUTER_API_KEY:
         if diagnostics is not None:
-            diagnostics["last_error"] = "OPENROUTER_API_KEY is not configured"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
 
     safe_analysis = {
@@ -499,7 +510,7 @@ def suggest_project_profile(static_analysis: dict[str, Any], fallback_profile: d
     for model in _openrouter_model_candidates():
         if diagnostics is not None:
             diagnostics["attempted"] = True
-            diagnostics["attempted_models"].append(model)
+
         body = {
             "model": model,
             "messages": [
@@ -515,15 +526,16 @@ def suggest_project_profile(static_analysis: dict[str, Any], fallback_profile: d
         try:
             response = httpx.post(OPENROUTER_CHAT_URL, headers=headers, json=body, timeout=settings.AI_REQUEST_TIMEOUT_SECONDS)
             if response.status_code in retry_statuses:
+                logging.getLogger(__name__).warning("AI request returned %d", response.status_code)
                 if diagnostics is not None:
-                    diagnostics["last_error"] = f"{model} returned HTTP {response.status_code}: {response.text[:240]}"
+                    diagnostics["last_error"] = "AI assistance unavailable"
                 continue
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
             parsed = _extract_json(content)
             if not parsed:
                 if diagnostics is not None:
-                    diagnostics["last_error"] = f"{model} returned an empty or unusable response"
+                    diagnostics["last_error"] = "AI assistance unavailable"
                 continue
             normalized = _normalize_project_profile(parsed, fallback_profile, model=model)
             if normalized.get("frontend") or normalized.get("backend"):
@@ -531,17 +543,20 @@ def suggest_project_profile(static_analysis: dict[str, Any], fallback_profile: d
                     diagnostics["last_error"] = None
                     diagnostics["selected_model"] = model
                 return normalized
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
+            log_failure("AI timeout", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} timed out after {settings.AI_REQUEST_TIMEOUT_SECONDS}s"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
         except httpx.HTTPError as exc:
+            log_failure("AI request failed", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} request failed: {str(exc)[:220]}"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
         except Exception as exc:
+            log_failure("AI request failed", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} failed: {type(exc).__name__}: {str(exc)[:220]}"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
     return None
 
@@ -555,19 +570,19 @@ def suggest_generated_file_content(
     if diagnostics is not None:
         diagnostics.update(ai_runtime_status())
         diagnostics["attempted"] = False
-        diagnostics["attempted_models"] = []
+
         diagnostics["last_error"] = None
     if not settings.AI_ENABLED:
         if diagnostics is not None:
-            diagnostics["last_error"] = "AI_ENABLED is false"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
     if settings.AI_PROVIDER.lower() != "openrouter":
         if diagnostics is not None:
-            diagnostics["last_error"] = f"Unsupported AI_PROVIDER for this flow: {settings.AI_PROVIDER}"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
     if not settings.OPENROUTER_API_KEY:
         if diagnostics is not None:
-            diagnostics["last_error"] = "OPENROUTER_API_KEY is not configured"
+            diagnostics["last_error"] = "AI assistance unavailable"
         return None
 
     fallback_spec = {key: spec[key] for key in ("file_name", "file_path", "file_type", "content")}
@@ -599,7 +614,7 @@ def suggest_generated_file_content(
     for model in _openrouter_model_candidates():
         if diagnostics is not None:
             diagnostics["attempted"] = True
-            diagnostics["attempted_models"].append(model)
+
         body = {
             "model": model,
             "messages": [
@@ -615,15 +630,16 @@ def suggest_generated_file_content(
         try:
             response = httpx.post(OPENROUTER_CHAT_URL, headers=headers, json=body, timeout=settings.AI_REQUEST_TIMEOUT_SECONDS)
             if response.status_code in retry_statuses:
+                logging.getLogger(__name__).warning("AI request returned %d", response.status_code)
                 if diagnostics is not None:
-                    diagnostics["last_error"] = f"{model} returned HTTP {response.status_code}: {response.text[:240]}"
+                    diagnostics["last_error"] = "AI assistance unavailable"
                 continue
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
             parsed = _extract_json(content)
             if not parsed:
                 if diagnostics is not None:
-                    diagnostics["last_error"] = f"{model} returned an empty or unusable response"
+                    diagnostics["last_error"] = "AI assistance unavailable"
                 continue
             normalized = _normalize_generated_file(parsed, fallback_spec, model=model)
             if normalized:
@@ -631,16 +647,19 @@ def suggest_generated_file_content(
                     diagnostics["last_error"] = None
                     diagnostics["selected_model"] = model
                 return normalized
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
+            log_failure("AI timeout", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} timed out after {settings.AI_REQUEST_TIMEOUT_SECONDS}s"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
         except httpx.HTTPError as exc:
+            log_failure("AI request failed", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} request failed: {str(exc)[:220]}"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
         except Exception as exc:
+            log_failure("AI request failed", exc)
             if diagnostics is not None:
-                diagnostics["last_error"] = f"{model} failed: {type(exc).__name__}: {str(exc)[:220]}"
+                diagnostics["last_error"] = "AI assistance unavailable"
             continue
     return None
