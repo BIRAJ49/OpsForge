@@ -13,6 +13,11 @@ def test_generated_compose_requires_external_database_credentials():
     assert "${POSTGRES_PASSWORD:?" in compose
     assert "POSTGRES_DB: app" in compose
     example = generated[".env.example"]
-    assert "DATABASE_URL=\n" in example
-    assert "POSTGRES_PASSWORD=\n" in example
-    assert "SECRET_KEY=\n" in example
+    assert "# DATABASE_URL\n" in example
+    assert "# POSTGRES_PASSWORD\n" in example
+    assert "# SECRET_KEY\n" in example
+
+    assert "stringData:" not in generated["k8s/secret.yaml"]
+    assert "existingSecret:" in generated["helm/values.yaml"]
+    assert ".Values.existingSecret" in generated["helm/templates/deployment.yaml"]
+    assert "stringData:" not in generated["helm/templates/secret.yaml"]

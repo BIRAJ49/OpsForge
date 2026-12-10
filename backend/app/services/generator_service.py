@@ -46,7 +46,7 @@ def build_files(
             "file_name": ".env.example",
             "file_path": ".env.example",
             "file_type": "env",
-            "content": "# Supply deployment-specific values in your untracked .env file.\nDATABASE_URL=\nPOSTGRES_PASSWORD=\nREDIS_URL=redis://redis:6379/0\nSECRET_KEY=\n",
+            "content": "# Supply the following deployment-specific variables in your untracked .env file:\n# DATABASE_URL\n# POSTGRES_PASSWORD\n# SECRET_KEY\nREDIS_URL=redis://redis:6379/0\n",
         },
         {
             "file_name": "namespace.yaml",
@@ -118,7 +118,7 @@ def build_files(
             "file_name": "secret.yaml",
             "file_path": "k8s/secret.yaml",
             "file_type": "kubernetes",
-            "content": f'apiVersion: v1\nkind: Secret\nmetadata:\n  name: {app_name}-secret\n  namespace: {namespace}\ntype: Opaque\nstringData:\n  DATABASE_URL: "replace-with-database-url"\n  POSTGRES_PASSWORD: "replace-with-secure-password"\n  JWT_SECRET_KEY: "replace-with-secure-secret"\n',
+            "content": f"# Provision the {app_name}-secret Secret in namespace {namespace} through your secret manager before deploying.\n# Required keys: DATABASE_URL, POSTGRES_PASSWORD, JWT_SECRET_KEY.\n# Do not commit secret values to Git.\n",
         },
         {
             "file_name": "hpa.yaml",
@@ -136,13 +136,13 @@ def build_files(
             "file_name": "values.yaml",
             "file_path": "helm/values.yaml",
             "file_type": "helm",
-            "content": f"image:\n  repository: ghcr.io/{owner}/{app_name}\n  tag: latest\nnamespace: {namespace}\nreplicaCount: 2\nsecrets:\n  DATABASE_URL: replace-with-database-url\n",
+            "content": f"image:\n  repository: ghcr.io/{owner}/{app_name}\n  tag: latest\nnamespace: {namespace}\nreplicaCount: 2\nexistingSecret: {app_name}-secret\n",
         },
         {
             "file_name": "templates/deployment.yaml",
             "file_path": "helm/templates/deployment.yaml",
             "file_type": "helm",
-            "content": 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Chart.Name }}\nspec:\n  replicas: {{ .Values.replicaCount }}\n  selector:\n    matchLabels:\n      app: {{ .Chart.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Chart.Name }}\n    spec:\n      containers:\n        - name: app\n          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"\n',
+            "content": 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Chart.Name }}\nspec:\n  replicas: {{ .Values.replicaCount }}\n  selector:\n    matchLabels:\n      app: {{ .Chart.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Chart.Name }}\n    spec:\n      containers:\n        - name: app\n          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"\n          envFrom:\n            - secretRef:\n                name: {{ .Values.existingSecret | quote }}\n',
         },
         {
             "file_name": "templates/service.yaml",
@@ -166,7 +166,7 @@ def build_files(
             "file_name": "templates/secret.yaml",
             "file_path": "helm/templates/secret.yaml",
             "file_type": "helm",
-            "content": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: {{ .Chart.Name }}-secret\nstringData:\n  DATABASE_URL: {{ .Values.secrets.DATABASE_URL | quote }}\n",
+            "content": "# Provision the existingSecret specified in values.yaml through your secret manager.\n# No secret values are rendered by this chart.\n",
         },
         {
             "file_name": "templates/hpa.yaml",
