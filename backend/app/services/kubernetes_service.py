@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import cached_property
 from typing import Any
@@ -105,10 +106,27 @@ class KubernetesService:
     ) -> bool:
         return namespaces is None or bool(namespace and namespace in namespaces)
 
-    def namespaces(self, namespaces: set[str] | None = None) -> dict:
+    @contextmanager
+    def _operation(self):
         if not self._load_config():
             raise HTTPException(503, "Cluster unavailable")
         try:
+            yield
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(502, "Cluster operation failed") from exc
+
+    def _pod_namespace(self, pod_name, namespace, namespaces):
+        if namespace and not self._namespace_visible(namespace, namespaces):
+            raise HTTPException(403, "Access denied")
+        target = namespace or self._find_pod_namespace(pod_name, namespaces)
+        if not target:
+            raise HTTPException(404, "Pod not found")
+        return target
+
+    def namespaces(self, namespaces: set[str] | None = None) -> dict:
+        with self._operation():
             namespace_items = self.core.list_namespace().items
             return {
                 "status": "live",
@@ -122,15 +140,9 @@ class KubernetesService:
                     if namespaces is None or ns.metadata.name in namespaces
                 ],
             }
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(502, "Cluster operation failed") from exc
 
     def list_resource(self, resource: str, namespaces: set[str] | None = None) -> dict:
-        if not self._load_config():
-            raise HTTPException(503, "Cluster unavailable")
-        try:
+        with self._operation():
             handlers = {
                 "pods": self._pods,
                 "deployments": self._deployments,
@@ -147,10 +159,6 @@ class KubernetesService:
                 "resource": resource,
                 "items": handler(namespaces),
             }
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(502, "Cluster operation failed") from exc
 
     def _pods(self, namespaces: set[str] | None = None) -> list[dict[str, Any]]:
         pods = self._filter_namespace_items(
@@ -364,16 +372,8 @@ class KubernetesService:
         namespace: str | None = None,
         namespaces: set[str] | None = None,
     ) -> dict:
-        if not self._load_config():
-            raise HTTPException(503, "Cluster unavailable")
-        try:
-            if namespace and not self._namespace_visible(namespace, namespaces):
-                raise HTTPException(403, "Access denied")
-            target_namespace = namespace or self._find_pod_namespace(
-                pod_name, namespaces
-            )
-            if not target_namespace:
-                raise HTTPException(404, "Pod not found")
+        with self._operation():
+            target_namespace = self._pod_namespace(pod_name, namespace, namespaces)
 
             pod = self.core.read_namespaced_pod(
                 name=pod_name, namespace=target_namespace
@@ -498,18 +498,10 @@ class KubernetesService:
                     "deployment_yaml_available": bool(evidence["deployment_yaml"]),
                 },
             }
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(502, "Cluster operation failed") from exc
 
     def pod_logs(self, pod_name: str, namespaces: set[str] | None = None) -> dict:
-        if not self._load_config():
-            raise HTTPException(503, "Cluster unavailable")
-        try:
-            namespace = self._find_pod_namespace(pod_name, namespaces)
-            if not namespace:
-                raise HTTPException(404, "Pod not found")
+        with self._operation():
+            namespace = self._pod_namespace(pod_name, None, namespaces)
             logs = self.core.read_namespaced_pod_log(
                 name=pod_name, namespace=namespace, tail_lines=200
             )
@@ -519,18 +511,10 @@ class KubernetesService:
                 "namespace": namespace,
                 "logs": public_telemetry(logs).splitlines(),
             }
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(502, "Cluster operation failed") from exc
 
     def pod_events(self, pod_name: str, namespaces: set[str] | None = None) -> dict:
-        if not self._load_config():
-            raise HTTPException(503, "Cluster unavailable")
-        try:
-            namespace = self._find_pod_namespace(pod_name, namespaces)
-            if not namespace:
-                raise HTTPException(404, "Pod not found")
+        with self._operation():
+            namespace = self._pod_namespace(pod_name, None, namespaces)
             events = self.core.list_namespaced_event(
                 namespace=namespace, field_selector=f"involvedObject.name={pod_name}"
             ).items
@@ -550,15 +534,9 @@ class KubernetesService:
                     for event in events
                 ],
             }
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(502, "Cluster operation failed") from exc
 
     def analyze_cluster_incidents(self, namespaces: set[str] | None = None) -> dict:
-        if not self._load_config():
-            raise HTTPException(503, "Cluster unavailable")
-        try:
+        with self._operation():
             pods = self._filter_namespace_items(
                 self.core.list_pod_for_all_namespaces().items, namespaces
             )
@@ -712,10 +690,6 @@ class KubernetesService:
                 },
                 "incidents": incidents,
             }
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(502, "Cluster operation failed") from exc
 
     def restart_pod_owner(
         self,
@@ -723,16 +697,8 @@ class KubernetesService:
         namespace: str | None = None,
         namespaces: set[str] | None = None,
     ) -> dict:
-        if not self._load_config():
-            raise HTTPException(503, "Cluster unavailable")
-        try:
-            if namespace and not self._namespace_visible(namespace, namespaces):
-                raise HTTPException(403, "Access denied")
-            target_namespace = namespace or self._find_pod_namespace(
-                pod_name, namespaces
-            )
-            if not target_namespace:
-                raise HTTPException(404, "Pod not found")
+        with self._operation():
+            target_namespace = self._pod_namespace(pod_name, namespace, namespaces)
 
             pod = self.core.read_namespaced_pod(
                 name=pod_name, namespace=target_namespace
@@ -773,10 +739,6 @@ class KubernetesService:
                 "deployment": deployment_owner.name,
                 "restarted_at": restarted_at,
             }
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(502, "Cluster operation failed") from exc
 
 
 kubernetes_service = KubernetesService()
