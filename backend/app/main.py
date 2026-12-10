@@ -71,19 +71,25 @@ def _metric_route(request: Request) -> str:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
-    db = SessionLocal()
     try:
-        seed_admin(db)
-        db.commit()
-    finally:
-        db.close()
-    try:
-        yield
-    finally:
-        engine.dispose()
+        with SessionLocal() as db:
+            seed_admin(db)
+            db.commit()
+        try:
+            yield
+        finally:
+            engine.dispose()
+    except Exception as exc:
+        log_failure("Application lifespan failed", exc)
+        raise
 
 
-app = FastAPI(title=settings.APP_NAME, debug=settings.APP_DEBUG and settings.APP_ENV.lower() in {"development", "local", "test"}, lifespan=lifespan)
+app = FastAPI(
+    title=settings.APP_NAME,
+    debug=settings.APP_DEBUG
+    and settings.APP_ENV.lower() in {"development", "local", "test"},
+    lifespan=lifespan,
+)
 
 
 @app.middleware("http")
