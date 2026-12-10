@@ -43,7 +43,10 @@ def _send_resend_email(email: str, purpose: str, code: str) -> bool:
     try:
         response = httpx.post(
             "https://api.resend.com/emails",
-            headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {settings.RESEND_API_KEY}",
+                "Content-Type": "application/json",
+            },
             json=payload,
             timeout=10,
         )
@@ -51,7 +54,9 @@ def _send_resend_email(email: str, purpose: str, code: str) -> bool:
         logger.info("Delivered %s email", purpose)
         return True
     except httpx.HTTPError as exc:
-        logger.warning("Email delivery failed purpose=%s error=%s", purpose, type(exc).__name__)
+        logger.warning(
+            "Email delivery failed purpose=%s error=%s", purpose, type(exc).__name__
+        )
         return False
 
 
@@ -66,14 +71,21 @@ def emit_email_code(email: str, purpose: str, code: str) -> None:
         message["Subject"] = _subject_for(purpose)
         message.set_content(f"Your OpsForge code is {code}. It expires in 15 minutes.")
         try:
-            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT or 587, timeout=10) as client:
+            with smtplib.SMTP(
+                settings.SMTP_HOST, settings.SMTP_PORT or 587, timeout=10
+            ) as client:
                 # A local mail catcher may accept unauthenticated development mail.
-                if settings.APP_ENV.lower() not in {"development", "local", "test"} or settings.SMTP_USERNAME:
+                if (
+                    settings.APP_ENV.lower() not in {"development", "local", "test"}
+                    or settings.SMTP_USERNAME
+                ):
                     client.starttls(context=ssl.create_default_context())
                 if settings.SMTP_USERNAME:
                     client.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD or "")
                 client.send_message(message)
         except (OSError, smtplib.SMTPException) as exc:
-            logger.warning("SMTP delivery failed purpose=%s error=%s", purpose, type(exc).__name__)
+            logger.warning(
+                "SMTP delivery failed purpose=%s error=%s", purpose, type(exc).__name__
+            )
         return
     logger.info("Email delivery unavailable purpose=%s", purpose)
