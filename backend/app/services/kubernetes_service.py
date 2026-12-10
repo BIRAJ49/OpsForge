@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from app.core.config import settings
 from app.core.logging import log_failure
+from app.core.telemetry import public_telemetry
 from app.services.ai_service import (
     ai_runtime_status,
     sanitize_ai_text,
@@ -303,7 +304,10 @@ class KubernetesService:
                 previous=previous,
                 tail_lines=tail_lines,
             )
-            return [sanitize_ai_text(line) for line in logs.splitlines()[-tail_lines:]]
+            return [
+                sanitize_ai_text(public_telemetry(line))
+                for line in logs.splitlines()[-tail_lines:]
+            ]
         except Exception as exc:
             log_failure("Pod log tail unavailable", exc)
             return []
@@ -382,7 +386,7 @@ class KubernetesService:
                 {
                     "type": event.type,
                     "reason": event.reason,
-                    "message": sanitize_ai_text(event.message or ""),
+                    "message": sanitize_ai_text(public_telemetry(event.message or "")),
                     "count": event.count,
                     "last_seen": str(event.last_timestamp or event.event_time or ""),
                 }
@@ -505,7 +509,7 @@ class KubernetesService:
                 "status": "live",
                 "pod_name": pod_name,
                 "namespace": namespace,
-                "logs": logs.splitlines(),
+                "logs": public_telemetry(logs).splitlines(),
             }
 
     def pod_events(self, pod_name: str, namespaces: set[str] | None = None) -> dict:
@@ -522,7 +526,7 @@ class KubernetesService:
                     {
                         "type": event.type,
                         "reason": event.reason,
-                        "message": event.message,
+                        "message": public_telemetry(event.message or ""),
                         "count": event.count,
                         "first_seen": event.first_timestamp,
                         "last_seen": event.last_timestamp,
@@ -581,7 +585,7 @@ class KubernetesService:
                     field_selector=f"involvedObject.name={name}",
                 ).items
                 event_summaries = [
-                    f"{event.type or 'Normal'} {event.reason or 'Event'}: {event.message or ''}"
+                    f"{event.type or 'Normal'} {event.reason or 'Event'}: {public_telemetry(event.message or '')}"
                     for event in events[-5:]
                 ]
                 evidence = "\n".join(
