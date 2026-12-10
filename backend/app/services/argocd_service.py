@@ -15,6 +15,10 @@ from app.models.project import Project
 from app.services.namespace_service import user_app_namespace
 
 
+GITOPS_UNAVAILABLE = "GitOps unavailable"
+GITOPS_FAILURE = "GitOps operation failed"
+
+
 def app_name(project: Project) -> str:
     environment = getattr(project.environment, "value", project.environment)
     return settings.ARGOCD_APP_FORMAT.replace("{project-name}", project.name).replace(
@@ -163,7 +167,7 @@ def application_manifest(project: Project, path: str = "k8s") -> dict:
 def _get_application_from_kubernetes(name: str) -> dict | None:
     api = _custom_api()
     if not api:
-        raise HTTPException(503, "GitOps unavailable")
+        raise HTTPException(503, GITOPS_UNAVAILABLE)
     try:
         data = api.get_namespaced_custom_object(
             group="argoproj.io",
@@ -176,13 +180,13 @@ def _get_application_from_kubernetes(name: str) -> dict | None:
     except ApiException as exc:
         if exc.status == 404:
             return None
-        raise HTTPException(502, "GitOps operation failed") from exc
+        raise HTTPException(502, GITOPS_FAILURE) from exc
 
 
 def list_applications_from_kubernetes() -> list[dict]:
     api = _custom_api()
     if not api:
-        raise HTTPException(503, "GitOps unavailable")
+        raise HTTPException(503, GITOPS_UNAVAILABLE)
     data = api.list_namespaced_custom_object(
         group="argoproj.io",
         version="v1alpha1",
@@ -198,7 +202,7 @@ def create_or_update_application(project: Project, path: str = "k8s") -> dict:
     manifest = application_manifest(project, path)
     api = _custom_api()
     if not api:
-        raise HTTPException(503, "GitOps unavailable")
+        raise HTTPException(503, GITOPS_UNAVAILABLE)
     try:
         api.create_namespaced_custom_object(
             group="argoproj.io",
@@ -210,7 +214,7 @@ def create_or_update_application(project: Project, path: str = "k8s") -> dict:
         status_value = "created"
     except ApiException as exc:
         if exc.status != 409:
-            raise HTTPException(502, "GitOps operation failed") from exc
+            raise HTTPException(502, GITOPS_FAILURE) from exc
         try:
             api.patch_namespaced_custom_object(
                 group="argoproj.io",
@@ -221,7 +225,7 @@ def create_or_update_application(project: Project, path: str = "k8s") -> dict:
                 body=manifest,
             )
         except ApiException as patch_error:
-            raise HTTPException(502, "GitOps operation failed") from patch_error
+            raise HTTPException(502, GITOPS_FAILURE) from patch_error
         status_value = "updated"
     return {
         "status": status_value,
@@ -266,7 +270,7 @@ async def list_applications() -> dict:
             "error": fallback_error,
         }
     except ApiException as exc:
-        raise HTTPException(502, "GitOps operation failed") from exc
+        raise HTTPException(502, GITOPS_FAILURE) from exc
 
 
 async def status(project: Project) -> dict:
@@ -294,7 +298,7 @@ async def status(project: Project) -> dict:
 
 async def sync(project: Project) -> dict:
     if not configured():
-        raise HTTPException(503, "GitOps unavailable")
+        raise HTTPException(503, GITOPS_UNAVAILABLE)
     async with httpx.AsyncClient(timeout=20) as client:
         resp = await client.post(
             f"{settings.ARGOCD_SERVER}/api/v1/applications/{app_name(project)}/sync",
@@ -320,7 +324,7 @@ async def refresh(project: Project) -> dict:
         }
     api = _custom_api()
     if not api:
-        raise HTTPException(503, "GitOps unavailable")
+        raise HTTPException(503, GITOPS_UNAVAILABLE)
     try:
         api.patch_namespaced_custom_object(
             group="argoproj.io",
@@ -333,7 +337,7 @@ async def refresh(project: Project) -> dict:
     except ApiException as exc:
         if exc.status == 404:
             raise HTTPException(404, "Application not found") from exc
-        raise HTTPException(502, "GitOps operation failed") from exc
+        raise HTTPException(502, GITOPS_FAILURE) from exc
     return {
         "status": "pending",
         "app_name": name,
