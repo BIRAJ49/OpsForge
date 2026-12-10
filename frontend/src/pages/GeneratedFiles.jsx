@@ -162,27 +162,25 @@ export default function GeneratedFiles() {
     }
   }
 
+  function showGitHubFailure(result, fallback) {
+    const needsConnection = result.status === 'requires_connection'
+    showMessage(
+      needsConnection ? <ConnectGitHubMessage text="GitHub is not connected for this account." /> : fallback,
+      needsConnection ? 'info' : 'error',
+    )
+  }
+
   async function pushToGitHub() {
     if (!projectId) return
     try {
       const repoResult = unwrap(await api.post(`/projects/${projectId}/github/create-repo`))
       if (repoResult.status !== 'configured') {
-        showMessage(
-          repoResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
-            : 'GitHub repository was not created',
-          repoResult.status === 'requires_connection' ? 'info' : 'error',
-        )
+        showGitHubFailure(repoResult, 'GitHub repository was not created')
         return
       }
       const pushResult = unwrap(await api.post(`/projects/${projectId}/github/push-generated-files`))
       if (pushResult.status !== 'configured' || pushResult.files_pushed === 0) {
-        showMessage(
-          pushResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
-            : 'Generated files were not pushed to GitHub',
-          pushResult.status === 'requires_connection' ? 'info' : 'error',
-        )
+        showGitHubFailure(pushResult, 'Generated files were not pushed to GitHub')
         return
       }
       const appResult = unwrap(await api.post(`/projects/${projectId}/gitops/application?path=k8s`))

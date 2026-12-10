@@ -18,7 +18,9 @@ import AdminDashboard from '../src/pages/saas/AdminDashboard'
 import LandingPage from '../src/pages/saas/LandingPage'
 import ResultPage from '../src/pages/saas/ResultPage'
 import UserDashboard from '../src/pages/saas/UserDashboard'
-import { api } from '../src/services/api'
+import { api, apiErrorMessage } from '../src/services/api'
+import GeneratedFiles from '../src/pages/GeneratedFiles'
+import App from '../src/App'
 
 vi.mock('lenis', () => ({
   default: vi.fn(function () {
@@ -45,6 +47,13 @@ describe('release workspace flows', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const storage = new Map()
+    vi.stubGlobal('localStorage', {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, String(value)),
+      removeItem: key => storage.delete(key),
+      clear: () => storage.clear(),
+    })
     MotionGlobalConfig.skipAnimations = true
     container = document.createElement('div')
     document.body.append(container)
@@ -260,6 +269,43 @@ describe('release workspace flows', () => {
     expect(container.querySelector('h1').textContent).toBe('Project unavailable')
     expect(container.querySelector('[role="alert"]').textContent).toBe('Could not load the generated project.')
     expect(container.querySelector('a[href="/generate"]').textContent).toBe('Generate Project')
+  })
+
+  it('shows an explicit not-found page for an unknown URL', async () => {
+    window.history.replaceState({}, '', '/unmatched-route')
+    await act(async () => root.render(createElement(App)))
+    expect(container.querySelector('h1').textContent).toBe('Page not found')
+    expect(container.querySelector('a[href="/"]').textContent).toBeTruthy()
+    window.history.replaceState({}, '', '/')
+  })
+
+  it('only returns allowlisted API error messages', () => {
+    expect(apiErrorMessage({ response: { data: { error_code: 'FORBIDDEN', message: 'internal detail' } } })).toBe('Access denied.')
+    expect(apiErrorMessage({ response: { data: { error_code: 'UNKNOWN', message: 'internal detail' } } }, 'Safe fallback')).toBe('Safe fallback')
+    expect(apiErrorMessage(new Error('internal detail'))).toBe('Request failed')
+  })
+
+  it('keeps GitHub failures generic and offers reconnection', async () => {
+    vi.spyOn(api, 'get').mockResolvedValueOnce(enveloped([{ id: 7, name: 'Test project' }])).mockResolvedValueOnce(enveloped([]))
+    const post = vi.spyOn(api, 'post')
+    await render(createElement(GeneratedFiles))
+    await click(Array.from(container.querySelectorAll('button')).find(entry => entry.textContent.includes('Open files')))
+    const push = button('Push to GitHub')
+    post.mockResolvedValueOnce(enveloped({ status: 'requires_connection', message: 'internal detail' }))
+    await click(push)
+    expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
+    expect(container.textContent).not.toContain('internal detail')
+    post.mockResolvedValueOnce(enveloped({ status: 'configured' })).mockResolvedValueOnce(enveloped({ status: 'failed', message: 'internal detail' }))
+    await click(push)
+    expect(container.textContent).toContain('Generated files were not pushed to GitHub')
+    post.mockResolvedValueOnce(enveloped({ status: 'configured' })).mockResolvedValueOnce(enveloped({ status: 'configured', files_pushed: 2 })).mockResolvedValueOnce(enveloped({ status: 'failed', message: 'internal detail' }))
+    await click(push)
+    expect(container.textContent).toContain('Argo CD registration needs attention')
+    expect(container.textContent).not.toContain('internal detail')
+    post.mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_CONNECTION_REQUIRED', message: 'internal detail' } } })
+    await click(push)
+    expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
+    expect(container.textContent).not.toContain('internal detail')
   })
 
   it('updates the landing-page workflow example and cleans up smooth scrolling', async () => {
