@@ -21,6 +21,7 @@ RUN apk upgrade --no-cache \
       'libcurl>=8.20.0-r0' \
       'libexpat>=2.8.2-r0'
 
+COPY --chown=nginx:nginx ingress-errors.conf /etc/nginx/ingress-errors.conf
 COPY --chown=nginx:nginx nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=nginx:nginx /app/dist /usr/share/nginx/html
 
