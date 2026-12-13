@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from json import dumps
 from typing import Any
 
 import httpx
@@ -53,10 +54,6 @@ def _mock_logs(
     return rows
 
 
-def _escape_logql(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"')
-
-
 def _severity_from_line(line: str) -> str:
     upper = line.upper()
     if "CRITICAL" in upper or "FATAL" in upper:
@@ -80,15 +77,13 @@ def _service_from_stream(stream: dict[str, Any]) -> str:
     )
 
 
-def _build_query(namespace: str | None, service: str | None, search: str | None) -> str:
-    labels = []
+def _build_query(namespace: str | None, search: str | None) -> str:
+    selector = 'namespace=~".+"'
     if namespace:
-        labels.append(f'namespace="{_escape_logql(namespace)}"')
-    else:
-        labels.append('namespace=~".+"')
-    query = "{" + ", ".join(labels) + "}"
+        selector = f"namespace={dumps(namespace, ensure_ascii=False)}"
+    query = f"{{{selector}}}"
     if search:
-        query += f' |= "{_escape_logql(search)}"'
+        query += " |= " + dumps(search, ensure_ascii=False)
     return query
 
 
@@ -99,7 +94,7 @@ def _loki_query(
     response = httpx.get(
         f"{settings.LOKI_URL.rstrip('/')}/loki/api/v1/query_range",
         params={
-            "query": _build_query(namespace, service, search),
+            "query": _build_query(namespace, search),
             "start": int((now - timedelta(hours=1)).timestamp() * 1_000_000_000),
             "end": int(now.timestamp() * 1_000_000_000),
             "limit": min(max(limit, 1), 2000),
