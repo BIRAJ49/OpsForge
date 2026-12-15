@@ -162,37 +162,39 @@ export default function GeneratedFiles() {
     }
   }
 
+  function showGitHubFailure(result, fallback) {
+    const needsConnection = result.status === 'requires_connection'
+    showMessage(
+      needsConnection ? <ConnectGitHubMessage text="GitHub is not connected for this account." /> : fallback,
+      needsConnection ? 'info' : 'error',
+    )
+  }
+
   async function pushToGitHub() {
     if (!projectId) return
     try {
       const repoResult = unwrap(await api.post(`/projects/${projectId}/github/create-repo`))
       if (repoResult.status !== 'configured') {
-        showMessage(
-          repoResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={repoResult.message || 'GitHub is not connected for this account.'} />
-            : repoResult.message || 'GitHub repository was not created',
-          repoResult.status === 'requires_connection' ? 'info' : 'error',
-        )
+        showGitHubFailure(repoResult, 'GitHub repository was not created')
         return
       }
       const pushResult = unwrap(await api.post(`/projects/${projectId}/github/push-generated-files`))
       if (pushResult.status !== 'configured' || pushResult.files_pushed === 0) {
-        showMessage(
-          pushResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={pushResult.message || 'GitHub is not connected for this account.'} />
-            : pushResult.message || 'Generated files were not pushed to GitHub',
-          pushResult.status === 'requires_connection' ? 'info' : 'error',
-        )
+        showGitHubFailure(pushResult, 'Generated files were not pushed to GitHub')
         return
       }
       const appResult = unwrap(await api.post(`/projects/${projectId}/gitops/application?path=k8s`))
       if (!['created', 'updated'].includes(appResult.status)) {
-        showMessage(`Generated files pushed, but Argo CD registration needs attention: ${appResult.message}`, 'info')
+        showMessage('Generated files pushed. Argo CD registration needs attention.', 'info')
         return
       }
       showMessage(`Generated files pushed to GitHub and Argo CD app ${appResult.app_name} ${appResult.status}.`, 'success')
     } catch (error) {
-      showMessage(apiErrorMessage(error, 'GitHub integration token is required before pushing files'), 'error')
+      const needsConnection = error.response?.data?.error_code === 'GITHUB_CONNECTION_REQUIRED'
+      const message = needsConnection
+        ? <ConnectGitHubMessage text="Connect your GitHub account to continue." />
+        : apiErrorMessage(error, 'Could not push the generated files')
+      showMessage(message, needsConnection ? 'info' : 'error')
     }
   }
 

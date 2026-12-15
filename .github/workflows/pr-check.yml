@@ -180,6 +180,52 @@ jobs:
             --workdir /repo \
             docker.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -color .github/workflows/*.yml deploy/gitops-workflow-template.yml
+      - name: Validate EC2 deployment configuration
+        shell: bash
+        env:
+          POSTGRES_PASSWORD: opsforge-ci-password
+          BACKEND_DIGEST: sha256:1111111111111111111111111111111111111111111111111111111111111111
+          FRONTEND_DIGEST: sha256:2222222222222222222222222222222222222222222222222222222222222222
+        run: |
+          touch backend/.env
+          docker compose -f docker-compose.yml -f compose.ec2-test.yml config \
+            --no-env-resolution --format json |
+            jq -e --arg backend "ghcr.io/biraj49/opsforge-backend@$BACKEND_DIGEST" \
+              --arg frontend "ghcr.io/biraj49/opsforge-frontend@$FRONTEND_DIGEST" '
+                .services as $services |
+                $services.backend.image == $backend and
+                $services.migrate.image == $backend and
+                $services.frontend.image == $frontend and
+                all($services[]; .build == null) and
+                all($services | to_entries[] | select(.key != "frontend"); (.value.ports // []) == []) and
+                ($services.frontend.ports | map([.host_ip, .published, .target])) ==
+                  [["127.0.0.1", "8080", 8080]]
+              ' >/dev/null
+          yq -er '.mainSteps[0].inputs.runCommand[0]' deploy/ec2-test/run-command.yml |
+            shellcheck --shell=bash -
+      - name: Validate production deployment configuration
+        shell: bash
+        env:
+          POSTGRES_PASSWORD: opsforge-ci-password
+          BACKEND_DIGEST: sha256:1111111111111111111111111111111111111111111111111111111111111111
+          FRONTEND_DIGEST: sha256:2222222222222222222222222222222222222222222222222222222222222222
+          OPSFORGE_PUBLIC_URL: https://opsforge.example.com
+        run: |
+          touch backend/.env
+          docker compose -f docker-compose.yml -f deploy/ec2-production/compose.yml config \
+            --no-env-resolution --format json |
+            jq -e '
+              .services as $services |
+              all($services[]; .build == null) and
+              $services.migrate.image == $services.backend.image and
+              $services.backend.environment.APP_ENV == "production" and
+              ($services.frontend.ports | map([.host_ip, .published, .target])) ==
+                [["127.0.0.1", "8080", 8080]] and
+              all($services | to_entries[] | select(.key != "frontend"); (.value.ports // []) == [])
+            ' >/dev/null
+          yq -er '.mainSteps[0].inputs.runCommand[0]' deploy/ec2-production/run-command.yml |
+            shellcheck --shell=bash -
+          shellcheck deploy/ec2-production/backup-postgres.sh
       - name: Scan secrets and infrastructure configuration
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -253,6 +299,19 @@ jobs:
             --tag "$FRONTEND_IMAGE:$GITHUB_SHA" \
             --output type=docker,dest=release-images/frontend-image.tar \
             ./frontend
+      - name: Verify the frontend container starts
+        shell: bash
+        run: |
+          docker load --input release-images/frontend-image.tar
+          container=$(docker run --detach --network none --read-only --tmpfs /tmp:mode=1777 \
+            --add-host backend:127.0.0.1 "$FRONTEND_IMAGE:$GITHUB_SHA")
+          trap 'docker rm --force "$container" >/dev/null' EXIT
+          if ! docker exec "$container" curl --fail --silent --show-error \
+            --retry 5 --retry-connrefused --retry-delay 1 --max-time 3 \
+            http://127.0.0.1:8080/health; then
+            docker logs "$container"
+            exit 1
+          fi
       - name: Scan backend image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

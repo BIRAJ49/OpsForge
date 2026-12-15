@@ -21,7 +21,6 @@ export default function Security() {
         const project = projectData.find((item) => item.id === scan.project_id)
         const total = scan.critical_count + scan.high_count + scan.medium_count + scan.low_count
         const target = scan.result_json?.ArtifactName || scan.result_json?.ArtifactID || 'Container image'
-        const scannerError = scan.result_json?.error || scan.result_json?.stderr
         return {
           issue: `${scan.scan_type} scan ${scan.status}`,
           severity: scan.critical_count ? 'Critical' : scan.high_count ? 'High' : scan.medium_count ? 'Medium' : 'Low',
@@ -29,7 +28,7 @@ export default function Security() {
           target,
           recommendation: scan.status === 'completed'
             ? `${total} findings. Review packages, rebuild patched images, and redeploy through GitOps.`
-            : scannerError || 'Check Trivy, image visibility, and registry authentication.',
+            : 'Scan failed. Check the image and retry.',
           status: scan.status,
         }
       }))

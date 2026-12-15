@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.project import DeploymentType, Environment
 from app.models.project_analysis import UploadStatus, UploadType
@@ -60,6 +60,12 @@ class UploadedProjectOut(BaseModel):
     total_size: int
     status: UploadStatus
     error_message: str | None
+
+    @field_validator("error_message")
+    @classmethod
+    def public_error(cls, value: str | None) -> str | None:
+        return "Upload failed" if value else None
+
     created_at: datetime
     updated_at: datetime
 
@@ -88,6 +94,17 @@ class ProjectAnalysisOut(BaseModel):
     risk_score: int
     security_warnings: list
     analysis_json: dict
+
+    @field_validator("analysis_json")
+    @classmethod
+    def public_analysis(cls, value: dict) -> dict:
+        # Older records can contain provider response bodies in both diagnostic fields.
+        return {
+            key: item
+            for key, item in value.items()
+            if key not in {"project_profile_ai", "generated_files_ai"}
+        }
+
     created_at: datetime
     updated_at: datetime
 

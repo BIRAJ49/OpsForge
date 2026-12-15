@@ -10,6 +10,7 @@ resources:
 - redis.yaml
 - backend.yaml
 - frontend.yaml
+- error-pages.yaml
 - ingress.yaml
 - sealed-secret.yaml
 - network-policy.yaml

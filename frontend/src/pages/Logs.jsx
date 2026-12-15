@@ -104,7 +104,7 @@ export default function Logs() {
         {meta.error || error ? (
           <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{error || `Using fallback logs: ${meta.error}`}</span>
+            <span>{error || 'Live logs are unavailable. Showing fallback logs.'}</span>
           </div>
         ) : null}
         <div role="group" aria-label="Log filters" className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,10.5rem))]">

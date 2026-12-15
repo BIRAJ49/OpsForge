@@ -33,8 +33,23 @@ export function unwrap(response) {
   return response.data?.data ?? response.data
 }
 
+const publicErrors = new Map([
+  ['EMAIL_VERIFICATION_REQUIRED', 'Email verification required'],
+  ['VALIDATION_ERROR', 'Check the information you entered.'],
+  ['UNAUTHORIZED', 'Authentication required.'],
+  ['FORBIDDEN', 'Access denied.'],
+  ['NOT_FOUND', 'Resource not found.'],
+  ['CONFLICT', 'The request conflicts with the current state.'],
+  ['RATE_LIMITED', 'Too many requests. Try again later.'],
+  ['PAYLOAD_TOO_LARGE', 'The upload is too large.'],
+  ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
+  ['UPSTREAM_FAILURE', 'An external service failed.'],
+  ['UPSTREAM_TIMEOUT', 'An external service timed out.'],
+  ['GITHUB_CONNECTION_REQUIRED', 'Connect your GitHub account to continue.'],
+])
+
 export function apiErrorMessage(error, fallback = 'Request failed') {
-  return error.response?.data?.message || error.response?.data?.detail || error.message || fallback
+  return publicErrors.get(error?.response?.data?.error_code) || fallback
 }
 
 export const projectAnalyzerApi = {
