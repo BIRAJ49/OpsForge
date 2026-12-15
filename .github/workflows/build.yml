@@ -402,8 +402,8 @@ jobs:
         shell: bash
         run: |
           parameters=$(jq -cn --arg release "$GITHUB_SHA" --arg backend "$BACKEND_DIGEST" \
-            --arg frontend "$FRONTEND_DIGEST" \
-            '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend]}')
+            --arg frontend "$FRONTEND_DIGEST" --arg url "$PUBLIC_URL" \
+            '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend], PublicUrl: [$url]}')
           command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
             --document-name OpsForge-DeployEc2Production --timeout-seconds 120 \
             --parameters "$parameters" --query Command.CommandId --output text)
@@ -413,11 +413,6 @@ jobs:
               --instance-id "$INSTANCE_ID" --query 'CommandInvocations[0].Status' --output text)
             case "$status" in
               Success)
-                curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 3 \
-                  --max-time 8 --output /dev/null "$PUBLIC_URL/"
-                curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 3 \
-                  --max-time 8 "$PUBLIC_URL/api/health/ready" |
-                  jq -e '.data.status == "ready" and .data.database == "healthy"'
                 printf 'Production release %s is ready at %s\n' "$GITHUB_SHA" "$PUBLIC_URL" >> "$GITHUB_STEP_SUMMARY"
                 exit 0
                 ;;
