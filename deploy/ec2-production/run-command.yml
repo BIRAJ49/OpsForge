@@ -1,0 +1,53 @@
+schemaVersion: '2.2'
+description: Back up PostgreSQL and deploy an attested OpsForge release to production.
+parameters:
+  ReleaseSha:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^[0-9a-f]{40}$'
+  BackendDigest:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^sha256:[0-9a-f]{64}$'
+  FrontendDigest:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^sha256:[0-9a-f]{64}$'
+mainSteps:
+  - action: aws:runShellScript
+    name: deployOpsForge
+    precondition:
+      StringEquals: [platformType, Linux]
+    inputs:
+      timeoutSeconds: '720'
+      runCommand:
+        - |
+          #!/bin/bash
+          set -euo pipefail
+          if [[ ! "${SSM_ReleaseSha:?Missing release SHA}" =~ ^[0-9a-f]{40}$ ||
+                ! "${SSM_BackendDigest:?Missing backend digest}" =~ ^sha256:[0-9a-f]{64}$ ||
+                ! "${SSM_FrontendDigest:?Missing frontend digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Expected a release SHA and both image digests." >&2
+            exit 1
+          fi
+
+          cd /opt/opsforge-production
+          umask 077
+          exec 9>deploy.lock
+          flock -n 9
+          export BACKEND_DIGEST="$SSM_BackendDigest" FRONTEND_DIGEST="$SSM_FrontendDigest"
+          compose=(docker compose --project-name opsforge-production
+            -f docker-compose.yml -f compose.ec2-production.yml)
+
+          "${compose[@]}" pull migrate backend frontend
+          "${compose[@]}" up -d --wait --wait-timeout 180 postgres redis
+
+          ./backup-postgres.sh "$SSM_ReleaseSha"
+
+          "${compose[@]}" up -d --no-build --wait --wait-timeout 240
+          curl --fail --silent --show-error --max-time 10 \
+            --retry 3 --retry-all-errors http://127.0.0.1:8080/api/health/ready
+
+          printf 'RELEASE_SHA=%s\nBACKEND_DIGEST=%s\nFRONTEND_DIGEST=%s\n' \
+            "$SSM_ReleaseSha" "$BACKEND_DIGEST" "$FRONTEND_DIGEST" > deployed-release.tmp
+          mv -f deployed-release.tmp deployed-release

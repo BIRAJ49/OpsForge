@@ -1,0 +1,19 @@
+services:
+  migrate:
+    build: !reset null
+    image: ghcr.io/biraj49/opsforge-backend@${BACKEND_DIGEST:?Set BACKEND_DIGEST}
+
+  backend:
+    build: !reset null
+    image: ghcr.io/biraj49/opsforge-backend@${BACKEND_DIGEST:?Set BACKEND_DIGEST}
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      FRONTEND_URL: ${OPSFORGE_PUBLIC_URL:?Set OPSFORGE_PUBLIC_URL}
+      CORS_ORIGINS: ${OPSFORGE_PUBLIC_URL:?Set OPSFORGE_PUBLIC_URL}
+
+  frontend:
+    build: !reset null
+    image: ghcr.io/biraj49/opsforge-frontend@${FRONTEND_DIGEST:?Set FRONTEND_DIGEST}
+    ports: !override
+      - "127.0.0.1:8080:8080"

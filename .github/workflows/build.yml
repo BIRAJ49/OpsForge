@@ -367,6 +367,72 @@ jobs:
           sbom-path: release-images/frontend-sbom.cdx.json
           push-to-registry: true
 
+  deploy_production:
+    name: Deploy verified images to production EC2
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_EC2_PRODUCTION_DEPLOYMENT == 'true'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    environment: production
+    permissions:
+      id-token: write
+    env:
+      INSTANCE_ID: ${{ vars.EC2_PRODUCTION_INSTANCE_ID }}
+      AWS_REGION: ${{ vars.EC2_PRODUCTION_AWS_REGION }}
+      PUBLIC_URL: ${{ vars.OPSFORGE_PRODUCTION_URL }}
+    steps:
+      - name: Validate production target
+        env:
+          ROLE_ARN: ${{ vars.EC2_PRODUCTION_ROLE_ARN }}
+        run: |
+          if [[ ! "$INSTANCE_ID" =~ ^i-[0-9a-f]{17}$ || -z "$AWS_REGION" || -z "$ROLE_ARN" ||
+                ! "$PUBLIC_URL" =~ ^https://[a-z0-9]+([.-][a-z0-9]+)+$ ]]; then
+            echo "Set the region, instance ID, role ARN, and HTTPS URL in the production environment." >&2
+            exit 1
+          fi
+      - name: Authenticate to AWS
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.EC2_PRODUCTION_ROLE_ARN }}
+      - name: Deploy and check the public URL
+        env:
+          BACKEND_DIGEST: ${{ needs.publish.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend_digest }}
+        shell: bash
+        run: |
+          parameters=$(jq -cn --arg release "$GITHUB_SHA" --arg backend "$BACKEND_DIGEST" \
+            --arg frontend "$FRONTEND_DIGEST" \
+            '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend]}')
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name OpsForge-DeployEc2Production --timeout-seconds 120 \
+            --parameters "$parameters" --query Command.CommandId --output text)
+          echo "SSM command ID $command_id"
+          for _attempt in {1..90}; do
+            status=$(aws ssm list-command-invocations --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --query 'CommandInvocations[0].Status' --output text)
+            case "$status" in
+              Success)
+                curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 3 \
+                  --max-time 8 --output /dev/null "$PUBLIC_URL/"
+                curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 3 \
+                  --max-time 8 "$PUBLIC_URL/api/health/ready" |
+                  jq -e '.data.status == "ready" and .data.database == "healthy"'
+                printf 'Production release %s is ready at %s\n' "$GITHUB_SHA" "$PUBLIC_URL" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              None|Pending|InProgress|Delayed|Cancelling)
+                sleep 10
+                ;;
+              *)
+                echo "SSM command $command_id ended with status $status. See Run Command history." >&2
+                exit 1
+                ;;
+            esac
+          done
+          echo "Timed out waiting for SSM command $command_id. See Run Command history." >&2
+          exit 1
+
   promote_staging:
     name: Open or update staging promotion PR
     if: >-
