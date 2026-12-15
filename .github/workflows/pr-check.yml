@@ -276,6 +276,19 @@ jobs:
             --tag "$FRONTEND_IMAGE:$GITHUB_SHA" \
             --output type=docker,dest=release-images/frontend-image.tar \
             ./frontend
+      - name: Verify the frontend container starts
+        shell: bash
+        run: |
+          docker load --input release-images/frontend-image.tar
+          container=$(docker run --detach --network none --read-only --tmpfs /tmp:mode=1777 \
+            --add-host backend:127.0.0.1 "$FRONTEND_IMAGE:$GITHUB_SHA")
+          trap 'docker rm --force "$container" >/dev/null' EXIT
+          if ! docker exec "$container" curl --fail --silent --show-error \
+            --retry 5 --retry-connrefused --retry-delay 1 --max-time 3 \
+            http://127.0.0.1:8080/health; then
+            docker logs "$container"
+            exit 1
+          fi
       - name: Scan backend image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

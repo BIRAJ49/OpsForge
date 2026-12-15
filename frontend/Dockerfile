@@ -22,6 +22,7 @@ RUN apk upgrade --no-cache \
       'libexpat>=2.8.2-r0'
 
 COPY --chown=nginx:nginx ingress-errors.conf /etc/nginx/ingress-errors.conf
+COPY nginx-main.conf /etc/nginx/nginx.conf
 COPY --chown=nginx:nginx nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=nginx:nginx /app/dist /usr/share/nginx/html
 
@@ -34,4 +35,4 @@ STOPSIGNAL SIGQUIT
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
 
-CMD ["nginx", "-g", "daemon off; pid /tmp/nginx.pid;"]
+CMD ["nginx", "-g", "daemon off;"]
