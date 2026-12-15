@@ -1,0 +1,121 @@
+name: Deploy to EC2 test
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full commit SHA published by Build and stage release on main
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  release:
+    name: Verify published release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      attestations: read
+      packages: read
+    outputs:
+      backend_digest: ${{ steps.verify.outputs.backend_digest }}
+      frontend_digest: ${{ steps.verify.outputs.frontend_digest }}
+    steps:
+      - name: Validate dispatch branch and release SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/dev || ! "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Run from dev and supply a full lowercase commit SHA." >&2
+            exit 1
+          fi
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify image provenance
+        id: verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          for component in backend frontend; do
+            image="ghcr.io/biraj49/opsforge-$component"
+            digest=$(docker buildx imagetools inspect "$image:$RELEASE_SHA" --format '{{.Manifest.Digest}}')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            gh attestation verify "oci://$image@$digest" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
+              --source-ref refs/heads/main \
+              --source-digest "$RELEASE_SHA"
+            echo "${component}_digest=$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  deploy:
+    name: Deploy and verify on EC2
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ec2-test
+    concurrency:
+      group: opsforge-ec2-test
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+    env:
+      INSTANCE_ID: ${{ vars.EC2_TEST_INSTANCE_ID }}
+      AWS_REGION: ${{ vars.EC2_TEST_AWS_REGION }}
+    steps:
+      - name: Verify target configuration
+        env:
+          ROLE_ARN: ${{ vars.EC2_TEST_ROLE_ARN }}
+        run: |
+          if [[ ! "$INSTANCE_ID" =~ ^i-[0-9a-f]{17}$ || -z "$AWS_REGION" || -z "$ROLE_ARN" ]]; then
+            echo "Set the instance ID, AWS region, and deploy role ARN in the ec2-test environment." >&2
+            exit 1
+          fi
+      - name: Authenticate to AWS
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.EC2_TEST_ROLE_ARN }}
+      - name: Run deployment and wait for readiness
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          BACKEND_DIGEST: ${{ needs.release.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.release.outputs.frontend_digest }}
+        run: |
+          parameters=$(jq -cn --arg release "$RELEASE_SHA" --arg backend "$BACKEND_DIGEST" \
+            --arg frontend "$FRONTEND_DIGEST" \
+            '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend]}')
+          command_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name OpsForge-DeployEc2Test \
+            --timeout-seconds 120 \
+            --parameters "$parameters" \
+            --query Command.CommandId --output text)
+          echo "SSM command: $command_id"
+          for _attempt in {1..75}; do
+            status=$(aws ssm list-command-invocations \
+              --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+              --query 'CommandInvocations[0].Status' --output text)
+            case "$status" in
+              Success)
+                printf 'Deployed %s\n\n- Backend %s\n- Frontend %s\n' \
+                  "$RELEASE_SHA" "$BACKEND_DIGEST" "$FRONTEND_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              None|Pending|InProgress|Delayed|Cancelling)
+                sleep 10
+                ;;
+              *)
+                echo "SSM command $command_id ended with status $status. See Run Command history." >&2
+                exit 1
+                ;;
+            esac
+          done
+          echo "Timed out waiting for SSM command $command_id. See Run Command history." >&2
+          exit 1
