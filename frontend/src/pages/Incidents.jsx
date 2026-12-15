@@ -2,7 +2,7 @@ import { AlertCircle, Bot, CheckCircle2, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { incidents } from '../data/mockData'
-import { api, unwrap } from '../services/api'
+import { api, unwrap, apiErrorMessage } from '../services/api'
 import './incidents.css'
 
 const actions = [
@@ -48,7 +48,7 @@ export default function Incidents() {
         })))
       } catch (error) {
         setRows(incidents)
-        setLoadError(error.response?.data?.message || 'Could not load incidents')
+        setLoadError(apiErrorMessage(error, 'Could not load incidents'))
       } finally {
         setLoading(false)
       }
@@ -76,7 +76,7 @@ export default function Incidents() {
         : success
       setFeedback((current) => ({ ...current, [incident.id]: { message, tone: 'success' } }))
     } catch (error) {
-      const message = error.response?.data?.message || `Could not ${endpoint} incident.`
+      const message = apiErrorMessage(error, `Could not ${endpoint} incident.`)
       setFeedback((current) => ({ ...current, [incident.id]: { message, tone: 'error' } }))
     } finally {
       setPendingActions((current) => current.filter((key) => key !== requestKey))

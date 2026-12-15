@@ -5,7 +5,7 @@ import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { projects } from '../data/mockData'
-import { api, unwrap } from '../services/api'
+import { api, unwrap, apiErrorMessage } from '../services/api'
 import './projects.css'
 
 function ConnectGitHubMessage({ text }) {
@@ -44,7 +44,7 @@ export default function Projects({ user, onLoginClick }) {
           updated: new Date(project.updated_at).toLocaleString(),
         })))
       } catch (error) {
-        setMessage(error.response?.data?.message || 'Could not load backend projects')
+        setMessage(apiErrorMessage(error, 'Could not load backend projects'))
       } finally {
         setLoading(false)
       }
@@ -77,7 +77,7 @@ export default function Projects({ user, onLoginClick }) {
       await api.post(`/projects/${row.id}/deploy`, { image_tag: 'latest', replicas: 1 })
       setMessage(`Deployment workflow recorded for ${row.name}`)
     } catch (error) {
-      setMessage(error.response?.data?.message || 'Could not trigger deployment')
+      setMessage(apiErrorMessage(error, 'Could not trigger deployment'))
     }
   }
 
@@ -89,8 +89,8 @@ export default function Projects({ user, onLoginClick }) {
       if (repoResult.status !== 'configured') {
         setMessage(
           repoResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={repoResult.message || 'GitHub is not connected for this account.'} />
-            : repoResult.message || 'GitHub repository was not created',
+            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
+            : 'GitHub repository was not created',
         )
         return
       }
@@ -98,15 +98,19 @@ export default function Projects({ user, onLoginClick }) {
       if (pushResult.status !== 'configured') {
         setMessage(
           pushResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={pushResult.message || 'GitHub is not connected for this account.'} />
-            : pushResult.message || 'Generated files were not pushed to GitHub',
+            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
+            : 'Generated files were not pushed to GitHub',
         )
         return
       }
       const appResult = unwrap(await api.post(`/projects/${row.id}/gitops/application?path=k8s`))
       setMessage(`Generated files pushed to GitHub for ${row.name}. Argo CD app ${appResult.app_name} ${appResult.status}.`)
     } catch (error) {
-      setMessage(error.response?.data?.message || 'GitHub integration token is required before pushing files')
+      const needsConnection = error.response?.data?.error_code === 'GITHUB_CONNECTION_REQUIRED'
+      const message = needsConnection
+        ? <ConnectGitHubMessage text="Connect your GitHub account to continue." />
+        : apiErrorMessage(error, 'Could not push the generated files')
+      setMessage(message)
     }
   }
 
@@ -119,7 +123,7 @@ export default function Projects({ user, onLoginClick }) {
       setRows((current) => current.filter((project) => project.id !== row.id))
       setMessage(`Project ${row.name} deleted.`)
     } catch (error) {
-      setMessage(error.response?.data?.message || 'Could not delete project')
+      setMessage(apiErrorMessage(error, 'Could not delete project'))
     }
   }
 

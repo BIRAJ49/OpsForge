@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: opsforge-error-pages
+  namespace: opsforge-system
+spec:
+  selector:
+    app: opsforge-error-pages
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opsforge-error-pages
+  namespace: opsforge-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: opsforge-error-pages
+  template:
+    metadata:
+      labels:
+        app: opsforge-error-pages
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: opsforge-error-pages
+          image: ghcr.io/biraj49/opsforge-frontend:latest
+          command: ["nginx", "-c", "/etc/nginx/ingress-errors.conf", "-g", "daemon off;"]
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 300m
+              memory: 32Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opsforge-error-pages
+  namespace: opsforge-system
+spec:
+  podSelector:
+    matchLabels:
+      app: opsforge-error-pages
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - { protocol: TCP, port: 8080 }

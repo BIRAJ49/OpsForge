@@ -15,6 +15,8 @@ spec:
       values: |
         controller:
           replicaCount: 1
+          config:
+            log-format-upstream: '$remote_addr "$request_method $uri" $status $request_time $upstream_status $req_id'
           ingressClassResource:
             name: nginx
             enabled: true

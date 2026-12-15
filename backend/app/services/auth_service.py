@@ -10,7 +10,12 @@ from app.core.security import create_access_token, hash_password, verify_passwor
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
 from app.schemas.auth import RegisterRequest
-from app.services.email_service import create_email_code, create_reset_code, verify_email_code, verify_reset_code
+from app.services.email_service import (
+    create_email_code,
+    create_reset_code,
+    verify_email_code,
+    verify_reset_code,
+)
 from app.utils.token import generate_refresh_token
 
 
@@ -25,22 +30,32 @@ def create_token_pair(db: Session, user: User) -> dict:
         RefreshToken(
             user_id=user.id,
             token_hash=_hash_token(refresh_token),
-            expires_at=datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+            expires_at=datetime.now(UTC)
+            + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         )
     )
-    return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"}
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+    }
 
 
 def register(db: Session, payload: RegisterRequest) -> User:
     existing = db.scalar(select(User).where(User.email == payload.email.lower()))
     if existing:
         if existing.is_verified:
-            raise HTTPException(status_code=409, detail="Email already registered")
+            return existing
         existing.name = payload.name
         existing.password_hash = hash_password(payload.password)
         create_email_code(db, existing)
         return existing
-    user = User(name=payload.name, email=payload.email.lower(), password_hash=hash_password(payload.password), role=UserRole.USER)
+    user = User(
+        name=payload.name,
+        email=payload.email.lower(),
+        password_hash=hash_password(payload.password),
+        role=UserRole.USER,
+    )
     db.add(user)
     db.flush()
     create_email_code(db, user)
@@ -59,7 +74,12 @@ def login(db: Session, email: str, password: str) -> tuple[User, dict]:
 
 
 def refresh(db: Session, refresh_token: str) -> tuple[User, dict]:
-    token = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == _hash_token(refresh_token), RefreshToken.revoked.is_(False)))
+    token = db.scalar(
+        select(RefreshToken).where(
+            RefreshToken.token_hash == _hash_token(refresh_token),
+            RefreshToken.revoked.is_(False),
+        )
+    )
     if not token or token.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
         raise HTTPException(status_code=401, detail="Invalid refresh token")
     user = db.get(User, token.user_id)
@@ -70,7 +90,11 @@ def refresh(db: Session, refresh_token: str) -> tuple[User, dict]:
 
 
 def logout(db: Session, refresh_token: str) -> None:
-    token = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == _hash_token(refresh_token)))
+    token = db.scalar(
+        select(RefreshToken).where(
+            RefreshToken.token_hash == _hash_token(refresh_token)
+        )
+    )
     if token:
         token.revoked = True
 
@@ -78,7 +102,9 @@ def logout(db: Session, refresh_token: str) -> None:
 def verify_email(db: Session, email: str, code: str) -> User:
     user = db.scalar(select(User).where(User.email == email.lower()))
     if not user or not verify_email_code(db, user, code):
-        raise HTTPException(status_code=400, detail="Invalid or expired verification code")
+        raise HTTPException(
+            status_code=400, detail="Invalid or expired verification code"
+        )
     return user
 
 

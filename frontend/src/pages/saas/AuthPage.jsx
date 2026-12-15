@@ -48,7 +48,10 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
     try {
       if (view === 'signup') {
         const password = form.get('password')
-        if (password !== form.get('confirm_password')) throw new Error('Passwords do not match')
+        if (password !== form.get('confirm_password')) {
+          setError('Passwords do not match')
+          return
+        }
         const email = form.get('email')
         await api.post('/auth/register', { name: form.get('name'), email, password })
         showVerification(email, 'Verification code sent. Enter the 6-digit code from your email.', 30)
@@ -74,7 +77,10 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
           return
         }
         const password = form.get('password')
-        if (password !== form.get('confirm_password')) throw new Error('Passwords do not match')
+        if (password !== form.get('confirm_password')) {
+          setError('Passwords do not match')
+          return
+        }
         await api.post('/auth/reset-password', { email: pendingEmail, code: resetCode, new_password: password })
         setResetCode('')
         setResetCodeVerified(false)

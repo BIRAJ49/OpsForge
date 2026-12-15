@@ -1,24 +1,49 @@
 from datetime import UTC, datetime, timedelta
+from json import dumps
 from typing import Any
 
 import httpx
 
 from app.core.config import settings
+from app.core.logging import log_failure
+from app.core.telemetry import public_telemetry
 
 
 MOCK_LOGS = [
-    {"service": "billing-api", "severity": "ERROR", "message": "Database connection failed after 30s timeout"},
-    {"service": "checkout-service", "severity": "INFO", "message": "Order workflow completed request_id=ord_81f9"},
-    {"service": "api-gateway", "severity": "WARNING", "message": "Too many 5xx errors detected for /v1/payments"},
-    {"service": "worker-queue", "severity": "CRITICAL", "message": "High memory usage and OOMKilled container observed"},
+    {
+        "service": "billing-api",
+        "severity": "ERROR",
+        "message": "Database connection failed after 30s timeout",
+    },
+    {
+        "service": "checkout-service",
+        "severity": "INFO",
+        "message": "Order workflow completed request_id=ord_81f9",
+    },
+    {
+        "service": "api-gateway",
+        "severity": "WARNING",
+        "message": "Too many 5xx errors detected for /v1/payments",
+    },
+    {
+        "service": "worker-queue",
+        "severity": "CRITICAL",
+        "message": "High memory usage and OOMKilled container observed",
+    },
 ]
 
 
-def _mock_logs(service: str | None = None, severity: str | None = None, search: str | None = None) -> list[dict]:
+def _mock_logs(
+    service: str | None = None, severity: str | None = None, search: str | None = None
+) -> list[dict]:
     now = datetime.now(UTC)
     rows = []
     for idx, item in enumerate(MOCK_LOGS):
-        row = {"timestamp": (now - timedelta(minutes=idx * 3)).isoformat(), "source": "mock", **item}
+        row = {
+            "timestamp": (now - timedelta(minutes=idx * 3)).isoformat(),
+            "source": "mock",
+            **item,
+        }
         if service and row["service"] != service:
             continue
         if severity and row["severity"].lower() != severity.lower():
@@ -27,10 +52,6 @@ def _mock_logs(service: str | None = None, severity: str | None = None, search: 
             continue
         rows.append(row)
     return rows
-
-
-def _escape_logql(value: str) -> str:
-    return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def _severity_from_line(line: str) -> str:
@@ -56,24 +77,24 @@ def _service_from_stream(stream: dict[str, Any]) -> str:
     )
 
 
-def _build_query(namespace: str | None, service: str | None, search: str | None) -> str:
-    labels = []
+def _build_query(namespace: str | None, search: str | None) -> str:
+    selector = 'namespace=~".+"'
     if namespace:
-        labels.append(f'namespace="{_escape_logql(namespace)}"')
-    else:
-        labels.append('namespace=~".+"')
-    query = "{" + ", ".join(labels) + "}"
+        selector = f"namespace={dumps(namespace, ensure_ascii=False)}"
+    query = f"{{{selector}}}"
     if search:
-        query += f' |= "{_escape_logql(search)}"'
+        query += " |= " + dumps(search, ensure_ascii=False)
     return query
 
 
-def _loki_query(namespace: str | None, service: str | None, search: str | None, limit: int) -> list[dict]:
+def _loki_query(
+    namespace: str | None, service: str | None, search: str | None, limit: int
+) -> list[dict]:
     now = datetime.now(UTC)
     response = httpx.get(
         f"{settings.LOKI_URL.rstrip('/')}/loki/api/v1/query_range",
         params={
-            "query": _build_query(namespace, service, search),
+            "query": _build_query(namespace, search),
             "start": int((now - timedelta(hours=1)).timestamp() * 1_000_000_000),
             "end": int(now.timestamp() * 1_000_000_000),
             "limit": min(max(limit, 1), 2000),
@@ -96,13 +117,15 @@ def _loki_query(namespace: str | None, service: str | None, search: str | None, 
                 continue
             rows.append(
                 {
-                    "timestamp": datetime.fromtimestamp(int(timestamp_ns) / 1_000_000_000, UTC).isoformat(),
+                    "timestamp": datetime.fromtimestamp(
+                        int(timestamp_ns) / 1_000_000_000, UTC
+                    ).isoformat(),
                     "namespace": stream.get("namespace"),
                     "pod": stream.get("pod"),
                     "container": stream.get("container"),
                     "service": service_name,
                     "severity": detected_severity,
-                    "message": message,
+                    "message": public_telemetry(message),
                     "source": "loki",
                 }
             )
@@ -127,15 +150,19 @@ def logs(
             rows = [row for row in rows if row["severity"].lower() == severity.lower()]
         return {"mode": "loki", "rows": rows, "error": None}
     except Exception as exc:
+        log_failure("Loki query failed", exc)
         rows = _mock_logs(service=service, severity=severity, search=search)
-        return {"mode": "mock_fallback", "rows": rows, "error": str(exc)}
+        return {"mode": "mock_fallback", "rows": rows, "error": "LOGS_FALLBACK"}
 
 
 def services(namespace: str | None = None) -> list[str]:
     if settings.LOGS_MODE != "loki":
         return sorted({row["service"] for row in MOCK_LOGS})
     try:
-        rows = _loki_query(namespace or settings.LOKI_DEFAULT_NAMESPACE, None, None, 500)
+        rows = _loki_query(
+            namespace or settings.LOKI_DEFAULT_NAMESPACE, None, None, 500
+        )
         return sorted({row["service"] for row in rows if row.get("service")})
-    except Exception:
+    except Exception as exc:
+        log_failure("Loki service discovery failed", exc)
         return sorted({row["service"] for row in MOCK_LOGS})
