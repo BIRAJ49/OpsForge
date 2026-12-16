@@ -1,11 +1,12 @@
 # OpsForge production on one EC2 instance
 
-The protected main release builds, scans, and attests the images. When production deployment is enabled, the same workflow sends those image digests to the production EC2 server. The server backs up PostgreSQL to S3 before running migrations, and GitHub checks the public home page and API readiness over HTTPS.
+The protected main release builds, scans, and attests the images. When production deployment is enabled, the same workflow sends those image digests to the production EC2 server. The server backs up PostgreSQL to S3 before running migrations. The deployment command succeeds after it verifies the public home page and API through Cloudflare over HTTPS.
 
 ## EC2 and Cloudflare
 
 - Attach an instance profile with Systems Manager access and permission to upload dumps to the production backup bucket. Use encrypted persistent EBS storage and an instance security group with no public inbound ports when using Cloudflare Tunnel.
 - Install Docker Engine, Docker Compose 2.24.4 or newer, the AWS CLI, and cloudflared. Configure the tunnel to serve the public OpsForge hostname from `http://127.0.0.1:8080`. Enable Docker and cloudflared at boot.
+- If Cloudflare Bot Fight Mode challenges the server's HTTPS health checks, assign a stable outbound IP and allowlist that one address with a zone-level Cloudflare IP Access Rule. Remove the exception before releasing or reassigning that address.
 - Create root-owned `/opt/opsforge-production` with the root `docker-compose.yml` and this directory's `compose.yml` copied as `compose.ec2-production.yml`. Install `backup-postgres.sh` there and store the private, encrypted S3 bucket name and its region in `backup-bucket` and `aws-region`. Grant the instance role write access to its `postgres/` prefix. Schedule the backup script daily with systemd and use `flock` on `deploy.lock` to avoid overlapping a rollout.
 - In the server directory, configure `.env` with a unique hex `POSTGRES_PASSWORD` and the HTTPS `OPSFORGE_PUBLIC_URL`. Configure `backend/.env` with `APP_ENV=production`, `JWT_SECRET_KEY`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. Set both files to mode `0600`. Configure a real email provider for account verification and set the GitHub OAuth callback to the production hostname if those features are enabled.
 - If the image registry packages are private, log the root Docker client in with pull-only permissions.
@@ -23,4 +24,4 @@ The protected main release builds, scans, and attests the images. When productio
 
 ## Recovery
 
-Every rollout uploads a database dump before running migrations. Verify a restore from S3 before using this deployment for real user data and schedule backups between releases. For application rollback, deploy the previous known-good digest pair only if the database schema is compatible. Restore from the corresponding backup if the migration cannot be rolled back safely. The host records the last locally healthy digest pair in `/opt/opsforge-production/deployed-release`.
+Every rollout uploads a database dump before running migrations. Verify a restore from S3 before using this deployment for real user data and schedule backups between releases. For application rollback, deploy the previous known-good digest pair only if the database schema is compatible. Restore from the corresponding backup if the migration cannot be rolled back safely. The host records the last verified digest pair in `/opt/opsforge-production/deployed-release`.
