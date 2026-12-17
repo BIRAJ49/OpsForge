@@ -146,6 +146,41 @@ summary::-webkit-details-marker { display: none; }
     animation: spin .8s linear infinite;
   }
 
+  .file-action {
+    min-height: 2.75rem;
+    padding: .5rem .625rem;
+    white-space: normal;
+  }
+
+  .file-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
+    gap: .5rem;
+  }
+
+  .file-actions-wide { grid-column: 1 / -1; }
+
+  @media (min-width: 40rem) {
+    .file-actions:not(.file-card-actions) { display: flex; flex-wrap: wrap; }
+  }
+
+  .file-card { container: file-card / inline-size; }
+
+  @container file-card (width < 16rem) {
+    .file-card-actions .file-action { padding-inline: .25rem; font-size: .8125rem; }
+    .file-card-actions .forge-button-icon { display: none; }
+  }
+
+  @container file-card (width >= 29rem) {
+    .file-card-actions { display: flex; flex-wrap: wrap; }
+  }
+
+  @container file-card (width >= 43rem) {
+    .file-card-header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .file-card-actions { justify-content: end; }
+  }
+
   .forge-card {
     min-width: 0;
     border: 1px solid var(--forge-rule);

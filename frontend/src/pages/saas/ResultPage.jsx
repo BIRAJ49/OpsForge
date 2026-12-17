@@ -129,9 +129,14 @@ export default function ResultPage() {
   }
 
   async function copyCode(fileName, content) {
-    await navigator.clipboard.writeText(content || '')
-    setCopiedFile(fileName)
-    window.setTimeout(() => setCopiedFile(''), 1800)
+    try {
+      await navigator.clipboard.writeText(content || '')
+      setMessage('')
+      setCopiedFile(fileName)
+      window.setTimeout(() => setCopiedFile((current) => current === fileName ? '' : current), 1800)
+    } catch {
+      setMessage('Could not copy file content')
+    }
   }
 
   async function copyAllFiles() {
@@ -219,17 +224,17 @@ export default function ResultPage() {
             <p className="text-sm font-semibold text-white">Export and publish</p>
             <p className="mt-1 text-sm leading-6 text-slate-400">Ship this generated set as a repository or downloadable package.</p>
             <div className="mt-4 grid gap-2">
-              <Button icon={GitBranch} onClick={pushToGitHub} className="w-full">Push to GitHub</Button>
+              <Button icon={GitBranch} onClick={pushToGitHub} className="file-action w-full">Push to GitHub</Button>
               <div className="grid grid-cols-2 gap-2">
-                <Button variant="secondary" icon={Download} loading={downloadFormat === 'zip'} onClick={() => download('zip')}>ZIP</Button>
-                <Button variant="secondary" icon={FileText} loading={downloadFormat === 'pdf'} onClick={() => download('pdf')}>PDF</Button>
+                <Button className="file-action" variant="secondary" icon={Download} loading={downloadFormat === 'zip'} onClick={() => download('zip')}>ZIP</Button>
+                <Button className="file-action" variant="secondary" icon={FileText} loading={downloadFormat === 'pdf'} onClick={() => download('pdf')}>PDF</Button>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {message ? <div className="rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
+      {message ? <div role="status" className="rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
 
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="lg:sticky lg:top-6 lg:self-start">
@@ -258,14 +263,9 @@ export default function ResultPage() {
             title={section}
             description={section === 'Code Files' ? `${fileEntries.length} generated files ready to inspect or copy.` : 'Generated DevOps project content.'}
             action={section === 'Code Files' && fileEntries.length ? (
-              <div className="relative">
-                {copiedFile === 'all-files' ? (
-                  <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
-                    All files copied
-                  </div>
-                ) : null}
-                <Button size="sm" variant="secondary" icon={ClipboardCopy} onClick={copyAllFiles}>Copy all</Button>
-              </div>
+              <Button className="file-action" size="sm" variant="secondary" icon={copiedFile === 'all-files' ? CheckCircle2 : ClipboardCopy} onClick={copyAllFiles}>
+                <span aria-live="polite">{copiedFile === 'all-files' ? 'All files copied' : 'Copy all'}</span>
+              </Button>
             ) : null}
           />
           <CardContent>
@@ -351,14 +351,9 @@ export default function ResultPage() {
                       <p className="truncate text-sm font-semibold text-cyan-100">{selectedFileNameText || 'No file selected'}</p>
                       <p className="mt-1 text-xs text-slate-500">{selectedFileContent.split('\n').length} lines</p>
                     </div>
-                    <div className="relative inline-flex shrink-0">
-                      {copiedFile === selectedFileNameText ? (
-                        <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
-                          Code copied
-                        </div>
-                      ) : null}
-                      <Button size="sm" variant="ghost" icon={Copy} onClick={() => copyCode(selectedFileNameText, selectedFileContent)}>Copy code</Button>
-                    </div>
+                    <Button className="file-action shrink-0 self-start" size="sm" variant="ghost" icon={copiedFile === selectedFileNameText ? CheckCircle2 : Copy} onClick={() => copyCode(selectedFileNameText, selectedFileContent)}>
+                      <span aria-live="polite">{copiedFile === selectedFileNameText ? 'Copied' : 'Copy code'}</span>
+                    </Button>
                   </div>
                   <pre className="custom-scrollbar max-h-[520px] overflow-auto bg-[#020817] p-4 text-xs leading-6 text-slate-300"><code>{selectedFileContent}</code></pre>
                 </div>
@@ -366,16 +361,11 @@ export default function ResultPage() {
             ) : null}
             {section === 'README' ? (
               <div className="overflow-hidden rounded-lg border border-slate-800">
-                <div className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-4 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-4 py-2">
                   <p className="min-w-0 truncate text-sm font-medium text-cyan-200">README.md</p>
-                  <div className="relative inline-flex shrink-0">
-                    {copiedFile === 'README.md' ? (
-                      <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
-                        Code copied
-                      </div>
-                    ) : null}
-                    <Button size="sm" variant="ghost" icon={Copy} onClick={() => copyCode('README.md', project.files?.['README.md'])}>Copy code</Button>
-                  </div>
+                  <Button className="file-action" size="sm" variant="ghost" icon={copiedFile === 'README.md' ? CheckCircle2 : Copy} onClick={() => copyCode('README.md', project.files?.['README.md'])}>
+                    <span aria-live="polite">{copiedFile === 'README.md' ? 'Copied' : 'Copy code'}</span>
+                  </Button>
                 </div>
                 <pre className="custom-scrollbar overflow-x-auto bg-slate-950 p-4 text-sm leading-6 text-slate-300">
                   <code>{project.files?.['README.md'] || 'README.md was not generated for this project.'}</code>
