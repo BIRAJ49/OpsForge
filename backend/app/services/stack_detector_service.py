@@ -3,8 +3,18 @@ import re
 from pathlib import Path
 
 IGNORED_DIRS = {
-    ".git", "node_modules", "venv", ".venv", "__pycache__", "dist", "build", ".next",
-    "target", "vendor", "coverage", ".terraform",
+    ".git",
+    "node_modules",
+    "venv",
+    ".venv",
+    "__pycache__",
+    "dist",
+    "build",
+    ".next",
+    "target",
+    "vendor",
+    "coverage",
+    ".terraform",
 }
 DEVOPS_MARKERS = {
     "Dockerfile": "Dockerfile",
@@ -12,6 +22,16 @@ DEVOPS_MARKERS = {
     "docker-compose.yaml": "docker-compose.yml",
     "Chart.yaml": "Helm chart",
     "values.yaml": "Helm chart",
+}
+NODE_STACK_PACKAGES = {
+    "@angular/core",
+    "@nestjs/core",
+    "express",
+    "next",
+    "react",
+    "react-dom",
+    "vite",
+    "vue",
 }
 
 
@@ -29,7 +49,11 @@ def safe_read_text(path: Path, limit: int = 300_000) -> str:
 
 
 def detect_project(root: Path) -> dict:
-    files = [p for p in root.rglob("*") if p.is_file() and not is_ignored_path(p.relative_to(root))]
+    files = [
+        p
+        for p in root.rglob("*")
+        if p.is_file() and not is_ignored_path(p.relative_to(root))
+    ]
     rels = [p.relative_to(root).as_posix() for p in files]
     by_name = {p.name: p for p in files}
     stack: list[str] = []
@@ -41,6 +65,7 @@ def detect_project(root: Path) -> dict:
     ports: dict[str, int] = {}
     databases: set[str] = set()
     cache: set[str] = set()
+    node_packages: dict[str, dict] = {}
 
     package_files = [p for p in files if p.name == "package.json"]
     for package_file in package_files:
@@ -50,8 +75,31 @@ def detect_project(root: Path) -> dict:
             data = json.loads(safe_read_text(package_file) or "{}")
         except json.JSONDecodeError:
             data = {}
-        deps = {**data.get("dependencies", {}), **data.get("devDependencies", {})}
+        if not isinstance(data, dict):
+            continue
+        deps = {
+            name: version
+            for field in ("dependencies", "devDependencies")
+            if isinstance(data.get(field), dict)
+            for name, version in data[field].items()
+        }
         scripts = data.get("scripts", {})
+        if not isinstance(scripts, dict):
+            scripts = {}
+        node_packages[rel_parent] = {
+            "scripts": sorted(
+                name
+                for name in scripts
+                if re.fullmatch(r"[\w:-]{1,64}", name, re.ASCII)
+            ),
+            "versions": {
+                name: version
+                for name, version in sorted(deps.items())
+                if name in NODE_STACK_PACKAGES
+                and isinstance(version, str)
+                and re.fullmatch(r"[0-9A-Za-z.^~<>=*|+ -]{1,64}", version)
+            },
+        }
         if "vite" in deps or (package_file.parent / "vite.config.js").exists():
             stack.extend(["React" if "react" in deps else "Frontend", "Vite"])
             frontend_path = rel_parent if rel_parent != "." else "."
@@ -87,10 +135,28 @@ def detect_project(root: Path) -> dict:
     if "pnpm-lock.yaml" in by_name:
         package_managers.append("pnpm")
 
-    py_files = [p for p in files if p.name in {"requirements.txt", "pyproject.toml", "Pipfile", "main.py", "app.py", "manage.py"}]
+    py_files = [
+        p
+        for p in files
+        if p.name
+        in {
+            "requirements.txt",
+            "pyproject.toml",
+            "Pipfile",
+            "main.py",
+            "app.py",
+            "manage.py",
+        }
+    ]
     py_text = "\n".join(safe_read_text(p) for p in py_files[:12])
     if py_files:
-        package_managers.append("pip" if "requirements.txt" in by_name else "poetry" if "poetry.lock" in by_name else "python")
+        package_managers.append(
+            "pip"
+            if "requirements.txt" in by_name
+            else "poetry"
+            if "poetry.lock" in by_name
+            else "python"
+        )
     if re.search(r"fastapi|FastAPI", py_text):
         stack.append("FastAPI")
         backend_path = _common_parent(root, py_files) or backend_path
@@ -132,7 +198,15 @@ def detect_project(root: Path) -> dict:
 
     existing = _existing_devops_files(rels)
     missing = _missing_devops_files(existing)
-    detected_type = "fullstack" if frontend_path and backend_path else "frontend" if frontend_path else "backend" if backend_path else "unknown"
+    detected_type = (
+        "fullstack"
+        if frontend_path and backend_path
+        else "frontend"
+        if frontend_path
+        else "backend"
+        if backend_path
+        else "unknown"
+    )
     return {
         "detected_project_type": detected_type,
         "detected_stack": list(dict.fromkeys(stack)) or ["Unknown"],
@@ -144,6 +218,7 @@ def detect_project(root: Path) -> dict:
         "detected_ports": ports,
         "detected_databases": sorted(databases),
         "detected_cache": sorted(cache),
+        "node_packages": node_packages,
         "existing_devops_files": existing,
         "missing_devops_files": missing,
         "file_count": len(files),
@@ -178,5 +253,16 @@ def _existing_devops_files(rels: list[str]) -> list[str]:
 
 
 def _missing_devops_files(existing: list[str]) -> list[str]:
-    desired = ["Dockerfile", "docker-compose.yml", "GitHub Actions workflow", "Kubernetes manifests", "Helm chart", "Argo CD application", "Terraform", ".env.example", "README deployment guide", "Security scan configuration"]
+    desired = [
+        "Dockerfile",
+        "docker-compose.yml",
+        "GitHub Actions workflow",
+        "Kubernetes manifests",
+        "Helm chart",
+        "Argo CD application",
+        "Terraform",
+        ".env.example",
+        "README deployment guide",
+        "Security scan configuration",
+    ]
     return [item for item in desired if item not in existing]
