@@ -51,13 +51,13 @@ export default function GeneratedFilePreview() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <div className="file-actions" role="group" aria-label="File preview actions">
+      <fieldset className="file-actions" aria-label="File preview actions">
         <ButtonLink to="/app/generated-files" className="file-action file-actions-wide sm:mr-auto" variant="secondary" icon={ArrowLeft}>Back to files</ButtonLink>
         <Button className="file-action" variant="secondary" icon={Download} onClick={downloadFile} disabled={!file}>Download</Button>
         <Button className="file-action" icon={copied ? CheckCircle2 : Copy} onClick={copyFile} disabled={!file}>
           <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
         </Button>
-      </div>
+      </fieldset>
 
       <Card className="[overflow-wrap:anywhere]">
         <CardHeader heading="h1"

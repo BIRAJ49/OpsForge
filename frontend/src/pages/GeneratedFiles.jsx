@@ -291,11 +291,11 @@ export default function GeneratedFiles() {
                   <h2 className="mt-1 truncate text-lg font-semibold text-slate-100">{selectedProject?.name || 'Project'}</h2>
                   <p className="mt-1 text-sm text-slate-400">{files.length} generated file{files.length === 1 ? '' : 's'} loaded for this project.</p>
                 </div>
-                <div className="file-actions md:justify-end" role="group" aria-label="Project file actions">
+                <fieldset className="file-actions md:justify-end" aria-label="Project file actions">
                   <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action" variant="secondary" icon={FileCode2}>Open Analysis</ButtonLink>
                   <Button className="file-action" variant="secondary" icon={Download} onClick={downloadAllFiles} disabled={!files.length}>Download ZIP</Button>
                   <Button className="file-action file-actions-wide" variant="secondary" icon={GitBranch} onClick={pushToGitHub}>Push to GitHub</Button>
-                </div>
+                </fieldset>
               </div>
             </div>
 
@@ -346,7 +346,7 @@ export default function GeneratedFiles() {
                                     <p className="mt-1 truncate text-xs text-slate-500">{file.file_path}</p>
                                   </div>
                                 </div>
-                                <div className="file-actions file-card-actions" role="group" aria-label={`Actions for ${file.file_name}`}>
+                                <fieldset className="file-actions file-card-actions" aria-label={`Actions for ${file.file_name}`}>
                                   {file.id ? (
                                     <ButtonLink to={`/app/generated-files/${file.id}`} className="file-action" size="sm" variant="ghost" icon={Eye}>Preview</ButtonLink>
                                   ) : (
@@ -357,7 +357,7 @@ export default function GeneratedFiles() {
                                     <span aria-live="polite">{copiedFileId === file.id ? 'Copied' : 'Copy'}</span>
                                   </Button>
                                   <Button className="file-action" size="sm" variant="secondary" icon={RefreshCw} onClick={() => regenerateFile(file)} disabled={!file.id || !projectId}>Regenerate</Button>
-                                </div>
+                                </fieldset>
                               </div>
                               <pre className="max-h-96 overflow-auto p-4 text-xs leading-5 text-slate-300"><code>{file.content || 'File content is empty.'}</code></pre>
                             </article>

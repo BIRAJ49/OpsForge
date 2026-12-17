@@ -234,7 +234,7 @@ export default function ResultPage() {
         </div>
       </section>
 
-      {message ? <div role="status" className="rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
+      {message ? <output className="block rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</output> : null}
 
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="lg:sticky lg:top-6 lg:self-start">
