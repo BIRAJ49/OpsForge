@@ -20,6 +20,7 @@ import ResultPage from '../src/pages/saas/ResultPage'
 import UserDashboard from '../src/pages/saas/UserDashboard'
 import { api, apiErrorMessage } from '../src/services/api'
 import GeneratedFiles from '../src/pages/GeneratedFiles'
+import GeneratedFilePreview from '../src/pages/GeneratedFilePreview'
 import App from '../src/App'
 import Deployments from '../src/pages/Deployments'
 import Projects from '../src/pages/Projects'
@@ -70,6 +71,7 @@ describe('release workspace flows', () => {
     await act(async () => root.unmount())
     container.remove()
     MotionGlobalConfig.skipAnimations = skipAnimations
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -90,6 +92,17 @@ describe('release workspace flows', () => {
   const button = (name) => Array.from(container.querySelectorAll('button')).find(
     (entry) => entry.getAttribute('aria-label') === name || entry.textContent.trim() === name,
   )
+
+  function recordDownloads() {
+    const filenames = []
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:local-preview')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      expect(this.isConnected).toBe(true)
+      filenames.push(this.download)
+    })
+    return { filenames, revoke }
+  }
 
   it('shows feedback for pointer and keyboard activation and locks pending actions', async () => {
     let finish
@@ -314,6 +327,81 @@ describe('release workspace flows', () => {
     expect(container.textContent).not.toContain('internal detail')
   })
 
+  it('previews, copies, downloads, and regenerates generated files from one action group', async () => {
+    vi.useFakeTimers()
+    const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    const { filenames, revoke } = recordDownloads()
+    const readme = { id: 29, file_name: 'README.md', file_path: 'README.md', file_type: 'docs' }
+    const config = { id: 30, file_name: '.env.example', file_path: '.env.example', file_type: 'env', content: '' }
+    const placeholder = { file_name: 'Pending', file_type: 'other' }
+    const blob = new Blob(['text'])
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'Example' }])
+      if (path === '/projects/7/generated-files') return enveloped([readme, config, placeholder])
+      if (path === '/generated-files/29') return enveloped({ ...readme, content: '# Example' })
+      if (path.endsWith('/download')) return { data: blob }
+      if (path.endsWith('/zip')) return { data: blob, headers: { 'content-disposition': 'attachment; filename="example.zip"' } }
+      throw new Error('Unexpected endpoint')
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(enveloped({}))
+    await render(createElement(GeneratedFiles))
+    await click(Array.from(container.querySelectorAll('button')).find(entry => entry.textContent.includes('Open files')))
+    const group = name => container.querySelector('fieldset[aria-label="Actions for ' + name + '"]')
+    const action = (name, label) => Array.from(group(name).querySelectorAll('button')).find(
+      entry => entry.textContent.trim() === label,
+    )
+    expect(group('README.md').querySelector('a').getAttribute('href')).toBe('/app/generated-files/29')
+    expect(action('Pending', 'Preview').disabled).toBe(true)
+    get.mockClear()
+    await click(action('README.md', 'Copy'))
+    expect(clipboard).toHaveBeenLastCalledWith('# Example')
+    expect(get).not.toHaveBeenCalled()
+    expect(action('README.md', 'Copied')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(300))
+    await click(action('.env.example', 'Copy'))
+    expect(clipboard).toHaveBeenLastCalledWith('')
+    await act(async () => vi.advanceTimersByTimeAsync(1500))
+    expect(action('.env.example', 'Copied')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(300))
+    expect(action('.env.example', 'Copy')).toBeTruthy()
+    clipboard.mockRejectedValueOnce(new Error('Clipboard denied'))
+    await click(action('README.md', 'Copy'))
+    expect(container.textContent).toContain('Could not copy file content')
+
+    await click(action('README.md', 'Download'))
+    await click(button('Download ZIP'))
+    expect(filenames).toEqual(['README.md', 'example.zip'])
+    expect(container.querySelector('a[download]')).toBeNull()
+    expect(revoke).not.toHaveBeenCalled()
+    await act(async () => vi.advanceTimersByTimeAsync(1000))
+    expect(revoke).toHaveBeenCalledWith('blob:local-preview')
+    await click(action('README.md', 'Regenerate'))
+    expect(post).toHaveBeenCalledWith('/projects/7/regenerate-file', { file_path: 'README.md' })
+    expect(container.textContent).toContain('Regenerated README.md')
+  })
+
+  it('copies and downloads from the standalone file preview and reports a denied clipboard', async () => {
+    vi.useFakeTimers()
+    const { filenames } = recordDownloads()
+    const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    vi.spyOn(api, 'get').mockImplementation(async path => path.endsWith('/download')
+      ? { data: new Blob(['config']) }
+      : enveloped({ id: 29, file_name: 'app.yml', file_path: 'k8s/app.yml', file_type: 'kubernetes', content: 'kind: Service' }))
+    await render(createElement(Routes, null,
+      createElement(Route, { path: '/app/generated-files/:fileId', element: createElement(GeneratedFilePreview) }),
+    ), '/app/generated-files/29')
+    expect(container.querySelector('fieldset a').getAttribute('href')).toBe('/app/generated-files')
+    await click(button('Copy'))
+    expect(clipboard).toHaveBeenCalledWith('kind: Service')
+    expect(button('Copied')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(1800))
+    clipboard.mockRejectedValueOnce(new Error('Clipboard denied'))
+    await click(button('Copy'))
+    expect(container.querySelector('[role="alert"]').textContent).toBe('Could not copy file content')
+    await click(button('Download'))
+    expect(filenames).toEqual(['app.yml'])
+  })
+
   it('keeps deployment errors generic', async () => {
     const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('internal diagnostic'))
     vi.spyOn(api, 'post').mockRejectedValue(new Error('internal diagnostic'))
@@ -426,6 +514,45 @@ describe('release workspace flows', () => {
     await click(button('Push to GitHub'))
     expect(container.textContent).toContain('Could not push the generated files')
     expect(container.textContent).not.toContain('internal diagnostic')
+  })
+
+  it('copies code and README content and downloads archives from a generated result', async () => {
+    vi.useFakeTimers()
+    const { filenames } = recordDownloads()
+    const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    vi.spyOn(api, 'get').mockImplementation(async path => path.includes('/download/')
+      ? { data: new Blob(['export']) }
+      : enveloped({
+        title: 'Example project', projectType: 'backend', difficulty: 'beginner',
+        requirement: 'Example', overview: 'Example', features: [], architecture: [],
+        tools: [], steps: [], folderStructure: [],
+        files: { Dockerfile: 'FROM scratch', 'README.md': '# Example' }, project: {},
+      }))
+    await render(createElement(Routes, null,
+      createElement(Route, { path: '/result/:id', element: createElement(ResultPage) }),
+    ), '/result/backend-7')
+    await click(button('ZIP'))
+    await click(button('PDF'))
+    expect(filenames).toEqual(['example-project.zip', 'example-project.pdf'])
+    await click(button('Code Files'))
+    await click(button('Copy all'))
+    expect(clipboard).toHaveBeenLastCalledWith('# Dockerfile\nFROM scratch\n\n# README.md\n# Example')
+    expect(button('All files copied')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(300))
+    await click(button('Copy code'))
+    expect(clipboard).toHaveBeenLastCalledWith('FROM scratch')
+    expect(button('Copied')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(1500))
+    expect(button('Copied')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(300))
+    await click(button('README'))
+    await click(button('Copy code'))
+    expect(clipboard).toHaveBeenLastCalledWith('# Example')
+    expect(button('Copied')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(1800))
+    clipboard.mockRejectedValueOnce(new Error('Clipboard denied'))
+    await click(button('Copy code'))
+    expect(container.querySelector('output').textContent).toBe('Could not copy file content')
   })
 
   it('updates the landing-page workflow example and cleans up smooth scrolling', async () => {

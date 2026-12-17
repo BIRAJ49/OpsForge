@@ -179,9 +179,9 @@ export default function ProjectAnalysis() {
           <p className="text-sm text-cyan-300">AI Project Analyzer</p>
           <h1 className="page-title">Project Analysis Result</h1>
         </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" icon={RefreshCw} onClick={() => window.location.reload()}>Refresh</Button>
-          <Button icon={Rocket} onClick={generate} loading={generating} disabled={!analysis || generating || !selectedCount}>{generating ? 'Generating...' : 'Generate Selected Files'}</Button>
+        <div className="file-actions">
+          <Button className="file-action" variant="secondary" icon={RefreshCw} onClick={() => window.location.reload()}>Refresh</Button>
+          <Button className="file-action" icon={Rocket} onClick={generate} loading={generating} disabled={!analysis || generating || !selectedCount}>{generating ? 'Generating...' : 'Generate Selected Files'}</Button>
         </div>
       </div>
       {message ? <div className="rounded-md border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-100">{message}</div> : null}
@@ -261,10 +261,10 @@ export default function ProjectAnalysis() {
               title="Files to generate"
               description="Choose exactly which files OpsForge should create from this analysis."
               action={(
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="ghost" onClick={() => setSelectedFilePaths(fileOptions.map((option) => option.file_path))} disabled={!fileOptions.length}>Select All</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setSelectedFilePaths([])} disabled={!fileOptions.length}>Clear</Button>
-                  <Button size="sm" variant="secondary" icon={RefreshCw} onClick={refreshGenerationOptions} loading={optionsLoading}>Refresh Options</Button>
+                <div className="file-actions">
+                  <Button className="file-action" size="sm" variant="ghost" onClick={() => setSelectedFilePaths(fileOptions.map((option) => option.file_path))} disabled={!fileOptions.length}>Select All</Button>
+                  <Button className="file-action" size="sm" variant="ghost" onClick={() => setSelectedFilePaths([])} disabled={!fileOptions.length}>Clear</Button>
+                  <Button className="file-action file-actions-wide" size="sm" variant="secondary" icon={RefreshCw} onClick={refreshGenerationOptions} loading={optionsLoading}>Refresh Options</Button>
                 </div>
               )}
             />
@@ -340,7 +340,10 @@ export default function ProjectAnalysis() {
           </div>
           <Card><CardHeader title="Detected environment variables" /><CardContent><CodeBlock value={analysis.detected_env_vars} /></CardContent></Card>
           <Card><CardHeader title="Important files" /><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-slate-400"><tr><th className="p-3">Path</th><th className="p-3">Type</th><th className="p-3">Language</th><th className="p-3">Summary</th></tr></thead><tbody>{files.map((file) => <tr key={file.id} className="border-t border-slate-800"><td className="p-3 text-slate-100">{file.file_path}</td><td className="p-3 text-slate-300">{file.file_type}</td><td className="p-3 text-slate-300">{file.language}</td><td className="p-3 text-slate-400">{file.summary}</td></tr>)}</tbody></table></div></CardContent></Card>
-          <div className="flex justify-end gap-2"><ButtonLink to="/app/generated-files" variant="secondary" icon={GitBranch}>Generated Files</ButtonLink><Button icon={Rocket} onClick={generate} loading={generating} disabled={generating || !selectedCount}>Generate Selected Files</Button></div>
+          <div className="file-actions justify-end">
+            <ButtonLink to="/app/generated-files" className="file-action" variant="secondary" icon={GitBranch}>Generated Files</ButtonLink>
+            <Button className="file-action" icon={Rocket} onClick={generate} loading={generating} disabled={generating || !selectedCount}>Generate Selected Files</Button>
+          </div>
         </>
       ) : null}
     </div>

@@ -1,4 +1,5 @@
 import { api } from '../services/api'
+import { downloadBlob } from './download'
 
 export const PROJECT_TYPES = [
   'Docker',
@@ -304,15 +305,6 @@ export function generateProject({ projectType, difficulty, requirement, user, ge
     downloads: { zip: 0, pdf: 0 },
     createdAt: new Date().toISOString(),
   }
-}
-
-function downloadBlob(blob, fileName) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  link.click()
-  URL.revokeObjectURL(url)
 }
 
 async function downloadBackendProject(project, format) {
