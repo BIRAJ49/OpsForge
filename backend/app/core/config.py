@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     AI_PROVIDER: str = "rule_based"
     AI_ENABLED: bool = False
     AI_REQUEST_TIMEOUT_SECONDS: int = 30
+    AI_MODEL_BASE_URL: str = "http://127.0.0.1:8081/v1"
+    AI_MODEL_NAME: str = "opsforge-sft"
+    AI_MODEL_API_KEY: str | None = None
     OPENROUTER_API_KEY: str | None = None
     OPENROUTER_MODEL: str = "openrouter/free"
     OPENROUTER_FALLBACK_MODELS: str = "meta-llama/llama-3.1-8b-instruct:free,mistralai/mistral-7b-instruct:free,google/gemma-2-9b-it:free"

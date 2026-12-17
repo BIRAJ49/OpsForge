@@ -2,9 +2,10 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, Copy, Download, Eye, FileCode2,
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge } from '../components/ui/Badge'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
+import { downloadBlob } from '../utils/download'
 
 function StatusMessage({ tone, message, onClose }) {
   const config = {
@@ -142,10 +143,9 @@ export default function GeneratedFiles() {
 
   async function copyFile(file) {
     try {
-      const data = unwrap(await api.get(`/generated-files/${file.id}`))
-      await navigator.clipboard.writeText(data.content || '')
+      await navigator.clipboard.writeText(file.content || '')
       setCopiedFileId(file.id)
-      window.setTimeout(() => setCopiedFileId(null), 1800)
+      window.setTimeout(() => setCopiedFileId((current) => current === file.id ? null : current), 1800)
     } catch {
       showMessage('Could not copy file content', 'error')
     }
@@ -201,12 +201,7 @@ export default function GeneratedFiles() {
   async function downloadFile(file) {
     try {
       const response = await api.get(`/generated-files/${file.id}/download`, { responseType: 'blob' })
-      const url = URL.createObjectURL(response.data)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = file.file_name
-      link.click()
-      URL.revokeObjectURL(url)
+      downloadBlob(response.data, file.file_name)
     } catch {
       showMessage('Could not download file', 'error')
     }
@@ -219,12 +214,7 @@ export default function GeneratedFiles() {
       const disposition = response.headers?.['content-disposition'] || ''
       const match = disposition.match(/filename="?([^"]+)"?/)
       const filename = match?.[1] || 'opsforge-generated-files.zip'
-      const url = URL.createObjectURL(response.data)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = filename
-      link.click()
-      URL.revokeObjectURL(url)
+      downloadBlob(response.data, filename)
     } catch (error) {
       showMessage(apiErrorMessage(error, 'Could not download generated files ZIP'), 'error')
     }
@@ -245,7 +235,7 @@ export default function GeneratedFiles() {
         title={showFiles ? selectedProject?.name || 'Generated Files' : 'Generated Files'}
         description={showFiles ? 'Review, preview, download, regenerate, or push files for this project.' : 'Choose a project to open its generated files.'}
       />
-      <CardContent>
+      <CardContent className="px-3 sm:px-5">
         {message ? <StatusMessage tone={messageTone} message={message} onClose={() => setMessage('')} /> : null}
         {loading ? <div className="py-8 text-center text-sm text-slate-400">Loading projects...</div> : null}
         {!loading && !showFiles ? (
@@ -301,13 +291,11 @@ export default function GeneratedFiles() {
                   <h2 className="mt-1 truncate text-lg font-semibold text-slate-100">{selectedProject?.name || 'Project'}</h2>
                   <p className="mt-1 text-sm text-slate-400">{files.length} generated file{files.length === 1 ? '' : 's'} loaded for this project.</p>
                 </div>
-                <div className="flex flex-wrap gap-2 md:justify-end">
-                  <Link to={`/app/projects/${projectId}/analysis`}>
-                    <Button variant="secondary" icon={FileCode2}>Open Analysis</Button>
-                  </Link>
-                  <Button variant="secondary" icon={Download} onClick={downloadAllFiles} disabled={!files.length}>Download ZIP</Button>
-                  <Button variant="secondary" icon={GitBranch} onClick={pushToGitHub}>Push to GitHub</Button>
-                </div>
+                <fieldset className="file-actions md:justify-end" aria-label="Project file actions">
+                  <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action" variant="secondary" icon={FileCode2}>Open Analysis</ButtonLink>
+                  <Button className="file-action" variant="secondary" icon={Download} onClick={downloadAllFiles} disabled={!files.length}>Download ZIP</Button>
+                  <Button className="file-action file-actions-wide" variant="secondary" icon={GitBranch} onClick={pushToGitHub}>Push to GitHub</Button>
+                </fieldset>
               </div>
             </div>
 
@@ -329,14 +317,12 @@ export default function GeneratedFiles() {
                     <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
                       Open the analysis page, choose the files for this project, and generate them there.
                     </p>
-                    <Link to={`/app/projects/${projectId}/analysis`}>
-                      <Button className="mt-5" icon={FileCode2}>Open Analysis</Button>
-                    </Link>
+                    <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action mt-5" icon={FileCode2}>Open Analysis</ButtonLink>
                   </div>
                 ) : null}
 
                 {!filesLoading && files.length ? (
-                  <div className="space-y-5 p-4">
+                  <div className="space-y-5 px-2 py-4 sm:px-4">
                     {Object.entries(groupedGeneratedFiles).map(([fileType, generatedFiles]) => (
                       <section key={fileType} className="space-y-3">
                         <div className="flex items-center justify-between gap-3">
@@ -349,8 +335,8 @@ export default function GeneratedFiles() {
 
                         <div className="space-y-4">
                           {generatedFiles.map((file) => (
-                            <article key={file.id || file.file_path || file.file_name} className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
-                              <div className="grid gap-3 border-b border-slate-800 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+                            <article key={file.id || file.file_path || file.file_name} className="file-card overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
+                              <div className="file-card-header grid gap-3 border-b border-slate-800 px-3 py-3 sm:px-4">
                                 <div className="flex min-w-0 items-start gap-3">
                                   <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-cyan-400/25 bg-cyan-400/10">
                                     <FileCode2 className="h-4 w-4 text-cyan-300" />
@@ -360,21 +346,18 @@ export default function GeneratedFiles() {
                                     <p className="mt-1 truncate text-xs text-slate-500">{file.file_path}</p>
                                   </div>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                                  <Link to={file.id ? `/app/generated-files/${file.id}` : '#'} className={!file.id ? 'pointer-events-none' : ''}>
-                                    <Button size="sm" variant="ghost" icon={Eye} disabled={!file.id}>Preview</Button>
-                                  </Link>
-                                  <Button size="sm" variant="secondary" icon={Download} onClick={() => downloadFile(file)} disabled={!file.id}>Download</Button>
-                                  <div className="relative inline-flex">
-                                    {copiedFileId === file.id ? (
-                                      <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
-                                        Code copied
-                                      </div>
-                                    ) : null}
-                                    <Button size="sm" variant="primary" icon={Copy} onClick={() => copyFile(file)} disabled={!file.id}>Copy</Button>
-                                  </div>
-                                  <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => regenerateFile(file)} disabled={!file.id || !projectId}>Regenerate</Button>
-                                </div>
+                                <fieldset className="file-actions file-card-actions" aria-label={`Actions for ${file.file_name}`}>
+                                  {file.id ? (
+                                    <ButtonLink to={`/app/generated-files/${file.id}`} className="file-action" size="sm" variant="ghost" icon={Eye}>Preview</ButtonLink>
+                                  ) : (
+                                    <Button className="file-action" size="sm" variant="ghost" icon={Eye} disabled>Preview</Button>
+                                  )}
+                                  <Button className="file-action" size="sm" variant="secondary" icon={Download} onClick={() => downloadFile(file)} disabled={!file.id}>Download</Button>
+                                  <Button className="file-action" size="sm" icon={copiedFileId === file.id ? CheckCircle2 : Copy} onClick={() => copyFile(file)} disabled={!file.id}>
+                                    <span aria-live="polite">{copiedFileId === file.id ? 'Copied' : 'Copy'}</span>
+                                  </Button>
+                                  <Button className="file-action" size="sm" variant="secondary" icon={RefreshCw} onClick={() => regenerateFile(file)} disabled={!file.id || !projectId}>Regenerate</Button>
+                                </fieldset>
                               </div>
                               <pre className="max-h-96 overflow-auto p-4 text-xs leading-5 text-slate-300"><code>{file.content || 'File content is empty.'}</code></pre>
                             </article>

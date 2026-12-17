@@ -1,9 +1,14 @@
 import json
+from secrets import token_urlsafe
 from unittest.mock import Mock
 
 import httpx
 import pytest
+import yaml
+from app.models.project import Environment, Project
+from app.models.project_analysis import ProjectAnalysis
 from app.services import ai_service as ai
+from app.services.generate_from_analysis_service import build_analysis_files
 
 
 SPEC = {
@@ -100,3 +105,213 @@ def test_invalid_output_and_text_fallback(monkeypatch, configured):
         == "Inspect the pod status."
     )
     assert ai.suggest_detailed_kubernetes_fix({}, {}, {}) is None
+
+
+@pytest.fixture
+def self_hosted(monkeypatch):
+    monkeypatch.setattr(ai.settings, "AI_ENABLED", True)
+    monkeypatch.setattr(ai.settings, "AI_PROVIDER", "self_hosted")
+    monkeypatch.setattr(ai.settings, "AI_MODEL_BASE_URL", "http://127.0.0.1:8081/v1/")
+    monkeypatch.setattr(ai.settings, "AI_MODEL_NAME", "opsforge-sft")
+    api_key = token_urlsafe()
+    monkeypatch.setattr(ai.settings, "AI_MODEL_API_KEY", api_key)
+    return api_key
+
+
+def test_self_hosted_uses_only_the_configured_model(monkeypatch, self_hosted):
+    post = Mock(return_value=response({"frontend": {"enabled": True}}))
+    discovery = Mock(side_effect=AssertionError("Unexpected external model discovery"))
+    monkeypatch.setattr(ai.httpx, "post", post)
+    monkeypatch.setattr(ai.httpx, "get", discovery)
+
+    profile = ai.suggest_project_profile({}, {})
+
+    assert profile["ai_provider"] == "self_hosted"
+    assert profile["ai_model"] == "opsforge-sft"
+    assert post.call_args.args == ("http://127.0.0.1:8081/v1/chat/completions",)
+    assert post.call_args.kwargs["headers"]["Authorization"] == f"Bearer {self_hosted}"
+    assert post.call_args.kwargs["json"]["response_format"] == {"type": "json_object"}
+    discovery.assert_not_called()
+
+
+def test_self_hosted_keeps_template_when_resource_identity_changes(
+    monkeypatch, self_hosted
+):
+    namespace = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: demo\n"
+    incorrectly_changed = (
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: demo\n"
+    )
+    monkeypatch.setattr(
+        ai.httpx, "post", Mock(return_value=response({"content": incorrectly_changed}))
+    )
+    spec = {
+        "file_name": "namespace.yaml",
+        "file_path": "k8s/namespace.yaml",
+        "file_type": "kubernetes",
+        "content": namespace,
+    }
+
+    assert ai.suggest_generated_file_content(spec, {}, {}) is None
+
+
+def test_self_hosted_corrects_name_on_single_namespace(monkeypatch, self_hosted):
+    namespace = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: demo\n"
+    spec = {
+        "file_name": "namespace.yaml",
+        "file_path": "k8s/namespace.yaml",
+        "file_type": "kubernetes",
+        "content": namespace,
+    }
+    post = Mock(return_value=response({"content": namespace.replace("demo", "other")}))
+    monkeypatch.setattr(ai.httpx, "post", post)
+    diagnostics = {}
+    assert (
+        ai.suggest_generated_file_content(spec, {"namespace": "demo"}, {}, diagnostics)
+        == spec
+    )
+    assert diagnostics["namespace_name_corrected"] is True
+    assert diagnostics["selected_model"] == "opsforge-sft"
+
+    post.return_value = response(
+        {"content": namespace + '  annotations: {prometheus.io/scrape: "true"}\n'}
+    )
+    diagnostics = {}
+    assert (
+        ai.suggest_generated_file_content(spec, {"namespace": "demo"}, {}, diagnostics)
+        == spec
+    )
+    assert diagnostics["namespace_metadata_reset"] is True
+
+
+def test_generated_compose_masks_password_without_breaking_yaml(
+    monkeypatch, self_hosted
+):
+    test_value = token_urlsafe()
+    template = (
+        "services:\n  database:\n    image: postgres:16\n"
+        f'    environment: {{POSTGRES_PASSWORD: "{test_value}", MODE: test}}\n'
+    )
+    spec = {
+        "file_name": "docker-compose.yml",
+        "file_path": "docker-compose.yml",
+        "file_type": "compose",
+        "content": template,
+    }
+    candidate = template.replace(test_value, token_urlsafe())
+    post = Mock(return_value=response({"content": candidate}))
+    monkeypatch.setattr(ai.httpx, "post", post)
+    result = ai.suggest_generated_file_content(spec, {}, {})
+    environment = yaml.safe_load(result["content"])["services"]["database"][
+        "environment"
+    ]
+    assert environment == {
+        "POSTGRES_PASSWORD": "replace-with-secure-value",
+        "MODE": "test",
+    }
+
+    post.return_value = response(
+        {"content": candidate + "  redis:\n    image: redis:7\n"}
+    )
+    assert ai.suggest_generated_file_content(spec, {}, {}) is None
+
+    post.return_value = response(
+        {"content": candidate + "    health_check: {path: /health}\n"}
+    )
+    assert ai.suggest_generated_file_content(spec, {}, {}) is None
+
+
+def test_postgres_compose_and_example_env_use_an_external_password():
+    project = Project(name="orchard-inventory", environment=Environment.dev)
+    analysis = ProjectAnalysis(
+        detected_stack=["Express"],
+        detected_databases=["PostgreSQL"],
+        detected_env_vars={"DATABASE_URL": "********"},
+        security_warnings=[],
+        analysis_json={
+            "project_profile": {
+                "environment_variables": ["POSTGRES_PASSWORD", "DATABASE_URL"]
+            }
+        },
+    )
+    paths = ["docker-compose.yml", ".env.example", "README.md"]
+    files = {
+        file["file_path"]: file["content"]
+        for file in build_analysis_files(
+            project, analysis, {"selected_file_paths": paths}
+        )
+    }
+    compose = yaml.safe_load(files["docker-compose.yml"])
+    postgres = compose["services"]["postgres"]["environment"]
+    assert postgres["POSTGRES_PASSWORD"] == "${POSTGRES_PASSWORD}"
+    assert postgres["POSTGRES_DB"] == "orchard-inventory"
+    assert files[".env.example"].splitlines() == [
+        "POSTGRES_PASSWORD=",
+        "DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/orchard-inventory",
+    ]
+    assert "set `POSTGRES_PASSWORD`" in files["README.md"]
+
+
+def test_generated_dockerfile_needs_declared_node_scripts(monkeypatch, self_hosted):
+    spec = {
+        **SPEC,
+        "file_path": "backend/Dockerfile",
+        "content": "FROM node:22\nRUN npm ci\nEXPOSE 3000\n",
+    }
+    analysis = {"node_packages": {"backend": {"scripts": ["start"], "versions": {}}}}
+    post = Mock(
+        return_value=response({"content": spec["content"] + "RUN npm run build\n"})
+    )
+    monkeypatch.setattr(ai.httpx, "post", post)
+    assert ai.suggest_generated_file_content(spec, {}, analysis) is None
+
+    candidate = 'FROM node:22\nCOPY package*.json .\nRUN npm ci\nEXPOSE 3000\nCMD ["npm", "run", "start"]\n'
+    post.return_value = response(
+        {"content": candidate.replace("EXPOSE 3000", "EXPOSE 5173")}
+    )
+    assert ai.suggest_generated_file_content(spec, {}, analysis) is None
+
+    post.return_value = response(
+        {"content": candidate.replace("npm ci", "npm install")}
+    )
+    assert ai.suggest_generated_file_content(spec, {}, analysis) is None
+
+    post.return_value = response({"content": candidate})
+    assert ai.suggest_generated_file_content(spec, {}, analysis)[
+        "content"
+    ] == candidate.replace("package*.json .\n", "package*.json ./\n")
+
+
+def test_generated_readme_keeps_declared_versions(monkeypatch, self_hosted):
+    template = (
+        "# Sample\n\n## Declared Node dependencies\n- express 5.1.0 (backend)\n\n"
+    )
+    spec = {
+        "file_name": "README.md",
+        "file_path": "README.md",
+        "file_type": "docs",
+        "content": template,
+    }
+    post = Mock(
+        return_value=response({"content": template + "Built against Express 14.17.0."})
+    )
+    monkeypatch.setattr(ai.httpx, "post", post)
+    assert ai.suggest_generated_file_content(spec, {}, {}) is None
+
+    post.return_value = response(
+        {"content": template + "Run the backend with npm start."}
+    )
+    assert ai.suggest_generated_file_content(spec, {}, {}) is not None
+
+
+def test_self_hosted_incident_analysis_is_advisory(monkeypatch, self_hosted):
+    payload = {
+        "likely_cause": "Invalid startup flag",
+        "suggested_fix": "Review the application logs",
+        "safe_to_execute": True,
+    }
+    monkeypatch.setattr(ai.httpx, "post", Mock(return_value=response(payload)))
+
+    result = ai.suggest_detailed_kubernetes_fix({}, {})
+
+    assert result["ai_provider"] == "self_hosted"
+    assert result["safe_to_execute"] is False
