@@ -1,10 +1,13 @@
 import json
 import logging
 import re
+from collections import Counter
 from functools import lru_cache
+from pathlib import PurePosixPath
 from typing import Any, Callable
 
 import httpx
+import yaml
 
 from app.core.config import settings
 from app.core.logging import log_failure
@@ -19,6 +22,22 @@ SECRET_PATTERNS = [
     ),
     re.compile(r"(?i)(database_url|redis_url)\s*[:=]\s*\S+"),
 ]
+
+GENERATED_SECRET_VALUE = re.compile(
+    r"""(?P<assignment>(?:password|token|secret|api[_-]?key|authorization|"""
+    r"""aws_access_key_id|aws_secret_access_key|database_url|redis_url)["']?[ \t]*[:=][ \t]*)"""
+    r"""(?P<value>"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|\$\{\{[^}\r\n]*\}\}|\$\{[^}\r\n]*\}|[^\s'"\]},]+)""",
+    re.IGNORECASE,
+)
+NODE_RUN_SCRIPT = re.compile(
+    r"\b(?:npm|pnpm|yarn)\s+run(?:-script)?\s+['\"]?([\w:-]+)"
+    r'|"(?:npm|pnpm|yarn)"\s*,\s*"run(?:-script)?"\s*,\s*"([\w:-]+)"'
+)
+DOCKER_EXPOSE = re.compile(r"(?im)^[ \t]*EXPOSE[ \t]+([^\r\n#]+)")
+DOCKER_NPM_CI = re.compile(
+    r'(?im)^[ \t]*RUN[ \t]+(?:npm[ \t]+ci\b|\[\s*"npm"\s*,\s*"ci")'
+)
+SEMVER = re.compile(r"(?<![.\d])\d+\.\d+\.\d+(?:-[\w-]+(?:\.[\w-]+)*)?(?!\d|\.\d)")
 
 
 def sanitize_ai_text(value: str) -> str:
@@ -70,6 +89,10 @@ def ai_runtime_status() -> dict[str, Any]:
         "enabled": settings.AI_ENABLED,
         "provider": settings.AI_PROVIDER,
     }
+
+
+def _provider() -> str:
+    return settings.AI_PROVIDER.strip().lower()
 
 
 def _extract_json(content: str) -> dict[str, Any] | None:
@@ -131,7 +154,7 @@ def _normalize_ai_fix(payload: dict[str, Any], *, model: str) -> dict[str, Any]:
         "severity": str(payload.get("severity") or "").strip().title(),
         "confidence": str(payload.get("confidence") or "medium").strip().lower(),
         "ai_assisted": True,
-        "ai_provider": "openrouter",
+        "ai_provider": _provider(),
         "ai_model": model,
     }
 
@@ -158,9 +181,10 @@ def _normalize_detailed_kubernetes_fix(
             if _clean_ai_field(item, limit=240)
         ][:6],
         "risk_level": str(payload.get("risk_level") or "medium").strip().lower(),
-        "safe_to_execute": bool(payload.get("safe_to_execute", False)),
+        "safe_to_execute": payload.get("safe_to_execute") is True
+        and _provider() != "self_hosted",
         "confidence": str(payload.get("confidence") or "medium").strip().lower(),
-        "ai_provider": "openrouter",
+        "ai_provider": _provider(),
         "ai_model": model,
     }
 
@@ -217,25 +241,153 @@ def _normalize_project_profile(
         .lower()
     )
     profile["ai_assisted"] = True
-    profile["ai_provider"] = "openrouter"
+    profile["ai_provider"] = _provider()
     profile["ai_model"] = model
     return profile
 
 
+def _kubernetes_resource_ids(content: str) -> Counter[tuple[str, str, str, str]]:
+    resources: Counter[tuple[str, str, str, str]] = Counter()
+    for document in yaml.safe_load_all(content):
+        if document is None:
+            continue
+        if not isinstance(document, dict) or not isinstance(
+            document.get("metadata"), dict
+        ):
+            raise ValueError("Expected a Kubernetes resource with metadata")
+        metadata = document["metadata"]
+        version = document.get("apiVersion")
+        kind = document.get("kind")
+        name = metadata.get("name")
+        namespace = metadata.get("namespace", "")
+        if not all(
+            isinstance(field, str) and field for field in (version, kind, name)
+        ) or not isinstance(namespace, str):
+            raise ValueError("Expected a named Kubernetes resource")
+        resources[(version, kind, name, namespace)] += 1
+    return resources
+
+
 def _normalize_generated_file(
-    payload: dict[str, Any], fallback_spec: dict[str, str], *, model: str
+    payload: dict[str, Any],
+    fallback_spec: dict[str, str],
+    analysis: dict[str, Any],
+    diagnostics: dict[str, Any] | None,
 ) -> dict[str, str] | None:
     content = payload.get("content")
-    if not isinstance(content, str) or not content.strip():
+    if not isinstance(content, str) or not content.strip() or len(content) > 40_000:
         return None
-    if len(content) > 40_000:
-        content = content[:40_000]
-    for pattern in SECRET_PATTERNS:
-        content = pattern.sub(lambda match: f"{match.group(1)}=********", content)
-    return {
-        **fallback_spec,
-        "content": content,
-    }
+    content = GENERATED_SECRET_VALUE.sub(_mask_generated_value, content)
+    template = fallback_spec["content"]
+    file_type = fallback_spec["file_type"]
+    path = fallback_spec["file_path"]
+    if file_type == "docker":
+        content = re.sub(
+            r"(?im)^([ \t]*(?:COPY|ADD)[ \t]+[^\r\n]+[ \t])\.$", r"\1./", content
+        )
+        packages = analysis.get("node_packages", {})
+        package = packages.get(PurePosixPath(path).parent.as_posix())
+        if package is not None:
+            scripts = {
+                shell or exec_form
+                for shell, exec_form in NODE_RUN_SCRIPT.findall(content)
+            }
+            expected_ports = set(" ".join(DOCKER_EXPOSE.findall(template)).split())
+            actual_ports = set(" ".join(DOCKER_EXPOSE.findall(content)).split())
+            if (
+                scripts.difference(package["scripts"])
+                or actual_ports != expected_ports
+                or (
+                    DOCKER_NPM_CI.search(template) and not DOCKER_NPM_CI.search(content)
+                )
+            ):
+                return None
+    if file_type == "compose" and not _valid_compose(content, template):
+        return None
+    if path == "README.md":
+        declared_dependencies = template.partition("## Declared Node dependencies\n")[
+            2
+        ].partition("\n\n")[0]
+        if (
+            "\\n" in content
+            or set(SEMVER.findall(content)).difference(SEMVER.findall(template))
+            or not set(declared_dependencies.splitlines()).issubset(
+                content.splitlines()
+            )
+        ):
+            return None
+    if file_type == "kubernetes" and _provider() == "self_hosted":
+        try:
+            expected = _kubernetes_resource_ids(template)
+            if not expected:
+                return None
+            actual = _kubernetes_resource_ids(content)
+            if actual != expected:
+                if path != "k8s/namespace.yaml" or not _only_namespace_name_changed(
+                    content, template
+                ):
+                    return None
+                content = template
+                _set_diagnostics(diagnostics, namespace_name_corrected=True)
+            elif path == "k8s/namespace.yaml" and yaml.safe_load(
+                content
+            ) != yaml.safe_load(template):
+                content = template
+                _set_diagnostics(diagnostics, namespace_metadata_reset=True)
+        except (ValueError, yaml.YAMLError):
+            return None
+    return {**fallback_spec, "content": content}
+
+
+def _mask_generated_value(match: re.Match) -> str:
+    value = match["value"]
+    quote = value[0] if value[0] in "\"'" else ""
+    if re.fullmatch(r"\$\{\{\s*[\w.]+\s*\}\}|\$\{\w+\}|\$\w+", value.strip("\"'")):
+        return match[0]
+    return f"{match['assignment']}{quote}replace-with-secure-value{quote}"
+
+
+def _valid_compose(content: str, template: str) -> bool:
+    try:
+        expected = yaml.safe_load(
+            GENERATED_SECRET_VALUE.sub(_mask_generated_value, template)
+        )
+        candidate = yaml.safe_load(content)
+    except yaml.YAMLError:
+        return False
+    if not isinstance(candidate, dict) or candidate.keys() != expected.keys():
+        return False
+    if any(candidate[key] != expected[key] for key in expected if key != "services"):
+        return False
+    services = candidate["services"]
+    if not isinstance(services, dict) or services.keys() != expected["services"].keys():
+        return False
+    for name, service in services.items():
+        if not isinstance(service, dict):
+            return False
+        normalized = dict(service)
+        if normalized.pop("restart", "no") not in (
+            "no",
+            "always",
+            "on-failure",
+            "unless-stopped",
+        ):
+            return False
+        build = normalized.get("build")
+        if isinstance(build, dict) and build.keys() <= {"context", "dockerfile"}:
+            if build.get("dockerfile", "Dockerfile") == "Dockerfile":
+                normalized["build"] = build.get("context")
+        if normalized != expected["services"][name]:
+            return False
+    return True
+
+
+def _only_namespace_name_changed(content: str, template: str) -> bool:
+    actual = yaml.safe_load(content)
+    expected = yaml.safe_load(template)
+    if (expected.get("apiVersion"), expected.get("kind")) != ("v1", "Namespace"):
+        return False
+    return actual == {**expected, "metadata": {"name": actual["metadata"]["name"]}}
 
 
 def _fallback_text_ai_fix(
@@ -264,7 +416,7 @@ def _fallback_text_ai_fix(
         "severity": str(rule_analysis.get("severity", "medium")).title(),
         "confidence": "medium",
         "ai_assisted": True,
-        "ai_provider": "openrouter",
+        "ai_provider": _provider(),
         "ai_model": model,
     }
 
@@ -282,10 +434,13 @@ def _ai_ready(diagnostics):
     _set_diagnostics(
         diagnostics, **ai_runtime_status(), attempted=False, last_error=None
     )
-    ready = (
-        settings.AI_ENABLED
-        and settings.AI_PROVIDER.lower() == "openrouter"
-        and bool(settings.OPENROUTER_API_KEY)
+    provider = _provider()
+    ready = settings.AI_ENABLED and (
+        (provider == "openrouter" and bool(settings.OPENROUTER_API_KEY))
+        or (
+            provider == "self_hosted"
+            and bool(settings.AI_MODEL_BASE_URL and settings.AI_MODEL_NAME)
+        )
     )
     if not ready:
         _set_diagnostics(diagnostics, last_error=AI_UNAVAILABLE)
@@ -293,23 +448,33 @@ def _ai_ready(diagnostics):
 
 
 def _request_model(model, prompt, system_prompt, temperature, max_tokens):
-    response = httpx.post(
-        OPENROUTER_CHAT_URL,
-        headers={
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(prompt)},
+        ],
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if _provider() == "self_hosted":
+        url = f"{settings.AI_MODEL_BASE_URL.rstrip('/')}/chat/completions"
+        headers = {"Content-Type": "application/json"}
+        if settings.AI_MODEL_API_KEY:
+            headers["Authorization"] = f"Bearer {settings.AI_MODEL_API_KEY}"
+        payload["response_format"] = {"type": "json_object"}
+    else:
+        url = OPENROUTER_CHAT_URL
+        headers = {
             "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
             "Content-Type": "application/json",
             "HTTP-Referer": settings.FRONTEND_URL,
             "X-Title": settings.APP_NAME,
-        },
-        json={
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": json.dumps(prompt)},
-            ],
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        },
+        }
+    response = httpx.post(
+        url,
+        headers=headers,
+        json=payload,
         timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
     )
     if response.status_code in RETRY_STATUSES:
@@ -324,7 +489,12 @@ def _request_model(model, prompt, system_prompt, temperature, max_tokens):
 def _suggest(
     prompt, system_prompt, temperature, max_tokens, normalize: Callable, diagnostics
 ):
-    for model in _openrouter_model_candidates():
+    models = (
+        [settings.AI_MODEL_NAME]
+        if _provider() == "self_hosted"
+        else _openrouter_model_candidates()
+    )
+    for model in models:
         _set_diagnostics(diagnostics, attempted=True)
         try:
             content = _request_model(
@@ -574,10 +744,35 @@ def suggest_generated_file_content(
         },
     }
 
-    def normalize(content, model):
+    path = spec["file_path"]
+    if spec["file_type"] == "docker":
+        user_prompt["constraints"].append(
+            "Use only npm scripts declared for this Docker build context. When no build "
+            "script exists, install dependencies and run the existing start command without a build or dist stage. "
+            "Keep the template's install command and container port."
+        )
+    elif spec["file_type"] == "compose":
+        user_prompt["constraints"].append(
+            "Keep the template's Compose settings. Improve its comments without adding service fields. "
+            "Use only environment variables and services already in the template."
+        )
+    elif path == "k8s/namespace.yaml":
+        user_prompt["constraints"].append(
+            f"Return a single v1 Namespace with metadata.name exactly {project_context.get('namespace')}. "
+            "Do not add labels or annotations. Keep the supplied manifest if it already specifies that namespace."
+        )
+    elif path == "README.md":
+        user_prompt["constraints"].append(
+            "Preserve the Declared Node dependencies section exactly. Use only versions supplied "
+            "in the template. Do not invent measurements, project features, or deployment results."
+        )
+
+    def normalize(content, _model):
         parsed = _extract_json(content)
         return (
-            _normalize_generated_file(parsed, fallback_spec, model=model)
+            _normalize_generated_file(
+                parsed, fallback_spec, analysis_context, diagnostics
+            )
             if parsed
             else None
         )

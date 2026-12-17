@@ -103,6 +103,22 @@ Health check:
 curl http://localhost:8000/api/health
 ```
 
+### Use a self-hosted model
+
+Start your inference server with the trained adapter loaded and an OpenAI-compatible `/v1/chat/completions` endpoint. Set these values in the backend `.env`, then restart the backend.
+
+```dotenv
+AI_ENABLED=true
+AI_PROVIDER=self_hosted
+AI_MODEL_BASE_URL=http://127.0.0.1:8081/v1
+AI_MODEL_NAME=opsforge-sft
+AI_REQUEST_TIMEOUT_SECONDS=120
+```
+
+Set `AI_MODEL_NAME` to the name your inference server reports in `/v1/models`. Set `AI_MODEL_API_KEY` if the server requires a bearer token. A containerized backend needs a server address reachable from that container.
+
+Upload a project and open **Project Analysis**. The **AI-assisted** badge shows which model produced the profile. Generated Kubernetes files must preserve the expected resource identities. The backend uses its template when the model is unavailable or the file fails that check. Incident suggestions from the self-hosted model are advisory.
+
 ## Docker Setup
 
 ```bash
