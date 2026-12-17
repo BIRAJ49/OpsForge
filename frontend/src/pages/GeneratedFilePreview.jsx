@@ -1,10 +1,11 @@
-import { ArrowLeft, Copy, Download, FileCode2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Copy, Download, FileCode2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Badge } from '../components/ui/Badge'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { api, apiErrorMessage, unwrap } from '../services/api'
+import { downloadBlob } from '../utils/download'
 
 export default function GeneratedFilePreview() {
   const { fileId } = useParams()
@@ -29,52 +30,43 @@ export default function GeneratedFilePreview() {
   }, [fileId])
 
   async function copyFile() {
-    await navigator.clipboard.writeText(file?.content || '')
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1800)
+    try {
+      await navigator.clipboard.writeText(file?.content || '')
+      setMessage('')
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch {
+      setMessage('Could not copy file content')
+    }
   }
 
   async function downloadFile() {
     try {
       const response = await api.get(`/generated-files/${fileId}/download`, { responseType: 'blob' })
-      const url = URL.createObjectURL(response.data)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = file?.file_name || 'generated-file.txt'
-      link.click()
-      URL.revokeObjectURL(url)
+      downloadBlob(response.data, file?.file_name || 'generated-file.txt')
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not download file'))
     }
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Link to="/app/generated-files">
-          <Button variant="secondary" icon={ArrowLeft}>Back to files</Button>
-        </Link>
-        <div className="flex gap-2">
-          <Button variant="secondary" icon={Download} onClick={downloadFile} disabled={!file}>Download</Button>
-          <div className="relative inline-flex">
-            {copied ? (
-              <div className="absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-emerald-400/40 bg-emerald-500 px-3 py-1.5 text-xs font-medium text-[var(--forge-ink)] shadow-lg shadow-emerald-950/30">
-                Code copied
-              </div>
-            ) : null}
-            <Button icon={Copy} onClick={copyFile} disabled={!file}>Copy</Button>
-          </div>
-        </div>
+    <div className="min-w-0 space-y-5">
+      <div className="file-actions" role="group" aria-label="File preview actions">
+        <ButtonLink to="/app/generated-files" className="file-action file-actions-wide sm:mr-auto" variant="secondary" icon={ArrowLeft}>Back to files</ButtonLink>
+        <Button className="file-action" variant="secondary" icon={Download} onClick={downloadFile} disabled={!file}>Download</Button>
+        <Button className="file-action" icon={copied ? CheckCircle2 : Copy} onClick={copyFile} disabled={!file}>
+          <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+        </Button>
       </div>
 
-      <Card>
+      <Card className="[overflow-wrap:anywhere]">
         <CardHeader heading="h1"
           title={file?.file_path || 'Generated File Preview'}
           description="Isolated preview for this generated DevOps file."
           action={file ? <Badge tone="purple">{file.file_type}</Badge> : null}
         />
         <CardContent>
-          {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
+          {message ? <div role="alert" className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
           {loading ? (
             <div className="py-10 text-center text-sm text-slate-400">Loading generated file...</div>
           ) : file ? (
@@ -86,7 +78,7 @@ export default function GeneratedFilePreview() {
                   <p className="truncate text-xs text-slate-500">{file.file_path}</p>
                 </div>
               </div>
-              <pre className="max-h-[calc(100vh-290px)] min-h-[420px] overflow-auto p-4 text-xs leading-5 text-slate-300">{file.content}</pre>
+              <pre className="max-h-[65svh] min-h-48 overflow-auto p-4 text-xs leading-5 text-slate-300"><code>{file.content}</code></pre>
             </div>
           ) : (
             <div className="py-10 text-center text-sm text-slate-400">Generated file not found.</div>
