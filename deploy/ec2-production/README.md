@@ -1,0 +1,27 @@
+# OpsForge production on one EC2 instance
+
+The protected main release builds, scans, and attests the images. When production deployment is enabled, the same workflow sends those image digests to the production EC2 server. The server backs up PostgreSQL to S3 before running migrations. The deployment command succeeds after it verifies the public home page and API through Cloudflare over HTTPS.
+
+## EC2 and Cloudflare
+
+- Attach an instance profile with Systems Manager access and permission to upload dumps to the production backup bucket. Use encrypted persistent EBS storage and an instance security group with no public inbound ports when using Cloudflare Tunnel.
+- Install Docker Engine, Docker Compose 2.24.4 or newer, the AWS CLI, and cloudflared. Configure the tunnel to serve the public OpsForge hostname from `http://127.0.0.1:8080`. Enable Docker and cloudflared at boot.
+- If Cloudflare Bot Fight Mode challenges the server's HTTPS health checks, assign a stable outbound IP and allowlist that one address with a zone-level Cloudflare IP Access Rule. Remove the exception before releasing or reassigning that address.
+- Create root-owned `/opt/opsforge-production` with the root `docker-compose.yml` and this directory's `compose.yml` copied as `compose.ec2-production.yml`. Install `backup-postgres.sh` there and store the private, encrypted S3 bucket name and its region in `backup-bucket` and `aws-region`. Grant the instance role write access to its `postgres/` prefix. Schedule the backup script daily with systemd and use `flock` on `deploy.lock` to avoid overlapping a rollout.
+- In the server directory, configure `.env` with a unique hex `POSTGRES_PASSWORD` and the HTTPS `OPSFORGE_PUBLIC_URL`. Configure `backend/.env` with `APP_ENV=production`, `JWT_SECRET_KEY`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. Set both files to mode `0600`. Configure a real email provider for account verification and set the GitHub OAuth callback to the production hostname if those features are enabled.
+- If the image registry packages are private, log the root Docker client in with pull-only permissions.
+
+[Cloudflare Tunnel setup](https://developers.cloudflare.com/tunnel/get-started/) · [AWS instance permissions](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-instance-permissions.html)
+
+## GitHub release configuration
+
+1. Register [run-command.yml](run-command.yml) as a Systems Manager Command document named `OpsForge-DeployEc2Production` in the EC2 region. Use SSM Agent 3.3.2746.0 or newer for environment interpolation of command parameters.
+2. Restrict the GitHub `production` environment to the protected `main` branch. Set `EC2_PRODUCTION_INSTANCE_ID`, `EC2_PRODUCTION_AWS_REGION`, `EC2_PRODUCTION_ROLE_ARN`, and `OPSFORGE_PRODUCTION_URL`.
+3. Scope the AWS role's GitHub OIDC trust to this repository's `production` environment. Grant `ssm:SendCommand` on the exact production instance and deployment document, and `ssm:ListCommandInvocations` in the production region.
+4. After configuring and verifying the origin and Cloudflare tunnel, set the repository variable `ENABLE_EC2_PRODUCTION_DEPLOYMENT` to `true`. A successful release from main will deploy to the server. Run the existing release workflow from main to start the first rollout manually.
+
+[GitHub OIDC setup](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) · [SSM document requirements](https://docs.aws.amazon.com/systems-manager/latest/userguide/documents.html)
+
+## Recovery
+
+Every rollout uploads a database dump before running migrations. Verify a restore from S3 before using this deployment for real user data and schedule backups between releases. For application rollback, deploy the previous known-good digest pair only if the database schema is compatible. Restore from the corresponding backup if the migration cannot be rolled back safely. The host records the last verified digest pair in `/opt/opsforge-production/deployed-release`.
