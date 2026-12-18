@@ -73,6 +73,20 @@ async def create_repo(
     return success_response("GitHub repository creation requested", result)
 
 
+@router.get("/projects/{project_id}/github/push-target")
+def push_target(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    project = project_for_user(project_id, db, current_user)
+    repo_url, branch = github_service.project_repository(db, project)
+    return success_response(
+        "Project push target loaded",
+        {"github_repo_url": repo_url, "branch_name": branch},
+    )
+
+
 @router.post("/projects/{project_id}/github/push-generated-files")
 async def push_files(
     project_id: int,
@@ -121,8 +135,15 @@ async def push_files(
 
     github_username = get_user_config_value(db, "github", current_user, "login")
     _upgrade_legacy_workflow(project, files, github_username)
+    selected_branch = branch or None
+    if payload and payload.branch_name is not None:
+        selected_branch = payload.branch_name
     result = await github_service.push_files(
-        repo_url or requested_url, files, token, branch
+        repo_url or requested_url,
+        files,
+        token,
+        selected_branch,
+        new_branch_name=payload.new_branch_name if payload else None,
     )
     project.github_repo_url = result["repo_url"]
     ip, ua = request_meta(request)

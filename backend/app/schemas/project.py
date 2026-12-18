@@ -33,6 +33,8 @@ class ProjectUpdate(BaseModel):
 
 class GitHubPushRequest(BaseModel):
     github_repo_url: str | None = Field(default=None, max_length=500)
+    branch_name: str | None = Field(default=None, max_length=255)
+    new_branch_name: str | None = Field(default=None, max_length=255)
 
 
 class ProjectOut(BaseModel):

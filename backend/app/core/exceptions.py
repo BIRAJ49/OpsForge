@@ -24,6 +24,29 @@ ERRORS = {
     504: ("UPSTREAM_TIMEOUT", "An external service timed out"),
 }
 
+GITHUB_BRANCH_ERRORS = {
+    (400, "GitHub branch name is invalid"): (
+        "GITHUB_BRANCH_INVALID",
+        "Enter a valid GitHub branch name.",
+    ),
+    (404, "GitHub branch not found"): (
+        "GITHUB_BRANCH_NOT_FOUND",
+        "Check that the target or base branch exists in the linked GitHub repository.",
+    ),
+    (409, "GitHub branch already exists"): (
+        "GITHUB_BRANCH_EXISTS",
+        "That branch already exists. Choose it as an existing branch or enter a different name.",
+    ),
+    (409, "GitHub branch creation rejected"): (
+        "GITHUB_BRANCH_CREATE_REJECTED",
+        "GitHub rejected branch creation. Check repository permissions and branch rules.",
+    ),
+    (409, "GitHub branch update rejected"): (
+        "GITHUB_BRANCH_UPDATE_REJECTED",
+        "GitHub rejected the branch update. Check the branch permissions and try again.",
+    ),
+}
+
 
 def status_error(status: int) -> JSONResponse:
     code, message = ERRORS.get(status, ("HTTP_ERROR", "Request could not be completed"))
@@ -48,12 +71,10 @@ def register_exception_handlers(app: FastAPI) -> None:
             response = error_response(
                 "Connect GitHub to continue", "GITHUB_CONNECTION_REQUIRED", 409
             )
-        elif exc.status_code == 409 and exc.detail == "GitHub branch update rejected":
-            response = error_response(
-                "GitHub rejected the branch update. Check the branch permissions and try again.",
-                "GITHUB_BRANCH_UPDATE_REJECTED",
-                409,
-            )
+        elif isinstance(exc.detail, str) and (
+            branch_error := GITHUB_BRANCH_ERRORS.get((exc.status_code, exc.detail))
+        ):
+            response = error_response(branch_error[1], branch_error[0], exc.status_code)
         else:
             response = status_error(exc.status_code)
         for name, value in (exc.headers or {}).items():

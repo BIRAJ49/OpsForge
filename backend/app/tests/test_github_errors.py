@@ -159,6 +159,88 @@ def test_push_uses_existing_repo_default_branch_and_never_force_updates(monkeypa
         assert call.args[0].startswith(f"{api_url}/git/")
 
 
+def test_push_creates_new_branch_at_generated_commit(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import httpx
+    from app.services import github_service as github
+
+    session = AsyncMock()
+    remote = session.__aenter__.return_value
+    monkeypatch.setattr(github.httpx, "AsyncClient", lambda **kwargs: session)
+    remote.get.side_effect = [
+        httpx.Response(404),
+        httpx.Response(200, json={"object": {"sha": "parent"}}),
+        httpx.Response(200, json={"tree": {"sha": "base-tree"}}),
+    ]
+    remote.post.side_effect = [
+        httpx.Response(201, json={"sha": "generated-blob"}),
+        httpx.Response(201, json={"sha": "generated-tree"}),
+        httpx.Response(201, json={"sha": "generated-commit"}),
+        httpx.Response(201),
+    ]
+    result = asyncio.run(
+        github.push_files(
+            "https://github.com/organization/existing",
+            [SimpleNamespace(file_path="Dockerfile", content="FROM scratch")],
+            "test",
+            "release/base",
+            new_branch_name="opsforge/generated",
+        )
+    )
+
+    assert result["branch"] == "opsforge/generated"
+    assert result["files_pushed"] == 1
+    api_url = "https://api.github.com/repos/organization/existing/git"
+    assert [call.args[0] for call in remote.get.call_args_list] == [
+        f"{api_url}/ref/heads/opsforge/generated",
+        f"{api_url}/ref/heads/release/base",
+        f"{api_url}/commits/parent",
+    ]
+    assert remote.post.call_args_list[1].kwargs["json"]["base_tree"] == "base-tree"
+    assert remote.post.call_args_list[2].kwargs["json"]["parents"] == ["parent"]
+    assert remote.post.call_args.args[0] == f"{api_url}/refs"
+    assert remote.post.call_args.kwargs["json"] == {
+        "ref": "refs/heads/opsforge/generated",
+        "sha": "generated-commit",
+    }
+    remote.patch.assert_not_awaited()
+
+
+def test_push_rejects_duplicate_new_branch_without_writing(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import httpx
+    import pytest
+    from fastapi import HTTPException
+    from app.services import github_service as github
+
+    session = AsyncMock()
+    remote = session.__aenter__.return_value
+    monkeypatch.setattr(github.httpx, "AsyncClient", lambda **kwargs: session)
+    repo_url = "https://github.com/organization/existing"
+    files = [SimpleNamespace(file_path="Dockerfile", content="FROM scratch")]
+
+    remote.get.return_value = httpx.Response(200, json={"object": {"sha": "existing"}})
+    with pytest.raises(HTTPException, match="GitHub branch already exists") as err:
+        asyncio.run(
+            github.push_files(repo_url, files, "test", "main", new_branch_name="dev")
+        )
+    assert err.value.status_code == 409
+
+    remote.get.return_value = httpx.Response(404)
+    with pytest.raises(HTTPException, match="GitHub branch not found") as err:
+        asyncio.run(github.push_files(repo_url, files, "test", "missing"))
+    assert err.value.status_code == 404
+
+    remote.post.assert_not_awaited()
+    remote.patch.assert_not_awaited()
+
+
 def test_push_keeps_files_and_recovers_original_import_repository(
     client, admin_token, monkeypatch
 ):
@@ -186,6 +268,11 @@ def test_push_keeps_files_and_recovers_original_import_repository(
     monkeypatch.setattr(github.github_service, "push_files", push)
 
     endpoint = f"{base}/github/push-generated-files"
+    target = f"{base}/github/push-target"
+    assert client.get(target, headers=headers).json()["data"] == {
+        "github_repo_url": None,
+        "branch_name": None,
+    }
     assert (
         client.post(endpoint, headers=headers).json()["error_code"]
         == "GITHUB_NO_GENERATED_FILES"
@@ -243,6 +330,10 @@ def test_push_keeps_files_and_recovers_original_import_repository(
             )
         )
         db.commit()
+    assert client.get(target, headers=headers).json()["data"] == {
+        "github_repo_url": source_url,
+        "branch_name": "delivery/dev",
+    }
     overwrite = client.post(
         endpoint,
         headers=headers,
@@ -260,6 +351,26 @@ def test_push_keeps_files_and_recovers_original_import_repository(
     )
     assert push.call_args.args[0] == source_url
     assert push.call_args.args[3] == "delivery/dev"
+    assert (
+        client.post(
+            endpoint, headers=headers, json={"branch_name": "develop"}
+        ).status_code
+        == 200
+    )
+    assert push.call_args.args[3] == "develop"
+    assert push.call_args.kwargs["new_branch_name"] is None
+    assert (
+        client.post(
+            endpoint, headers=headers, json={"new_branch_name": "opsforge/update"}
+        ).status_code
+        == 200
+    )
+    assert push.call_args.args[3] == "delivery/dev"
+    assert push.call_args.kwargs["new_branch_name"] == "opsforge/update"
+    assert (
+        client.get(target, headers=headers).json()["data"]["branch_name"]
+        == "delivery/dev"
+    )
     assert (
         client.get(base, headers=headers).json()["data"]["github_repo_url"]
         == source_url
