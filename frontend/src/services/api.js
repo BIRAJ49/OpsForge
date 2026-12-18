@@ -45,6 +45,8 @@ const publicErrors = new Map([
   ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
   ['UPSTREAM_FAILURE', 'An external service failed.'],
   ['UPSTREAM_TIMEOUT', 'An external service timed out.'],
+  ['GATEWAY_ERROR', 'The server is busy or took too long to respond. Try again in a moment.'],
+  ['INTERNAL_SERVER_ERROR', 'Something went wrong on the server. Try again in a moment.'],
   ['GITHUB_CONNECTION_REQUIRED', 'Connect your GitHub account to continue.'],
   ['GITHUB_NO_GENERATED_FILES', 'Generate project files before pushing.'],
   ['GITHUB_REPO_REQUIRED', 'Enter an existing GitHub repository URL.'],

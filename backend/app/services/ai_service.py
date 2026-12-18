@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import time
 from collections import Counter
 from functools import lru_cache
 from pathlib import PurePosixPath
@@ -484,6 +485,8 @@ def _fallback_text_ai_fix(
 
 
 AI_UNAVAILABLE = "AI assistance unavailable"
+AI_TIME_BUDGET_EXCEEDED = "AI time budget exceeded"
+MIN_AI_ATTEMPT_SECONDS = 2
 RETRY_STATUSES = {400, 402, 404, 408, 409, 429, 500, 502, 503, 504}
 
 
@@ -509,7 +512,7 @@ def _ai_ready(diagnostics):
     return ready
 
 
-def _request_model(model, prompt, system_prompt, temperature, max_tokens):
+def _request_model(model, prompt, system_prompt, temperature, max_tokens, timeout):
     payload = {
         "model": model,
         "messages": [
@@ -537,7 +540,7 @@ def _request_model(model, prompt, system_prompt, temperature, max_tokens):
         url,
         headers=headers,
         json=payload,
-        timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
+        timeout=timeout,
     )
     if response.status_code in RETRY_STATUSES:
         logging.getLogger(__name__).warning(
@@ -548,8 +551,22 @@ def _request_model(model, prompt, system_prompt, temperature, max_tokens):
     return response.json()["choices"][0]["message"]["content"]
 
 
+def _attempt_timeout(deadline: float | None) -> float | None:
+    timeout = float(settings.AI_REQUEST_TIMEOUT_SECONDS)
+    if deadline is None:
+        return timeout
+    remaining = deadline - time.monotonic()
+    return min(timeout, remaining) if remaining >= MIN_AI_ATTEMPT_SECONDS else None
+
+
 def _suggest(
-    prompt, system_prompt, temperature, max_tokens, normalize: Callable, diagnostics
+    prompt,
+    system_prompt,
+    temperature,
+    max_tokens,
+    normalize: Callable,
+    diagnostics,
+    deadline: float | None = None,
 ):
     models = (
         [settings.AI_MODEL_NAME]
@@ -557,10 +574,14 @@ def _suggest(
         else _openrouter_model_candidates()
     )
     for model in models:
+        timeout = _attempt_timeout(deadline)
+        if timeout is None:
+            _set_diagnostics(diagnostics, last_error=AI_TIME_BUDGET_EXCEEDED)
+            return None
         _set_diagnostics(diagnostics, attempted=True)
         try:
             content = _request_model(
-                model, prompt, system_prompt, temperature, max_tokens
+                model, prompt, system_prompt, temperature, max_tokens, timeout
             )
             result = normalize(content, model) if content is not None else None
             if result:
@@ -780,6 +801,7 @@ def suggest_generated_file_content(
     project_context: dict[str, Any],
     analysis_context: dict[str, Any],
     diagnostics: dict[str, Any] | None = None,
+    deadline: float | None = None,
 ) -> dict[str, str] | None:
     if not _ai_ready(diagnostics):
         return None
@@ -846,4 +868,5 @@ def suggest_generated_file_content(
         2200,
         normalize,
         diagnostics,
+        deadline,
     )

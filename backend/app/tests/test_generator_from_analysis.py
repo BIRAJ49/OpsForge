@@ -1,5 +1,7 @@
 import asyncio
 import json
+import threading
+import time
 from pathlib import Path
 from secrets import token_hex
 from types import SimpleNamespace
@@ -11,6 +13,7 @@ import yaml
 from app.api.routes.github import _upgrade_legacy_workflow
 from app.models.project import Environment, Project
 from app.models.project_analysis import ProjectAnalysis
+from app.services import generate_from_analysis_service as generator
 from app.services import github_service as github
 from app.services.devops_recommendation_service import build_recommendations
 from app.services.generate_from_analysis_service import (
@@ -365,3 +368,42 @@ def test_push_skips_commit_when_files_are_unchanged(monkeypatch):
     assert result["files_pushed"] == 0
     assert remote.post.await_count == 2
     remote.patch.assert_not_awaited()
+
+
+def test_ai_refinement_keeps_templates_when_the_time_budget_runs_out(monkeypatch):
+    release = threading.Event()
+
+    def refine(spec, _project, _analysis, diagnostics, deadline):
+        assert deadline is not None
+        if spec["file_path"] == "slow.yaml":
+            release.wait(5)
+            return {**spec, "content": "late"}
+        if spec["file_path"] == "broken.yaml":
+            raise RuntimeError("model client failure")
+        diagnostics["selected_model"] = "fast-model"
+        return {**spec, "content": "refined"}
+
+    monkeypatch.setattr(generator, "suggest_generated_file_content", refine)
+    monkeypatch.setattr(generator.settings, "AI_GENERATION_BUDGET_SECONDS", 1)
+    monkeypatch.setattr(generator.settings, "AI_GENERATION_CONCURRENCY", 4)
+    specs = [
+        {
+            "file_name": name,
+            "file_path": name,
+            "file_type": "other",
+            "content": "template",
+        }
+        for name in ("slow.yaml", "fast.yaml", "broken.yaml")
+    ]
+
+    started = time.monotonic()
+    try:
+        refined, diagnostics = generator._refine_within_budget(specs, {}, {})
+    finally:
+        release.set()
+
+    assert time.monotonic() - started < 3
+    assert [spec["content"] for spec in refined] == ["template", "refined", "template"]
+    assert diagnostics[0]["last_error"] == generator.AI_TIME_BUDGET_EXCEEDED
+    assert diagnostics[1]["selected_model"] == "fast-model"
+    assert diagnostics[2]["last_error"] == generator.AI_UNAVAILABLE
