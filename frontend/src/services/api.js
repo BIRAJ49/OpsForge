@@ -47,8 +47,13 @@ const publicErrors = new Map([
   ['UPSTREAM_TIMEOUT', 'An external service timed out.'],
   ['GITHUB_CONNECTION_REQUIRED', 'Connect your GitHub account to continue.'],
   ['GITHUB_NO_GENERATED_FILES', 'Generate project files before pushing.'],
+  ['GITHUB_REPO_REQUIRED', 'Enter an existing GitHub repository URL.'],
   ['GITHUB_REPO_INVALID', 'Enter a URL like https://github.com/owner/repo.'],
   ['GITHUB_REPO_MISMATCH', 'This project is already linked to a different repository.'],
+  ['GITHUB_BRANCH_INVALID', 'Enter a valid GitHub branch name.'],
+  ['GITHUB_BRANCH_NOT_FOUND', 'Check that the target or base branch exists in the linked GitHub repository.'],
+  ['GITHUB_BRANCH_EXISTS', 'That branch already exists. Choose it as an existing branch or enter a different name.'],
+  ['GITHUB_BRANCH_CREATE_REJECTED', 'GitHub rejected branch creation. Check repository permissions and branch rules.'],
   ['GITHUB_BRANCH_UPDATE_REJECTED', 'GitHub rejected the branch update. Check the branch permissions and try again.'],
 ])
 
