@@ -38,16 +38,36 @@ DOCKER_NPM_CI = re.compile(
     r'(?im)^[ \t]*RUN[ \t]+(?:npm[ \t]+ci\b|\[\s*"npm"\s*,\s*"ci")'
 )
 DOCKER_COPY_LINE = re.compile(r"(?i)^[ \t]*(?:COPY|ADD)[ \t]+\S")
-SEMVER_CANDIDATE = re.compile(r"(?<![.\d])\d+(?:\.\d+)+(?:-[\w-]+(?:\.[\w-]+)*)?")
+NUMBER_DOT_RUN = re.compile(r"[0-9.]+")
+PRERELEASE_PART = re.compile(r"[0-9A-Za-z_-]+")
 NAMESPACE_MANIFEST_PATH = "k8s/namespace.yaml"
 
 
 def _semver_tokens(text: str) -> set[str]:
-    return {
-        match
-        for match in SEMVER_CANDIDATE.findall(text)
-        if match.partition("-")[0].count(".") == 2
-    }
+    tokens: set[str] = set()
+    for match in NUMBER_DOT_RUN.finditer(text):
+        raw = match.group(0)
+        core = raw.rstrip(".")
+        if core.startswith(".") or ".." in core:
+            continue
+        parts = core.split(".")
+        if len(parts) != 3:
+            continue
+        token = core
+        pos = match.end()
+        if not raw.endswith(".") and pos < len(text) and text[pos] == "-":
+            prerelease: list[str] = []
+            cursor = pos + 1
+            while part := PRERELEASE_PART.match(text, cursor):
+                prerelease.append(part.group(0))
+                cursor = part.end()
+                if cursor >= len(text) or text[cursor] != ".":
+                    break
+                cursor += 1
+            if prerelease:
+                token = f"{core}-{'.'.join(prerelease)}"
+        tokens.add(token)
+    return tokens
 
 
 def _rewrite_docker_copy_dot(content: str) -> str:
