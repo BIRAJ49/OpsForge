@@ -34,22 +34,22 @@ def test_repository_create_checks_upstream_result(monkeypatch):
     monkeypatch.setattr(github.httpx, "AsyncClient", lambda **kwargs: session)
     project = SimpleNamespace(name="example", github_repo_url=None)
     remote.post.return_value = httpx.Response(201)
-    result = asyncio.run(github.create_repo(None, project, "test", "example"))
+    result = asyncio.run(github.create_repo(project, "test", "example"))
     assert result["status"] == "configured"
     remote.post.reset_mock()
-    assert asyncio.run(github.create_repo(None, project, "test", "example")) == result
+    assert asyncio.run(github.create_repo(project, "test", "example")) == result
     remote.post.assert_not_awaited()
     project.github_repo_url = None
     remote.post.return_value = httpx.Response(422, text="internal diagnostic")
     remote.get.return_value = httpx.Response(200)
     assert (
-        asyncio.run(github.create_repo(None, project, "test", "example"))["status"]
+        asyncio.run(github.create_repo(project, "test", "example"))["status"]
         == "configured"
     )
     project.github_repo_url = None
     remote.get.return_value = httpx.Response(404)
     with pytest.raises(HTTPException) as err:
-        asyncio.run(github.create_repo(None, project, "test", "example"))
+        asyncio.run(github.create_repo(project, "test", "example"))
     assert err.value.status_code == 502
     assert err.value.detail == "GitHub operation failed"
     assert github.update_gitops_image(project, "latest", "test")["status"] == "pending"

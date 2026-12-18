@@ -59,7 +59,7 @@ async def create_repo(
     project.github_repo_url, _ = github_service.project_repository(db, project)
     github_username = get_user_config_value(db, "github", current_user, "login")
     result = await github_service.create_repo(
-        db, project, get_user_secret(db, "github", current_user), github_username
+        project, get_user_secret(db, "github", current_user), github_username
     )
     ip, ua = request_meta(request)
     record_audit(

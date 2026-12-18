@@ -14,9 +14,12 @@ from app.services.stack_detector_service import (
 )
 
 
+PACKAGE_JSON = "package.json"
+REQUIREMENTS_TXT = "requirements.txt"
+MAX_SCANNED_FILE_BYTES = 300_000
 IMPORTANT_NAMES = {
-    "package.json",
-    "requirements.txt",
+    PACKAGE_JSON,
+    REQUIREMENTS_TXT,
     "pyproject.toml",
     "Dockerfile",
     "docker-compose.yml",
@@ -25,6 +28,27 @@ IMPORTANT_NAMES = {
     "main.py",
     "app.py",
 }
+IMPORTANT_PREFIXES = (".github/workflows/", "k8s/", "helm/", "terraform/", "argocd/")
+ANALYSIS_COLUMNS = (
+    "detected_project_type",
+    "detected_stack",
+    "frontend_path",
+    "backend_path",
+    "package_manager",
+    "build_commands",
+    "start_commands",
+    "detected_ports",
+    "detected_databases",
+    "detected_cache",
+    "detected_env_vars",
+    "existing_devops_files",
+    "missing_devops_files",
+    "recommended_files",
+    "recommended_deployment_strategy",
+    "risk_score",
+    "security_warnings",
+)
+NODE_BACKENDS = ("Express", "NestJS")
 
 
 def analyze_project_path(
@@ -35,32 +59,7 @@ def analyze_project_path(
     warnings: list[str] = []
     summaries: list[AnalysisFileSummary] = []
     for path in root.rglob("*"):
-        if not path.is_file() or is_ignored_path(path.relative_to(root)):
-            continue
-        if path.stat().st_size > 300_000:
-            continue
-        rel = path.relative_to(root).as_posix()
-        text = safe_read_text(path)
-        if not text and path.stat().st_size:
-            continue
-        _masked, found = scan_text_for_secrets(text, rel)
-        warnings.extend(found)
-        if path.name.lower().startswith(".env") or path.name.lower().endswith(".env"):
-            env, env_warnings = masked_env_vars(text, rel)
-            env_vars.update(env)
-            warnings.extend(env_warnings)
-        if path.name in IMPORTANT_NAMES or rel.startswith(
-            (".github/workflows/", "k8s/", "helm/", "terraform/", "argocd/")
-        ):
-            summaries.append(
-                AnalysisFileSummary(
-                    file_path=rel,
-                    file_type=_file_type(rel),
-                    language=_language(rel),
-                    summary=_summary_for(rel),
-                    important=True,
-                )
-            )
+        _scan_file(root, path, env_vars, warnings, summaries)
 
     detection["detected_env_vars"] = env_vars
     detection["security_warnings"] = sorted(set(warnings))
@@ -76,6 +75,55 @@ def analyze_project_path(
     recs = build_recommendations(detection)
     data = {**detection, **recs}
 
+    _delete_analyses(db, project_id)
+    analysis = ProjectAnalysis(
+        project_id=project_id,
+        owner_id=owner_id,
+        analysis_json=data,
+        **{key: data[key] for key in ANALYSIS_COLUMNS},
+    )
+    analysis.files = summaries
+    db.add(analysis)
+    db.flush()
+    return analysis
+
+
+def _scan_file(
+    root: Path,
+    path: Path,
+    env_vars: dict[str, str],
+    warnings: list[str],
+    summaries: list[AnalysisFileSummary],
+) -> None:
+    if not path.is_file() or is_ignored_path(path.relative_to(root)):
+        return
+    size = path.stat().st_size
+    if size > MAX_SCANNED_FILE_BYTES:
+        return
+    rel = path.relative_to(root).as_posix()
+    text = safe_read_text(path)
+    if not text and size:
+        return
+    _masked, found = scan_text_for_secrets(text, rel)
+    warnings.extend(found)
+    name = path.name.lower()
+    if name.startswith(".env") or name.endswith(".env"):
+        env, env_warnings = masked_env_vars(text, rel)
+        env_vars.update(env)
+        warnings.extend(env_warnings)
+    if path.name in IMPORTANT_NAMES or rel.startswith(IMPORTANT_PREFIXES):
+        summaries.append(
+            AnalysisFileSummary(
+                file_path=rel,
+                file_type=_file_type(rel),
+                language=_language(rel),
+                summary=_summary_for(rel),
+                important=True,
+            )
+        )
+
+
+def _delete_analyses(db: Session, project_id: int) -> None:
     db.execute(
         delete(AnalysisFileSummary).where(
             AnalysisFileSummary.analysis_id.in_(
@@ -86,37 +134,6 @@ def analyze_project_path(
         )
     )
     db.execute(delete(ProjectAnalysis).where(ProjectAnalysis.project_id == project_id))
-    analysis = ProjectAnalysis(
-        project_id=project_id,
-        owner_id=owner_id,
-        analysis_json=data,
-        **{
-            k: data[k]
-            for k in [
-                "detected_project_type",
-                "detected_stack",
-                "frontend_path",
-                "backend_path",
-                "package_manager",
-                "build_commands",
-                "start_commands",
-                "detected_ports",
-                "detected_databases",
-                "detected_cache",
-                "detected_env_vars",
-                "existing_devops_files",
-                "missing_devops_files",
-                "recommended_files",
-                "recommended_deployment_strategy",
-                "risk_score",
-                "security_warnings",
-            ]
-        },
-    )
-    analysis.files = summaries
-    db.add(analysis)
-    db.flush()
-    return analysis
 
 
 def latest_analysis(db: Session, project_id: int) -> ProjectAnalysis | None:
@@ -128,14 +145,7 @@ def latest_analysis(db: Session, project_id: int) -> ProjectAnalysis | None:
 
 
 def build_project_profile(analysis: dict) -> dict:
-    ports = analysis.get("detected_ports") or {}
-    start_commands = analysis.get("start_commands") or {}
-    build_commands = analysis.get("build_commands") or {}
-    stack = analysis.get("detected_stack") or []
-    frontend_path = analysis.get("frontend_path")
-    backend_path = analysis.get("backend_path")
     frontend_runtime = analysis.get("frontend_runtime") or {}
-    backend_runtime = analysis.get("backend_runtime") or {}
     env_vars = sorted(
         {
             *(analysis.get("detected_env_vars") or {}).keys(),
@@ -143,33 +153,64 @@ def build_project_profile(analysis: dict) -> dict:
         }
         - set(frontend_runtime.get("build_env") or [])
     )
+    return {
+        "project_type": analysis.get("detected_project_type", "unknown"),
+        "confidence": _profile_confidence(analysis),
+        "frontend": _frontend_profile(analysis, frontend_runtime),
+        "backend": _backend_profile(analysis),
+        "databases": analysis.get("detected_databases") or [],
+        "cache": analysis.get("detected_cache") or [],
+        "environment_variables": env_vars,
+        "notes": [*_profile_notes(analysis), *(analysis.get("deployment_notes") or [])],
+    }
 
-    frontend = {
-        "enabled": frontend_path is not None,
+
+def _frontend_profile(analysis: dict, runtime: dict) -> dict:
+    stack = analysis.get("detected_stack") or []
+    frontend_path = analysis.get("frontend_path")
+    enabled = frontend_path is not None
+    build_commands = analysis.get("build_commands") or {}
+    start_commands = analysis.get("start_commands") or {}
+    ports = analysis.get("detected_ports") or {}
+    return {
+        "enabled": enabled,
         "framework": _first_match(
             stack, ["React", "Next.js", "Vue", "Angular", "Vite", "Frontend"]
         )
         or "",
         "root": frontend_path or "",
-        "package_manager": frontend_runtime.get("package_manager")
+        "package_manager": runtime.get("package_manager")
         or _node_package_manager(analysis.get("package_manager")),
-        "lockfile": frontend_runtime.get("lockfile"),
-        "install_command": frontend_runtime.get("install_command")
+        "lockfile": runtime.get("lockfile"),
+        "install_command": runtime.get("install_command")
         or _node_install_command(analysis.get("package_manager")),
         "build_command": build_commands.get("frontend", "npm run build")
-        if frontend_path is not None
+        if enabled
         else "",
         "start_command": start_commands.get("frontend", "nginx -g 'daemon off;'")
-        if frontend_path is not None
+        if enabled
         else "",
-        "output_dir": "dist"
-        if "Vite" in stack or "React" in stack
-        else ".next"
-        if "Next.js" in stack
-        else "",
-        "build_env": frontend_runtime.get("build_env") or [],
+        "output_dir": _frontend_output_dir(stack),
+        "build_env": runtime.get("build_env") or [],
         "port": int(ports.get("frontend") or 80),
     }
+
+
+def _frontend_output_dir(stack: list[str]) -> str:
+    if "Vite" in stack or "React" in stack:
+        return "dist"
+    if "Next.js" in stack:
+        return ".next"
+    return ""
+
+
+def _backend_profile(analysis: dict) -> dict:
+    stack = analysis.get("detected_stack") or []
+    backend_path = analysis.get("backend_path")
+    runtime = analysis.get("backend_runtime") or {}
+    build_commands = analysis.get("build_commands") or {}
+    start_commands = analysis.get("start_commands") or {}
+    ports = analysis.get("detected_ports") or {}
     backend = {
         "enabled": backend_path is not None,
         "framework": _first_match(
@@ -178,8 +219,7 @@ def build_project_profile(analysis: dict) -> dict:
                 "FastAPI",
                 "Django",
                 "Flask",
-                "Express",
-                "NestJS",
+                *NODE_BACKENDS,
                 "Go",
                 "Java Maven",
                 "Java Gradle",
@@ -187,13 +227,13 @@ def build_project_profile(analysis: dict) -> dict:
         )
         or "",
         "root": backend_path or "",
-        "package_manager": backend_runtime.get("package_manager")
+        "package_manager": runtime.get("package_manager")
         or _backend_package_manager(analysis.get("package_manager"), stack),
-        "install_command": backend_runtime.get(
+        "install_command": runtime.get(
             "install_command",
             build_commands.get("backend", _default_backend_install(stack)),
         ),
-        "start_command": backend_runtime.get("start_command")
+        "start_command": runtime.get("start_command")
         or start_commands.get("backend", _default_backend_start(stack)),
         "port": int(ports.get("backend") or ports.get("detected") or 8000),
         "health_path": "/health",
@@ -204,18 +244,9 @@ def build_project_profile(analysis: dict) -> dict:
         "database_url_scheme",
         "lockfile",
     ):
-        if key in backend_runtime:
-            backend[key] = backend_runtime[key]
-    return {
-        "project_type": analysis.get("detected_project_type", "unknown"),
-        "confidence": _profile_confidence(analysis),
-        "frontend": frontend,
-        "backend": backend,
-        "databases": analysis.get("detected_databases") or [],
-        "cache": analysis.get("detected_cache") or [],
-        "environment_variables": env_vars,
-        "notes": [*_profile_notes(analysis), *(analysis.get("deployment_notes") or [])],
-    }
+        if key in runtime:
+            backend[key] = runtime[key]
+    return backend
 
 
 def _first_match(values: list[str], candidates: list[str]) -> str | None:
@@ -233,13 +264,9 @@ def _node_package_manager(value: str | None) -> str:
 
 def _node_install_command(value: str | None) -> str:
     manager = _node_package_manager(value)
-    return (
-        "pnpm install --frozen-lockfile"
-        if manager == "pnpm"
-        else "yarn install --frozen-lockfile"
-        if manager == "yarn"
-        else "npm ci"
-    )
+    if manager == "npm":
+        return "npm ci"
+    return f"{manager} install --frozen-lockfile"
 
 
 def _backend_package_manager(value: str | None, stack: list[str]) -> str:
@@ -252,13 +279,13 @@ def _backend_package_manager(value: str | None, stack: list[str]) -> str:
         return "gradle"
     if "go modules" in value:
         return "go"
-    if any(item in stack for item in ["Express", "NestJS"]):
+    if any(item in stack for item in NODE_BACKENDS):
         return _node_package_manager(value)
     return "pip"
 
 
 def _default_backend_install(stack: list[str]) -> str:
-    if any(item in stack for item in ["Express", "NestJS"]):
+    if any(item in stack for item in NODE_BACKENDS):
         return "npm ci"
     if "Java Maven" in stack:
         return "mvn package -DskipTests"
@@ -266,7 +293,7 @@ def _default_backend_install(stack: list[str]) -> str:
         return "./gradlew build -x test"
     if "Go" in stack:
         return "go mod download"
-    return "pip install -r requirements.txt"
+    return f"pip install -r {REQUIREMENTS_TXT}"
 
 
 def _default_backend_start(stack: list[str]) -> str:
@@ -276,7 +303,7 @@ def _default_backend_start(stack: list[str]) -> str:
         return "python manage.py runserver 0.0.0.0:8000"
     if "Flask" in stack:
         return "flask run --host 0.0.0.0 --port 5000"
-    if any(item in stack for item in ["Express", "NestJS"]):
+    if any(item in stack for item in NODE_BACKENDS):
         return "npm start"
     return ""
 
@@ -287,7 +314,9 @@ def _profile_confidence(analysis: dict) -> str:
     score += 1 if analysis.get("backend_path") else 0
     score += 1 if analysis.get("start_commands") else 0
     score += 1 if analysis.get("detected_ports") else 0
-    return "high" if score >= 3 else "medium" if score >= 2 else "low"
+    if score >= 3:
+        return "high"
+    return "medium" if score >= 2 else "low"
 
 
 def _profile_notes(analysis: dict) -> list[str]:
@@ -304,9 +333,9 @@ def _profile_notes(analysis: dict) -> list[str]:
 
 
 def _file_type(path: str) -> str:
-    if path.endswith("package.json"):
+    if path.endswith(PACKAGE_JSON):
         return "node"
-    if path.endswith(("requirements.txt", "pyproject.toml", ".py")):
+    if path.endswith((REQUIREMENTS_TXT, "pyproject.toml", ".py")):
         return "python"
     if path.startswith(".github/workflows/"):
         return "github_actions"
@@ -334,9 +363,9 @@ def _language(path: str) -> str:
 
 def _summary_for(path: str) -> str:
     name = Path(path).name
-    if name == "package.json":
+    if name == PACKAGE_JSON:
         return "Node project metadata and dependency manifest"
-    if name == "requirements.txt":
+    if name == REQUIREMENTS_TXT:
         return "Python dependency manifest"
     if name.startswith(".env"):
         return "Environment values detected and masked"
