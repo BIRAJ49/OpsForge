@@ -103,6 +103,29 @@ def project_repository(db: Session, project: Project) -> tuple[str | None, str |
     return project.github_repo_url, None
 
 
+async def list_branches(repo_url: str, token: str | None, page: int) -> dict:
+    if not token:
+        raise HTTPException(409, "Connect GitHub to continue")
+    owner, repo = github_repo_parts(repo_url)
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.get(
+            f"https://api.github.com/repos/{owner}/{repo}/branches",
+            headers=github_headers(token),
+            params={"per_page": 100, "page": page},
+        )
+    if response.status_code == 401:
+        raise HTTPException(409, "Connect GitHub to continue")
+    if response.status_code in (403, 404):
+        raise HTTPException(404, "GitHub repository branches are unavailable")
+    if response.status_code != 200:
+        raise _upstream_failure("list branches", response.status_code)
+    return {
+        "repo_url": f"https://github.com/{owner}/{repo}",
+        "branches": [branch["name"] for branch in response.json()],
+        "next_page": page + 1 if "next" in response.links else None,
+    }
+
+
 async def _commit_generated_files(
     client: httpx.AsyncClient,
     base_url: str,

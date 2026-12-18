@@ -50,6 +50,8 @@ const publicErrors = new Map([
   ['GITHUB_REPO_REQUIRED', 'Enter an existing GitHub repository URL.'],
   ['GITHUB_REPO_INVALID', 'Enter a URL like https://github.com/owner/repo.'],
   ['GITHUB_REPO_MISMATCH', 'This project is already linked to a different repository.'],
+  ['GITHUB_BRANCHES_UNAVAILABLE', 'Check that the repository exists and your GitHub account can read its branches.'],
+  ['GITHUB_BRANCH_REQUIRED', 'Open the push page and select a GitHub branch first.'],
   ['GITHUB_BRANCH_INVALID', 'Enter a valid GitHub branch name.'],
   ['GITHUB_BRANCH_NOT_FOUND', 'Check that the target or base branch exists in the linked GitHub repository.'],
   ['GITHUB_BRANCH_EXISTS', 'That branch already exists. Choose it as an existing branch or enter a different name.'],

@@ -24,7 +24,27 @@ ERRORS = {
     504: ("UPSTREAM_TIMEOUT", "An external service timed out"),
 }
 
-GITHUB_BRANCH_ERRORS = {
+GITHUB_PUSH_ERRORS = {
+    (409, "GitHub repository is required"): (
+        "GITHUB_REPO_REQUIRED",
+        "Enter an existing GitHub repository URL.",
+    ),
+    (400, "GitHub repository URL is invalid"): (
+        "GITHUB_REPO_INVALID",
+        "Enter a GitHub repository URL such as https://github.com/owner/repo.",
+    ),
+    (409, "GitHub repository does not match project"): (
+        "GITHUB_REPO_MISMATCH",
+        "This project is already linked to a different repository.",
+    ),
+    (404, "GitHub repository branches are unavailable"): (
+        "GITHUB_BRANCHES_UNAVAILABLE",
+        "Check that the repository exists and your GitHub account can read its branches.",
+    ),
+    (400, "GitHub branch selection is required"): (
+        "GITHUB_BRANCH_REQUIRED",
+        "Open the push page and select a GitHub branch first.",
+    ),
     (400, "GitHub branch name is invalid"): (
         "GITHUB_BRANCH_INVALID",
         "Enter a valid GitHub branch name.",
@@ -72,9 +92,9 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "Connect GitHub to continue", "GITHUB_CONNECTION_REQUIRED", 409
             )
         elif isinstance(exc.detail, str) and (
-            branch_error := GITHUB_BRANCH_ERRORS.get((exc.status_code, exc.detail))
+            push_error := GITHUB_PUSH_ERRORS.get((exc.status_code, exc.detail))
         ):
-            response = error_response(branch_error[1], branch_error[0], exc.status_code)
+            response = error_response(push_error[1], push_error[0], exc.status_code)
         else:
             response = status_error(exc.status_code)
         for name, value in (exc.headers or {}).items():

@@ -241,6 +241,40 @@ def test_push_rejects_duplicate_new_branch_without_writing(monkeypatch):
     remote.patch.assert_not_awaited()
 
 
+def test_lists_only_branch_names_and_next_page(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    import httpx
+    from app.services import github_service as github
+
+    session = AsyncMock()
+    remote = session.__aenter__.return_value
+    monkeypatch.setattr(github.httpx, "AsyncClient", lambda **kwargs: session)
+    remote.get.return_value = httpx.Response(
+        200,
+        json=[{"name": "release/base", "commit": {"sha": "upstream"}}],
+        headers={
+            "Link": '<https://api.github.com/repositories/1/branches?page=3>; rel="next"'
+        },
+    )
+    result = asyncio.run(
+        github.list_branches("https://github.com/team/source", "test", 2)
+    )
+    assert result == {
+        "repo_url": "https://github.com/team/source",
+        "branches": ["release/base"],
+        "next_page": 3,
+    }
+    assert (
+        remote.get.call_args.args[0]
+        == "https://api.github.com/repos/team/source/branches"
+    )
+    assert remote.get.call_args.kwargs["params"] == {"per_page": 100, "page": 2}
+    remote.post.assert_not_awaited()
+    remote.patch.assert_not_awaited()
+
+
 def test_push_keeps_files_and_recovers_original_import_repository(
     client, admin_token, monkeypatch
 ):
@@ -269,9 +303,13 @@ def test_push_keeps_files_and_recovers_original_import_repository(
 
     endpoint = f"{base}/github/push-generated-files"
     target = f"{base}/github/push-target"
+    branches = f"{base}/github/branches"
     assert client.get(target, headers=headers).json()["data"] == {
         "github_repo_url": None,
         "branch_name": None,
+        "project_name": project["name"],
+        "environment": "dev",
+        "file_count": 0,
     }
     assert (
         client.post(endpoint, headers=headers).json()["error_code"]
@@ -303,12 +341,14 @@ def test_push_keeps_files_and_recovers_original_import_repository(
     }
     assert (
         client.post(
-            endpoint, headers=headers, json={"github_repo_url": existing_repo}
+            endpoint,
+            headers=headers,
+            json={"github_repo_url": existing_repo, "branch_name": "trunk"},
         ).status_code
         == 200
     )
     assert push.call_args.args[0] == existing_repo
-    assert push.call_args.args[3] is None
+    assert push.call_args.args[3] == "trunk"
     assert (
         client.get(base, headers=headers).json()["data"]["github_repo_url"]
         == existing_repo
@@ -333,7 +373,29 @@ def test_push_keeps_files_and_recovers_original_import_repository(
     assert client.get(target, headers=headers).json()["data"] == {
         "github_repo_url": source_url,
         "branch_name": "delivery/dev",
+        "project_name": project["name"],
+        "environment": "dev",
+        "file_count": len(files),
     }
+    list_branches = AsyncMock(
+        return_value={
+            "repo_url": source_url,
+            "branches": ["delivery/dev"],
+            "next_page": None,
+        }
+    )
+    monkeypatch.setattr(github.github_service, "list_branches", list_branches)
+    assert client.get(branches, headers=headers, params={"page": 2}).json()["data"][
+        "branches"
+    ] == ["delivery/dev"]
+    list_branches.assert_awaited_once_with(source_url, "test", 2)
+    assert (
+        client.get(
+            branches, headers=headers, params={"github_repo_url": existing_repo}
+        ).json()["error_code"]
+        == "GITHUB_REPO_MISMATCH"
+    )
+    assert list_branches.await_count == 1
     overwrite = client.post(
         endpoint,
         headers=headers,
@@ -346,22 +408,26 @@ def test_push_keeps_files_and_recovers_original_import_repository(
         "branch": "delivery/dev",
         "files_pushed": 1,
     }
-    assert (
-        client.post(endpoint, headers=headers).json()["data"]["repo_url"] == source_url
-    )
-    assert push.call_args.args[0] == source_url
-    assert push.call_args.args[3] == "delivery/dev"
+    push.reset_mock()
+    for payload in (None, {"branch_name": " "}, {"new_branch_name": "opsforge/update"}):
+        response = client.post(endpoint, headers=headers, json=payload)
+        assert response.status_code == 400
+        assert response.json()["error_code"] == "GITHUB_BRANCH_REQUIRED"
+    push.assert_not_awaited()
     assert (
         client.post(
             endpoint, headers=headers, json={"branch_name": "develop"}
         ).status_code
         == 200
     )
+    assert push.call_args.args[0] == source_url
     assert push.call_args.args[3] == "develop"
     assert push.call_args.kwargs["new_branch_name"] is None
     assert (
         client.post(
-            endpoint, headers=headers, json={"new_branch_name": "opsforge/update"}
+            endpoint,
+            headers=headers,
+            json={"branch_name": "delivery/dev", "new_branch_name": "opsforge/update"},
         ).status_code
         == 200
     )
