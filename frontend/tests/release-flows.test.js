@@ -89,6 +89,21 @@ describe('release workspace flows', () => {
     })))
   }
 
+  async function submitPush() {
+    const form = container.querySelector('dialog[open] form')
+    expect(form).toBeTruthy()
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+  }
+
+  async function choosePushMode(mode) {
+    const select = container.querySelector('dialog[open] select[name="branch_mode"]')
+    await act(async () => {
+      select.value = mode
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    return container.querySelector('dialog[open] form').elements
+  }
+
   const button = (name) => Array.from(container.querySelectorAll('button')).find(
     (entry) => entry.getAttribute('aria-label') === name || entry.textContent.trim() === name,
   )
@@ -304,33 +319,58 @@ describe('release workspace flows', () => {
     expect(apiErrorMessage(new Error('internal detail'))).toBe('Request failed')
   })
 
-  it('pushes generated files through the existing project without creating another repo', async () => {
+  it('pushes generated files to the project branch, a different branch, or a new branch in the same repo', async () => {
     const file = { id: 29, file_name: 'README.md', file_path: 'README.md', file_type: 'docs', content: '# Example' }
-    vi.spyOn(api, 'get').mockResolvedValueOnce(enveloped([{ id: 7, name: 'Test project' }])).mockResolvedValueOnce(enveloped([file]))
+    const repo = 'https://github.com/org/source-repo'
+    vi.spyOn(api, 'get')
+      .mockResolvedValueOnce(enveloped([{ id: 7, name: 'Test project' }]))
+      .mockResolvedValueOnce(enveloped([file]))
+      .mockResolvedValue(enveloped({ github_repo_url: repo, branch_name: 'dev' }))
     const push = '/projects/7/github/push-generated-files'
     const post = vi.spyOn(api, 'post')
     await render(createElement(GeneratedFiles))
     await click(Array.from(container.querySelectorAll('button')).find(entry => entry.textContent.includes('Open files')))
-    const control = button('Push to GitHub')
-    post.mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_CONNECTION_REQUIRED', message: 'internal detail' } } })
-    await click(control)
-    expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
-    expect(container.textContent).not.toContain('internal detail')
-    post.mockRejectedValueOnce(new Error('internal detail'))
-    await click(control)
-    expect(container.textContent).toContain('Could not push the generated files')
-    post.mockResolvedValueOnce(enveloped({ files_pushed: 1, repo_url: 'https://github.com/org/source-repo', branch: 'dev' }))
-    await click(control)
+    await click(button('Push to GitHub'))
+    expect(post).not.toHaveBeenCalled()
+    expect(container.querySelector('dialog[open]').textContent).toContain('Project branch (dev)')
+    post.mockResolvedValueOnce(enveloped({ files_pushed: 1, repo_url: repo, branch: 'dev' }))
+    await submitPush()
     expect(container.textContent).toContain('Pushed 1 file to org/source-repo on dev.')
-    expect(post.mock.calls).toEqual([[push], [push], [push]])
+
+    await click(button('Push to GitHub'))
+    const existing = await choosePushMode('existing')
+    existing.namedItem('branch_name').value = 'release/candidate'
+    post.mockResolvedValueOnce(enveloped({ files_pushed: 1, repo_url: repo, branch: 'release/candidate' }))
+    await submitPush()
+    expect(container.textContent).toContain('Pushed 1 file to org/source-repo on release/candidate.')
+
+    await click(button('Push to GitHub'))
+    const newBranch = await choosePushMode('new')
+    newBranch.namedItem('branch_name').value = 'opsforge/config'
+    newBranch.namedItem('base_branch').value = 'release/candidate'
+    post.mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_BRANCH_EXISTS' } } })
+    await submitPush()
+    expect(container.querySelector('dialog[open] [role="alert"]').textContent).toContain('That branch already exists')
+    expect(newBranch.namedItem('branch_name').value).toBe('opsforge/config')
+    newBranch.namedItem('branch_name').value = 'opsforge/config-v2'
+    post.mockResolvedValueOnce(enveloped({ files_pushed: 1, repo_url: repo, branch: 'opsforge/config-v2' }))
+    await submitPush()
+    expect(container.textContent).toContain('Pushed 1 file to org/source-repo on opsforge/config-v2.')
+    expect(post.mock.calls).toEqual([
+      [push],
+      [push, { branch_name: 'release/candidate' }],
+      [push, { new_branch_name: 'opsforge/config', branch_name: 'release/candidate' }],
+      [push, { new_branch_name: 'opsforge/config-v2', branch_name: 'release/candidate' }],
+    ])
   })
 
   it('requests an existing repository for an unlinked project and retries with that URL', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, name: 'Test project' }]))
+    vi.spyOn(api, 'get').mockImplementation(async path => path.endsWith('/push-target')
+      ? enveloped({ github_repo_url: null, branch_name: null })
+      : enveloped([{ id: 7, name: 'Test project' }]))
     const endpoint = '/projects/7/github/push-generated-files'
     const repository = 'https://github.com/team/existing'
     const post = vi.spyOn(api, 'post')
-      .mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_REPO_REQUIRED' } } })
       .mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_REPO_INVALID' } } })
       .mockResolvedValueOnce(enveloped({ files_pushed: 2, repo_url: repository, branch: 'trunk' }))
     await render(createElement(Projects, { user }))
@@ -340,14 +380,13 @@ describe('release workspace flows', () => {
     const form = modal.querySelector('form')
     const url = form.elements.namedItem('github_repo_url')
     url.value = 'https://example.com/wrong'
-    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await submitPush()
     expect(modal.textContent).toContain('Enter a URL like')
     url.value = repository
-    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await submitPush()
     expect(modal.open).toBe(false)
     expect(container.querySelector('a[href="' + repository + '"]')).toBeTruthy()
     expect(post.mock.calls).toEqual([
-      [endpoint],
       [endpoint, { github_repo_url: 'https://example.com/wrong' }],
       [endpoint, { github_repo_url: repository }],
     ])
@@ -440,7 +479,9 @@ describe('release workspace flows', () => {
   })
 
   it('keeps project operations safe on upstream errors', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, name: 'Test project', stack: 'Node', environment: 'dev' }]))
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => path.endsWith('/push-target')
+      ? enveloped({ github_repo_url: 'https://github.com/org/source-repo', branch_name: 'dev' })
+      : enveloped([{ id: 7, name: 'Test project', stack: 'Node', environment: 'dev' }]))
     const post = vi.spyOn(api, 'post')
     vi.spyOn(api, 'delete').mockRejectedValue(new Error('internal diagnostic'))
     vi.stubGlobal('confirm', vi.fn(() => true))
@@ -450,10 +491,12 @@ describe('release workspace flows', () => {
     expect(container.textContent).toContain('Could not trigger deployment')
     post.mockRejectedValueOnce(new Error('internal diagnostic'))
     await click(button('Push'))
+    await submitPush()
     expect(container.textContent).toContain('Could not push the generated files')
     post.mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_CONNECTION_REQUIRED', message: 'internal diagnostic' } } })
-    await click(button('Push'))
+    await submitPush()
     expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
+    await click(button('Close dialog'))
     await click(button('Delete'))
     expect(container.textContent).toContain('Could not delete project')
     expect(container.textContent).not.toContain('internal diagnostic')
@@ -521,20 +564,23 @@ describe('release workspace flows', () => {
   })
 
   it('keeps generated result publishing failures generic and supports reconnecting', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(enveloped({
-      title: 'Example project', projectType: 'backend', difficulty: 'beginner',
-      requirement: 'Example', overview: 'Example', features: [], architecture: [],
-      tools: [], steps: [], folderStructure: [], files: {}, project: {},
-    }))
+    vi.spyOn(api, 'get').mockImplementation(async path => path.endsWith('/push-target')
+      ? enveloped({ github_repo_url: 'https://github.com/org/source-repo', branch_name: 'dev' })
+      : enveloped({
+        title: 'Example project', projectType: 'backend', difficulty: 'beginner',
+        requirement: 'Example', overview: 'Example', features: [], architecture: [],
+        tools: [], steps: [], folderStructure: [], files: {}, project: {},
+      }))
     const post = vi.spyOn(api, 'post')
     await render(createElement(Routes, null,
       createElement(Route, { path: '/result/:id', element: createElement(ResultPage) }),
     ), '/result/backend-7')
     post.mockRejectedValueOnce({ response: { data: { error_code: 'GITHUB_CONNECTION_REQUIRED', message: 'internal diagnostic' } } })
     await click(button('Push to GitHub'))
+    await submitPush()
     expect(container.querySelector('a[href="/app/connect-github"]')).toBeTruthy()
     post.mockRejectedValueOnce(new Error('internal diagnostic'))
-    await click(button('Push to GitHub'))
+    await submitPush()
     expect(container.textContent).toContain('Could not push the generated files')
     expect(container.textContent).not.toContain('internal diagnostic')
   })

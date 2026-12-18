@@ -103,100 +103,180 @@ def project_repository(db: Session, project: Project) -> tuple[str | None, str |
     return project.github_repo_url, None
 
 
+async def _commit_generated_files(
+    client: httpx.AsyncClient,
+    base_url: str,
+    headers: dict[str, str],
+    parent_sha: str,
+    files: list[GeneratedFile],
+) -> str:
+    commit = await client.get(f"{base_url}/git/commits/{parent_sha}", headers=headers)
+    if commit.status_code != 200:
+        raise _upstream_failure("commit", commit.status_code)
+
+    tree_items = []
+    for file in files:
+        blob = await client.post(
+            f"{base_url}/git/blobs",
+            headers=headers,
+            json={"content": file.content, "encoding": "utf-8"},
+        )
+        if blob.status_code not in (200, 201):
+            raise _upstream_failure("blob", blob.status_code)
+        tree_items.append(
+            {
+                "path": file.file_path,
+                "mode": "100644",
+                "type": "blob",
+                "sha": blob.json()["sha"],
+            }
+        )
+
+    tree = await client.post(
+        f"{base_url}/git/trees",
+        headers=headers,
+        json={"base_tree": commit.json()["tree"]["sha"], "tree": tree_items},
+    )
+    if tree.status_code not in (200, 201):
+        raise _upstream_failure("tree", tree.status_code)
+
+    generated_commit = await client.post(
+        f"{base_url}/git/commits",
+        headers=headers,
+        json={
+            "message": "OpsForge: add generated DevOps files",
+            "tree": tree.json()["sha"],
+            "parents": [parent_sha],
+        },
+    )
+    if generated_commit.status_code not in (200, 201):
+        raise _upstream_failure("new commit", generated_commit.status_code)
+    return generated_commit.json()["sha"]
+
+
+async def _branch_sha(
+    client: httpx.AsyncClient, ref_url: str, headers: dict[str, str]
+) -> str | None:
+    response = await client.get(ref_url, headers=headers)
+    if response.status_code == 404:
+        return None
+    if response.status_code != 200:
+        raise _upstream_failure("read branch", response.status_code)
+    return response.json()["object"]["sha"]
+
+
+async def _push_to_new_branch(
+    client: httpx.AsyncClient,
+    base_url: str,
+    headers: dict[str, str],
+    base_ref_url: str,
+    new_branch: str,
+    files: list[GeneratedFile],
+) -> None:
+    new_ref_url = f"{base_url}/git/ref/heads/{quote(new_branch, safe='/')}"
+    if await _branch_sha(client, new_ref_url, headers):
+        raise HTTPException(409, "GitHub branch already exists")
+    parent_sha = await _branch_sha(client, base_ref_url, headers)
+    if not parent_sha:
+        raise HTTPException(404, "GitHub branch not found")
+    commit_sha = await _commit_generated_files(
+        client, base_url, headers, parent_sha, files
+    )
+    response = await client.post(
+        f"{base_url}/git/refs",
+        headers=headers,
+        json={"ref": f"refs/heads/{new_branch}", "sha": commit_sha},
+    )
+    if response.status_code == 201:
+        return
+    if response.status_code in (409, 422) and await _branch_sha(
+        client, new_ref_url, headers
+    ):
+        raise HTTPException(409, "GitHub branch already exists")
+    if response.status_code in (403, 409, 422):
+        raise HTTPException(409, "GitHub branch creation rejected")
+    raise _upstream_failure("create branch", response.status_code)
+
+
+async def _push_to_existing_branch(
+    client: httpx.AsyncClient,
+    base_url: str,
+    headers: dict[str, str],
+    branch_path: str,
+    files: list[GeneratedFile],
+) -> None:
+    for _ in range(3):
+        parent_sha = await _branch_sha(
+            client, f"{base_url}/git/ref/heads/{branch_path}", headers
+        )
+        if not parent_sha:
+            raise HTTPException(404, "GitHub branch not found")
+        commit_sha = await _commit_generated_files(
+            client, base_url, headers, parent_sha, files
+        )
+        response = await client.patch(
+            f"{base_url}/git/refs/heads/{branch_path}",
+            headers=headers,
+            json={"sha": commit_sha, "force": False},
+        )
+        if response.status_code == 200:
+            return
+        if response.status_code == 403:
+            break
+        if response.status_code not in (409, 422):
+            raise _upstream_failure("update branch", response.status_code)
+    raise HTTPException(409, "GitHub branch update rejected")
+
+
 async def push_files(
     repo_url: str,
     files: list[GeneratedFile],
     token: str | None,
     branch_name: str | None = None,
+    *,
+    new_branch_name: str | None = None,
 ) -> dict:
     if not token:
         raise HTTPException(409, "Connect GitHub to continue")
     owner, repo = github_repo_parts(repo_url)
     base_url = f"https://api.github.com/repos/{owner}/{repo}"
     branch = validate_github_branch(branch_name)
+    new_branch = validate_github_branch(new_branch_name)
+    if branch_name is not None and not branch:
+        raise HTTPException(400, "GitHub branch name is invalid")
+    if new_branch_name is not None and not new_branch:
+        raise HTTPException(400, "GitHub branch name is invalid")
+    headers = github_headers(token)
     async with httpx.AsyncClient(timeout=30) as client:
         if not branch:
-            repository = await client.get(base_url, headers=github_headers(token))
+            repository = await client.get(base_url, headers=headers)
             if repository.status_code != 200:
                 raise _upstream_failure("read repository", repository.status_code)
             branch = validate_github_branch(repository.json().get("default_branch"))
             if not branch:
                 raise HTTPException(409, "GitHub repository has no default branch")
         branch_path = quote(branch, safe="/")
-        read_ref_url = f"{base_url}/git/ref/heads/{branch_path}"
-        update_ref_url = f"{base_url}/git/refs/heads/{branch_path}"
-        for _ in range(3):
-            ref_resp = await client.get(read_ref_url, headers=github_headers(token))
-            if ref_resp.status_code != 200:
-                raise _upstream_failure("ref", ref_resp.status_code)
-
-            base_commit_sha = ref_resp.json()["object"]["sha"]
-            commit_resp = await client.get(
-                f"{base_url}/git/commits/{base_commit_sha}",
-                headers=github_headers(token),
+        if new_branch:
+            await _push_to_new_branch(
+                client,
+                base_url,
+                headers,
+                f"{base_url}/git/ref/heads/{branch_path}",
+                new_branch,
+                files,
             )
-            if commit_resp.status_code != 200:
-                raise _upstream_failure("commit", commit_resp.status_code)
-
-            base_tree_sha = commit_resp.json()["tree"]["sha"]
-            tree_items = []
-            for file in files:
-                blob_resp = await client.post(
-                    f"{base_url}/git/blobs",
-                    headers=github_headers(token),
-                    json={"content": file.content, "encoding": "utf-8"},
-                )
-                if blob_resp.status_code not in (200, 201):
-                    raise _upstream_failure("blob", blob_resp.status_code)
-                tree_items.append(
-                    {
-                        "path": file.file_path,
-                        "mode": "100644",
-                        "type": "blob",
-                        "sha": blob_resp.json()["sha"],
-                    }
-                )
-
-            tree_resp = await client.post(
-                f"{base_url}/git/trees",
-                headers=github_headers(token),
-                json={"base_tree": base_tree_sha, "tree": tree_items},
+        else:
+            await _push_to_existing_branch(
+                client, base_url, headers, branch_path, files
             )
-            if tree_resp.status_code not in (200, 201):
-                raise _upstream_failure("tree", tree_resp.status_code)
-
-            new_commit_resp = await client.post(
-                f"{base_url}/git/commits",
-                headers=github_headers(token),
-                json={
-                    "message": "OpsForge: add generated DevOps files",
-                    "tree": tree_resp.json()["sha"],
-                    "parents": [base_commit_sha],
-                },
-            )
-            if new_commit_resp.status_code not in (200, 201):
-                raise _upstream_failure("new_commit", new_commit_resp.status_code)
-
-            update_resp = await client.patch(
-                update_ref_url,
-                headers=github_headers(token),
-                json={"sha": new_commit_resp.json()["sha"], "force": False},
-            )
-            if update_resp.status_code == 200:
-                return {
-                    "status": "configured",
-                    "repo": repo,
-                    "repo_url": f"https://github.com/{owner}/{repo}",
-                    "branch": branch,
-                    "files_pushed": len(files),
-                    "files_total": len(files),
-                }
-            if update_resp.status_code == 403:
-                break
-            if update_resp.status_code not in (409, 422):
-                raise _upstream_failure("update branch", update_resp.status_code)
-
-    raise HTTPException(409, "GitHub branch update rejected")
+    return {
+        "status": "configured",
+        "repo": repo,
+        "repo_url": f"https://github.com/{owner}/{repo}",
+        "branch": new_branch or branch,
+        "files_pushed": len(files),
+        "files_total": len(files),
+    }
 
 
 async def create_gitops_repo(
