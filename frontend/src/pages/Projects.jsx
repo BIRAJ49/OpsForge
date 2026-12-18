@@ -57,7 +57,7 @@ export default function Projects({ user, onLoginClick }) {
     if (!row.id) return
     setMessage('')
     localStorage.setItem('opsforge_last_project_id', row.id)
-    navigate('/app/generated-files')
+    void navigate('/app/generated-files')
   }
 
   const deployProject = async (row) => {

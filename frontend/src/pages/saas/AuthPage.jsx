@@ -93,7 +93,7 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
         localStorage.setItem('opsforge_refresh_token', data.refresh_token)
         localStorage.setItem('opsforge_user', JSON.stringify(data.user))
         onAuthenticated(data.user)
-        navigate(data.user.role === 'ADMIN' ? '/admin/dashboard' : '/dashboard')
+        void navigate(data.user.role === 'ADMIN' ? '/admin/dashboard' : '/dashboard')
       }
     } catch (err) {
       const nextError = apiErrorMessage(err)

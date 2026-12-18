@@ -43,7 +43,7 @@ function StatusMessage({ tone, message, onClose }) {
 }
 
 function fileTypeLabel(fileType = 'other') {
-  return fileType.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+  return fileType.replaceAll('_', ' ').replaceAll(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
 export default function GeneratedFiles() {

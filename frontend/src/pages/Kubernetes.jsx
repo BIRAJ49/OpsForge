@@ -477,7 +477,7 @@ export default function Kubernetes() {
               {panelLoading ? (
                 <div className="flex min-h-32 items-center justify-center rounded-lg border border-slate-800 bg-slate-950/70 text-sm text-cyan-100">
                   <span className="mr-3 h-5 w-5 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" />
-                  Loading pod diagnostics
+                  <span>Loading pod diagnostics</span>
                 </div>
               ) : null}
               {!panelLoading && podPanel?.data?.status === 'error' ? (

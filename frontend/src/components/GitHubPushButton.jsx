@@ -12,7 +12,7 @@ export function GitHubPushButton({ projectId, onMessage, authorize, children = '
       onMessage('Save this project before pushing files to GitHub.', 'info')
       return
     }
-    navigate(`/app/projects/${projectId}/github/push`, {
+    void navigate(`/app/projects/${projectId}/github/push`, {
       state: { from: location.pathname + location.search },
     })
   }

@@ -56,7 +56,7 @@ export default function GitOps() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      loadGitOps()
+      void loadGitOps()
     }, 0)
     return () => window.clearTimeout(timer)
   }, [loadGitOps])

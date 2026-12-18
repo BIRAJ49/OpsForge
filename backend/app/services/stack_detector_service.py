@@ -187,8 +187,8 @@ def detect_project(root: Path) -> dict:
         package_managers.append("gradle")
 
     full_text = "\n".join(safe_read_text(p, 80_000) for p in files[:80])
-    for match in re.findall(r"(?i)(PORT|port)\s*[:=]\s*['\"]?(\d{2,5})", full_text):
-        value = int(match[1])
+    for match in re.finditer(r"(?i)port\s*[:=]\s*['\"]?(\d{2,5})", full_text):
+        value = int(match.group(1))
         if 1 < value < 65536:
             ports.setdefault("detected", value)
     if re.search(r"DATABASE_URL|postgresql://|postgres", full_text, re.I):

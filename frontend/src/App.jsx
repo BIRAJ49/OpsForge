@@ -236,7 +236,7 @@ function AppShell() {
     localStorage.removeItem('opsforge_refresh_token')
     localStorage.removeItem('opsforge_user')
     setUser(null)
-    navigate('/')
+    void navigate('/')
   }
 
   function handleAuthenticated(currentUser) {
