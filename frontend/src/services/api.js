@@ -59,6 +59,8 @@ const publicErrors = new Map([
   ['GITHUB_BRANCH_EXISTS', 'That branch already exists. Choose it as an existing branch or enter a different name.'],
   ['GITHUB_BRANCH_CREATE_REJECTED', 'GitHub rejected branch creation. Check repository permissions and branch rules.'],
   ['GITHUB_BRANCH_UPDATE_REJECTED', 'GitHub rejected the branch update. Check the branch permissions and try again.'],
+  ['IMAGE_TAG_INVALID', 'Enter an image tag such as a commit SHA.'],
+  ['GITOPS_MANIFESTS_NOT_FOUND', 'Push the generated Kubernetes files to the repository first.'],
 ])
 
 export function apiErrorMessage(error, fallback = 'Request failed') {

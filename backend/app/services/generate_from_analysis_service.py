@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -193,7 +194,7 @@ def _plan(
     options: dict,
     github_username: str | None,
 ) -> _Plan:
-    app = project.name
+    app = app_slug(project.name)
     env = project.environment.value
     analysis_json = analysis.analysis_json or {}
     profile = (
@@ -201,8 +202,7 @@ def _plan(
     )
     frontend_profile = profile.get("frontend") or {}
     backend_profile = profile.get("backend") or {}
-    # Image and registry paths must be lowercase; GitHub logins are not.
-    owner = (github_username or settings.GHCR_USERNAME or "your-github-user").lower()
+    owner = _registry_owner(github_username)
     databases = set(profile.get("databases") or analysis.detected_databases or [])
     cache = set(profile.get("cache") or analysis.detected_cache or [])
     postgres = "PostgreSQL" in databases
@@ -320,6 +320,24 @@ _GENERIC_PROFILE_NOTES = {
     "Start command should be reviewed before generating deployment files.",
     "Runtime ports were inferred from framework defaults.",
 }
+
+
+def app_slug(name: str) -> str:
+    """Kubernetes names and image paths must be DNS labels; project names are free text."""
+    label = re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")
+    # Leave room for suffixes such as "-postgres-0" within the 63-character limit.
+    return label[:40].rstrip("-") or "app"
+
+
+def _registry_owner(github_username: str | None) -> str:
+    # Image and registry paths must be lowercase; GitHub logins are not.
+    return (github_username or settings.GHCR_USERNAME or "your-github-user").lower()
+
+
+def image_repositories(project: Project, github_username: str | None) -> list[str]:
+    """Registry paths of every image the generated manifests can reference."""
+    prefix = f"ghcr.io/{_registry_owner(github_username)}/{app_slug(project.name)}"
+    return [f"{prefix}-backend", f"{prefix}-frontend"]
 
 
 def _clean_root(value: str) -> str:
@@ -803,7 +821,62 @@ def _workflow(plan: _Plan) -> str:
             lines += [
                 f"            {name}={value}" for name, value in build_args.items()
             ]
+    lines += _deploy_job(plan)
     return "\n".join(lines) + "\n"
+
+
+def _deploy_job(plan: _Plan) -> list[str]:
+    # Argo CD only rolls out what is in Git, so commit this build's image tag into the manifests.
+    images = f"ghcr\\.io/{plan.owner}/{plan.app}-(backend|frontend)"
+    return [
+        "  deploy:",
+        "    name: Roll out this commit through Git",
+        "    needs: build",
+        "    if: github.event_name == 'push' && github.ref == 'refs/heads/main'",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: write",
+        "    concurrency:",
+        "      group: deploy-main",
+        "      cancel-in-progress: false",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        "        with:",
+        "          ref: main",
+        "          fetch-depth: 0",
+        "      - name: Skip if main already has newer code",
+        "        id: latest",
+        "        run: |",
+        "          # A later push deploys itself; do not roll back to this older build.",
+        "          newer=$(git log --format=%s \"${GITHUB_SHA}..HEAD\" | grep -cv '^Deploy [0-9a-f]* \\[skip ci\\]$' || true)",
+        '          echo "newer=${newer}" >> "$GITHUB_OUTPUT"',
+        "      - name: Point the manifests at this commit's images",
+        "        if: steps.latest.outputs.newer == '0'",
+        "        run: |",
+        "          for file in k8s/*.yaml helm/values.yaml; do",
+        '            if [ -f "$file" ]; then',
+        # -i.bak works with both GNU and BSD sed.
+        f'              sed -E -i.bak "s#({images}):[A-Za-z0-9_.-]+#\\1:${{GITHUB_SHA}}#g" "$file"',
+        '              rm -f "$file.bak"',
+        "            fi",
+        "          done",
+        "      - name: Commit the new image tags",
+        "        if: steps.latest.outputs.newer == '0'",
+        "        run: |",
+        '          git config user.name "github-actions[bot]"',
+        '          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"',
+        "          git add -u",
+        "          if git diff --cached --quiet; then",
+        '            echo "The manifests already use ${GITHUB_SHA}"',
+        "            exit 0",
+        "          fi",
+        '          git commit -m "Deploy ${GITHUB_SHA::7} [skip ci]"',
+        "          for _ in 1 2 3; do",
+        "            git push origin HEAD:main && exit 0",
+        "            git pull --rebase origin main",
+        "          done",
+        "          exit 1",
+    ]
 
 
 # --- Kubernetes -------------------------------------------------------------
@@ -1281,13 +1354,16 @@ def _guide(plan: _Plan) -> str:
         + notes
         + f"## Local Docker Compose\n\n{env_step}```bash\ndocker compose up --build\n```\n\n"
         + "\n".join(urls)
-        + "\n\n## GitHub Actions and GHCR\n\n"
+        + "\n\n## GitHub Actions, GHCR and rollouts\n\n"
         "The workflow scans the repository with Trivy, then builds every image. On pushes to `main` it also pushes them to GHCR with the `GITHUB_TOKEN`, tagged `latest` and with the commit SHA:\n\n"
         f"{images}\n\n"
         "GHCR packages start private. Make them public, or give the cluster an image pull secret.\n\n"
+        "After the images are pushed, the `deploy` job commits the new SHA tag into `k8s/` and `helm/values.yaml` "
+        "(as `Deploy <sha> [skip ci]`), and Argo CD rolls it out. To roll back, revert that commit. "
+        "If `main` is protected, allow GitHub Actions to push to it, or the `deploy` job will fail.\n\n"
         "## Kubernetes\n\n"
         + _secret_command(plan)
-        + f"```bash\nkubectl apply -f k8s/\n```\n\n"
+        + "```bash\nkubectl apply -f k8s/namespace.yaml\nkubectl apply -f k8s/\n```\n\n"
         f"The Ingress uses the `nginx` class and the host `{plan.host}`"
         + (f", with the API on `{plan.api_host}`" if plan.api_host != plan.host else "")
         + f". For local testing, map the host(s) to your ingress IP in `/etc/hosts`: `127.0.0.1 {hosts}`.\n"
@@ -1309,7 +1385,7 @@ def _deployment_plan(plan: _Plan) -> str:
     steps = [
         "Review the generated files and the notes in the deployment guide.",
         "Run the stack locally with Docker Compose.",
-        "Push to `main` so GitHub Actions builds and publishes the images to GHCR.",
+        "Push to `main`: GitHub Actions publishes the images to GHCR and commits their tag to `k8s/`, which Argo CD rolls out.",
     ]
     if plan.secret_keys:
         steps.append(f"Create the `{plan.name('secret')}` Secret in the cluster.")
