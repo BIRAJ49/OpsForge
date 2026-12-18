@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import {
   CheckCircle2,
   ClipboardCopy,
@@ -8,7 +8,6 @@ import {
   FileCode2,
   FileText,
   FolderTree,
-  GitBranch,
   Layers3,
   ListChecks,
   Package,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react'
 import { Button, ButtonLink } from '../../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../../components/ui/Card'
+import { GitHubPushButton } from '../../components/GitHubPushButton'
 import { Badge } from '../../components/ui/Badge'
 import { downloadProject, getProjects } from '../../utils/generator'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
@@ -31,17 +31,6 @@ const sections = [
   { id: 'README', icon: FileText },
   { id: 'Downloads', icon: Package },
 ]
-
-function ConnectGitHubMessage({ text }) {
-  return (
-    <>
-      {text}{' '}
-      <Link to="/app/connect-github" className="font-semibold text-cyan-200 underline decoration-cyan-300/50 underline-offset-4 hover:text-white">
-        Connect GitHub
-      </Link>
-    </>
-  )
-}
 
 export default function ResultPage() {
   const { id } = useParams()
@@ -144,44 +133,9 @@ export default function ResultPage() {
     await copyCode('all-files', payload)
   }
 
-  async function pushToGitHub() {
-    const backendId = project.backendProjectId || (project.id?.startsWith('backend-') ? Number(project.id.replace('backend-', '')) : null)
-    if (!backendId) {
-      setMessage('Save this generated project before pushing files to GitHub.')
-      return
-    }
-    setMessage('')
-    try {
-      const repoResult = unwrap(await api.post(`/projects/${backendId}/github/create-repo`))
-      if (repoResult.status !== 'configured') {
-        setMessage(
-          repoResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
-            : 'GitHub repository was not created',
-        )
-        return
-      }
-      const pushResult = unwrap(await api.post(`/projects/${backendId}/github/push-generated-files`))
-      if (pushResult.status !== 'configured' || pushResult.files_pushed === 0) {
-        setMessage(
-          pushResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
-            : 'Generated files were not pushed to GitHub',
-        )
-        return
-      }
-      setMessage(`Generated files pushed to GitHub: ${pushResult.files_pushed}/${pushResult.files_total}`)
-    } catch (error) {
-      const needsConnection = error.response?.data?.error_code === 'GITHUB_CONNECTION_REQUIRED'
-      const message = needsConnection
-        ? <ConnectGitHubMessage text="Connect your GitHub account to continue." />
-        : apiErrorMessage(error, 'Could not push the generated files')
-      setMessage(message)
-    }
-  }
-
   const selectedFileNameText = selectedFile?.[0] || ''
   const selectedFileContent = selectedFile?.[1] || ''
+  const backendProjectId = project.backendProjectId || (project.id?.startsWith('backend-') ? project.id.slice('backend-'.length) : null)
   const createdDate = project.createdAt
     ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(project.createdAt))
     : 'Recently generated'
@@ -222,9 +176,9 @@ export default function ResultPage() {
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-950/45 p-4">
             <p className="text-sm font-semibold text-white">Export and publish</p>
-            <p className="mt-1 text-sm leading-6 text-slate-400">Ship this generated set as a repository or downloadable package.</p>
+            <p className="mt-1 text-sm leading-6 text-slate-400">Push these files to the project’s GitHub repository or download them.</p>
             <div className="mt-4 grid gap-2">
-              <Button icon={GitBranch} onClick={pushToGitHub} className="file-action w-full">Push to GitHub</Button>
+              <GitHubPushButton key={project.id} projectId={backendProjectId} onMessage={setMessage} className="file-action w-full" />
               <div className="grid grid-cols-2 gap-2">
                 <Button className="file-action" variant="secondary" icon={Download} loading={downloadFormat === 'zip'} onClick={() => download('zip')}>ZIP</Button>
                 <Button className="file-action" variant="secondary" icon={FileText} loading={downloadFormat === 'pdf'} onClick={() => download('pdf')}>PDF</Button>

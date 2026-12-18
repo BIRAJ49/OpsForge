@@ -46,6 +46,10 @@ const publicErrors = new Map([
   ['UPSTREAM_FAILURE', 'An external service failed.'],
   ['UPSTREAM_TIMEOUT', 'An external service timed out.'],
   ['GITHUB_CONNECTION_REQUIRED', 'Connect your GitHub account to continue.'],
+  ['GITHUB_NO_GENERATED_FILES', 'Generate project files before pushing.'],
+  ['GITHUB_REPO_INVALID', 'Enter a URL like https://github.com/owner/repo.'],
+  ['GITHUB_REPO_MISMATCH', 'This project is already linked to a different repository.'],
+  ['GITHUB_BRANCH_UPDATE_REJECTED', 'GitHub rejected the branch update. Check the branch permissions and try again.'],
 ])
 
 export function apiErrorMessage(error, fallback = 'Request failed') {
