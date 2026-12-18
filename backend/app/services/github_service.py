@@ -16,6 +16,9 @@ from app.services.github_repo_analyzer_service import (
 )
 
 
+GITHUB_CONNECT_MESSAGE = "Connect GitHub to continue"
+
+
 def repo_name(project: Project) -> str:
     return settings.GITHUB_PROJECT_REPO_FORMAT.replace("{project-name}", project.name)
 
@@ -69,7 +72,7 @@ async def create_repo(
     db: Session, project: Project, token: str | None, github_username: str | None = None
 ) -> dict:
     if not token:
-        raise HTTPException(409, "Connect GitHub to continue")
+        raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
     if project.github_repo_url:
         _, name = github_repo_parts(project.github_repo_url)
         return {"status": "configured", "repo": name, "url": project.github_repo_url}
@@ -105,7 +108,7 @@ def project_repository(db: Session, project: Project) -> tuple[str | None, str |
 
 async def list_branches(repo_url: str, token: str | None, page: int) -> dict:
     if not token:
-        raise HTTPException(409, "Connect GitHub to continue")
+        raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
     owner, repo = github_repo_parts(repo_url)
     async with httpx.AsyncClient(timeout=30) as client:
         response = await client.get(
@@ -114,7 +117,7 @@ async def list_branches(repo_url: str, token: str | None, page: int) -> dict:
             params={"per_page": 100, "page": page},
         )
     if response.status_code == 401:
-        raise HTTPException(409, "Connect GitHub to continue")
+        raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
     if response.status_code in (403, 404):
         raise HTTPException(404, "GitHub repository branches are unavailable")
     if response.status_code != 200:
@@ -260,7 +263,7 @@ async def push_files(
     new_branch_name: str | None = None,
 ) -> dict:
     if not token:
-        raise HTTPException(409, "Connect GitHub to continue")
+        raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
     owner, repo = github_repo_parts(repo_url)
     base_url = f"https://api.github.com/repos/{owner}/{repo}"
     branch = validate_github_branch(branch_name)
@@ -306,7 +309,7 @@ async def create_gitops_repo(
     token: str | None, github_username: str | None = None
 ) -> dict:
     if not token:
-        raise HTTPException(409, "Connect GitHub to continue")
+        raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
             "https://api.github.com/user/repos",
@@ -328,11 +331,28 @@ async def create_gitops_repo(
     }
 
 
-async def update_gitops_image(
+def resolve_push_repository(linked_url: str | None, requested_url: str | None) -> str:
+    requested_url = (requested_url or "").strip()
+    if not requested_url:
+        if linked_url:
+            return linked_url
+        raise HTTPException(409, "GitHub repository is required")
+    try:
+        requested = github_repo_parts(requested_url)
+    except HTTPException as error:
+        raise HTTPException(400, "GitHub repository URL is invalid") from error
+    if linked_url and github_repo_parts(linked_url.lower()) != tuple(
+        part.lower() for part in requested
+    ):
+        raise HTTPException(409, "GitHub repository does not match project")
+    return linked_url or requested_url
+
+
+def update_gitops_image(
     project: Project, image_tag: str, token: str | None = None
 ) -> dict:
     if not token:
-        raise HTTPException(409, "Connect GitHub to continue")
+        raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
     return {
         "status": "pending",
         "message": "GitOps image update endpoint prepared; commit adapter can be enabled with repo layout details",

@@ -314,7 +314,7 @@ async def sync(project: Project) -> dict:
     }
 
 
-async def refresh(project: Project) -> dict:
+def refresh(project: Project) -> dict:
     name = app_name(project)
     if configured():
         return {

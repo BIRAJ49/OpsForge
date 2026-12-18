@@ -52,10 +52,7 @@ def test_repository_create_checks_upstream_result(monkeypatch):
         asyncio.run(github.create_repo(None, project, "test", "example"))
     assert err.value.status_code == 502
     assert err.value.detail == "GitHub operation failed"
-    assert (
-        asyncio.run(github.update_gitops_image(project, "latest", "test"))["status"]
-        == "pending"
-    )
+    assert github.update_gitops_image(project, "latest", "test")["status"] == "pending"
     remote.post.return_value = httpx.Response(201)
     assert (
         asyncio.run(github.create_gitops_repo("test", "example"))["status"]
@@ -139,14 +136,9 @@ def test_push_uses_existing_repo_default_branch_and_never_force_updates(monkeypa
     remote.post.return_value = httpx.Response(201, json={"sha": "generated"})
     remote.patch.return_value = httpx.Response(409)
     repo_url = "https://github.com/organization/existing.git/"
+    files = [SimpleNamespace(file_path="Dockerfile", content="FROM scratch")]
     with pytest.raises(HTTPException) as err:
-        asyncio.run(
-            github.push_files(
-                repo_url,
-                [SimpleNamespace(file_path="Dockerfile", content="FROM scratch")],
-                "test",
-            )
-        )
+        asyncio.run(github.push_files(repo_url, files, "test"))
 
     assert err.value.status_code == 409
     api_url = "https://api.github.com/repos/organization/existing"
@@ -515,3 +507,32 @@ def test_integration_configuration_routes(client, admin_token):
         client.delete("/api/integrations/github/user", headers=headers).status_code
         == 200
     )
+
+
+def test_update_gitops_image_route_requires_token_and_returns_pending(
+    client, admin_token, monkeypatch
+):
+    from app.api.routes import github
+
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    project = client.post(
+        "/api/projects",
+        headers=headers,
+        json={
+            "name": "gitops-image-app",
+            "app_type": "backend",
+            "deployment_type": "gitops",
+            "environment": "dev",
+        },
+    ).json()["data"]
+    endpoint = f"/api/projects/{project['id']}/github/update-gitops-image"
+
+    missing = client.post(endpoint, headers=headers)
+    assert missing.status_code == 409
+    assert missing.json()["error_code"] == "GITHUB_CONNECTION_REQUIRED"
+
+    monkeypatch.setattr(github, "get_user_secret", lambda *args: "test")
+    ok = client.post(endpoint, params={"image_tag": "v1"}, headers=headers)
+    assert ok.status_code == 200
+    assert ok.json()["data"]["status"] == "pending"
+    assert ok.json()["data"]["image"].endswith(":v1")

@@ -315,3 +315,27 @@ def test_self_hosted_incident_analysis_is_advisory(monkeypatch, self_hosted):
 
     assert result["ai_provider"] == "self_hosted"
     assert result["safe_to_execute"] is False
+
+
+def test_dockerfile_copy_and_semver_helpers():
+    assert (
+        ai._rewrite_docker_copy_dot("FROM node:22\r\n  add\t/app .\r\nCOPY .\r\n")
+        == "FROM node:22\r\n  add\t/app ./\r\nCOPY .\r\n"
+    )
+    assert ai._semver_tokens(
+        "Node 18.0.0. IP 10.0.0.1 rc 1.2.3-rc.1. lead .4.5.6 dash 2.3.4- gap 1..2.3"
+    ) == {
+        "18.0.0",
+        "1.2.3-rc.1",
+        "2.3.4",
+    }
+    assert ai._normalize_kubernetes_file("---\n", "---\n", "k8s/app.yaml", None) is None
+    assert (
+        ai._normalize_kubernetes_file(
+            "apiVersion: [unterminated",
+            "apiVersion: v1\nkind: Service\nmetadata:\n  name: demo\n",
+            "k8s/app.yaml",
+            None,
+        )
+        is None
+    )

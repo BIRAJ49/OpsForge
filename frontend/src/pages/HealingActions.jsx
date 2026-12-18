@@ -43,7 +43,7 @@ export default function HealingActions({ user }) {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      loadActions()
+      void loadActions()
     }, 0)
     return () => window.clearTimeout(timer)
   }, [loadActions])

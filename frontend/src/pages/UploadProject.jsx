@@ -44,7 +44,7 @@ export default function UploadProject() {
       }
       const projectId = data.project?.id
       localStorage.setItem('opsforge_last_project_id', projectId)
-      navigate(`/app/projects/${projectId}/analysis`)
+      void navigate(`/app/projects/${projectId}/analysis`)
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Project upload failed'))
     } finally {

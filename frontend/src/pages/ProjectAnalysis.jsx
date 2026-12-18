@@ -13,7 +13,7 @@ function CodeBlock({ value }) {
 }
 
 function fileTypeLabel(fileType = 'other') {
-  return fileType.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+  return fileType.replaceAll('_', ' ').replaceAll(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
 export default function ProjectAnalysis() {
@@ -74,7 +74,7 @@ export default function ProjectAnalysis() {
     try {
       await projectAnalyzerApi.generateFromAnalysis(projectId, { selected_file_paths: selectedFilePaths, project_profile: profile })
       localStorage.setItem('opsforge_last_project_id', projectId)
-      navigate('/app/generated-files')
+      void navigate('/app/generated-files')
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not generate DevOps files'))
     } finally {
@@ -302,7 +302,11 @@ export default function ProjectAnalysis() {
                           {options.map((option) => {
                             const checked = selectedFilePaths.includes(option.file_path)
                             return (
-                              <label key={option.file_path} className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 text-sm transition ${checked ? 'border-cyan-400/40 bg-cyan-400/10' : 'border-transparent hover:border-slate-700 hover:bg-slate-900'}`}>
+                              <label
+                                key={option.file_path}
+                                aria-label={option.file_name}
+                                className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 text-sm transition ${checked ? 'border-cyan-400/40 bg-cyan-400/10' : 'border-transparent hover:border-slate-700 hover:bg-slate-900'}`}
+                              >
                                 <input
                                   type="checkbox"
                                   checked={checked}
