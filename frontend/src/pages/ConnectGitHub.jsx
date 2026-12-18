@@ -57,7 +57,7 @@ export default function ConnectGitHub() {
       <div>
         <p className="text-sm text-cyan-300">Source control integration</p>
         <h1 className="page-title">Connect GitHub</h1>
-        <p className="page-description">Authorize OpsForge to create repositories and push generated DevOps files to your GitHub account.</p>
+        <p className="page-description">Authorize OpsForge to import projects and push generated files to their GitHub repositories.</p>
       </div>
 
       {message || callbackMessage ? <div className="rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message || callbackMessage}</div> : null}
@@ -65,7 +65,7 @@ export default function ConnectGitHub() {
       <Card>
         <CardHeader
           title="GitHub account"
-          description="Connect your GitHub account to create repositories and push generated DevOps files."
+          description="Connect your GitHub account to import repositories and push generated DevOps files."
           action={<Badge tone={status?.status === 'configured' ? 'green' : 'amber'}>{status?.status || 'not_connected'}</Badge>}
         />
         <CardContent>
@@ -89,7 +89,7 @@ export default function ConnectGitHub() {
               <div className="rounded-md border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-300">
                 <div className="flex gap-3">
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
-                  <p>GitHub will ask for repository, workflow, and package permissions so OpsForge can create repos and commit generated files.</p>
+                  <p>GitHub will ask for repository, workflow, and package permissions so OpsForge can import projects and commit generated files.</p>
                 </div>
               </div>
             </div>

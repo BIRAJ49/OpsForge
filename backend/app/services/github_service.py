@@ -1,12 +1,19 @@
 import logging
+from urllib.parse import quote
 
 import httpx
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
+from app.models.project_analysis import UploadedProject, UploadType
+from app.services.github_repo_analyzer_service import (
+    github_repo_parts,
+    validate_github_branch,
+)
 
 
 def repo_name(project: Project) -> str:
@@ -63,6 +70,9 @@ async def create_repo(
 ) -> dict:
     if not token:
         raise HTTPException(409, "Connect GitHub to continue")
+    if project.github_repo_url:
+        _, name = github_repo_parts(project.github_repo_url)
+        return {"status": "configured", "repo": name, "url": project.github_repo_url}
     name = repo_name(project)
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
@@ -76,29 +86,53 @@ async def create_repo(
     return {"status": "configured", "repo": name, "url": project.github_repo_url}
 
 
+def project_repository(db: Session, project: Project) -> tuple[str | None, str | None]:
+    # Older pushes could replace the project's URL. The import still identifies the source.
+    source = db.scalar(
+        select(UploadedProject)
+        .where(
+            UploadedProject.project_id == project.id,
+            UploadedProject.upload_type == UploadType.github,
+            UploadedProject.github_repo_url.is_not(None),
+        )
+        .order_by(UploadedProject.id.desc())
+        .limit(1)
+    )
+    if source:
+        return source.github_repo_url, source.branch_name
+    return project.github_repo_url, None
+
+
 async def push_files(
-    db: Session,
-    project: Project,
+    repo_url: str,
     files: list[GeneratedFile],
     token: str | None,
-    github_username: str | None = None,
+    branch_name: str | None = None,
 ) -> dict:
     if not token:
         raise HTTPException(409, "Connect GitHub to continue")
-    repo = repo_name(project)
-    owner = repo_owner(github_username)
+    owner, repo = github_repo_parts(repo_url)
+    base_url = f"https://api.github.com/repos/{owner}/{repo}"
+    branch = validate_github_branch(branch_name)
     async with httpx.AsyncClient(timeout=30) as client:
-        read_ref_url = f"https://api.github.com/repos/{owner}/{repo}/git/ref/heads/{settings.GITHUB_DEFAULT_BRANCH}"
-        update_ref_url = f"https://api.github.com/repos/{owner}/{repo}/git/refs/heads/{settings.GITHUB_DEFAULT_BRANCH}"
-        last_commit_sha = ""
-        for attempt in range(3):
+        if not branch:
+            repository = await client.get(base_url, headers=github_headers(token))
+            if repository.status_code != 200:
+                raise _upstream_failure("read repository", repository.status_code)
+            branch = validate_github_branch(repository.json().get("default_branch"))
+            if not branch:
+                raise HTTPException(409, "GitHub repository has no default branch")
+        branch_path = quote(branch, safe="/")
+        read_ref_url = f"{base_url}/git/ref/heads/{branch_path}"
+        update_ref_url = f"{base_url}/git/refs/heads/{branch_path}"
+        for _ in range(3):
             ref_resp = await client.get(read_ref_url, headers=github_headers(token))
             if ref_resp.status_code != 200:
                 raise _upstream_failure("ref", ref_resp.status_code)
 
             base_commit_sha = ref_resp.json()["object"]["sha"]
             commit_resp = await client.get(
-                f"https://api.github.com/repos/{owner}/{repo}/git/commits/{base_commit_sha}",
+                f"{base_url}/git/commits/{base_commit_sha}",
                 headers=github_headers(token),
             )
             if commit_resp.status_code != 200:
@@ -108,7 +142,7 @@ async def push_files(
             tree_items = []
             for file in files:
                 blob_resp = await client.post(
-                    f"https://api.github.com/repos/{owner}/{repo}/git/blobs",
+                    f"{base_url}/git/blobs",
                     headers=github_headers(token),
                     json={"content": file.content, "encoding": "utf-8"},
                 )
@@ -124,7 +158,7 @@ async def push_files(
                 )
 
             tree_resp = await client.post(
-                f"https://api.github.com/repos/{owner}/{repo}/git/trees",
+                f"{base_url}/git/trees",
                 headers=github_headers(token),
                 json={"base_tree": base_tree_sha, "tree": tree_items},
             )
@@ -132,7 +166,7 @@ async def push_files(
                 raise _upstream_failure("tree", tree_resp.status_code)
 
             new_commit_resp = await client.post(
-                f"https://api.github.com/repos/{owner}/{repo}/git/commits",
+                f"{base_url}/git/commits",
                 headers=github_headers(token),
                 json={
                     "message": "OpsForge: add generated DevOps files",
@@ -152,27 +186,17 @@ async def push_files(
                 return {
                     "status": "configured",
                     "repo": repo,
+                    "repo_url": f"https://github.com/{owner}/{repo}",
+                    "branch": branch,
                     "files_pushed": len(files),
                     "files_total": len(files),
                 }
-            last_commit_sha = new_commit_resp.json()["sha"]
+            if update_resp.status_code == 403:
+                break
+            if update_resp.status_code not in (409, 422):
+                raise _upstream_failure("update branch", update_resp.status_code)
 
-        if last_commit_sha:
-            force_resp = await client.patch(
-                update_ref_url,
-                headers=github_headers(token),
-                json={"sha": last_commit_sha, "force": True},
-            )
-            if force_resp.status_code == 200:
-                return {
-                    "status": "configured",
-                    "repo": repo,
-                    "files_pushed": len(files),
-                    "files_total": len(files),
-                }
-            raise _upstream_failure("update branch", force_resp.status_code)
-
-    raise HTTPException(502, "GitHub branch update failed")
+    raise HTTPException(409, "GitHub branch update rejected")
 
 
 async def create_gitops_repo(

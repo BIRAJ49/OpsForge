@@ -36,12 +36,17 @@ def test_repository_create_checks_upstream_result(monkeypatch):
     remote.post.return_value = httpx.Response(201)
     result = asyncio.run(github.create_repo(None, project, "test", "example"))
     assert result["status"] == "configured"
+    remote.post.reset_mock()
+    assert asyncio.run(github.create_repo(None, project, "test", "example")) == result
+    remote.post.assert_not_awaited()
+    project.github_repo_url = None
     remote.post.return_value = httpx.Response(422, text="internal diagnostic")
     remote.get.return_value = httpx.Response(200)
     assert (
         asyncio.run(github.create_repo(None, project, "test", "example"))["status"]
         == "configured"
     )
+    project.github_repo_url = None
     remote.get.return_value = httpx.Response(404)
     with pytest.raises(HTTPException) as err:
         asyncio.run(github.create_repo(None, project, "test", "example"))
@@ -71,7 +76,7 @@ def test_push_stops_on_failed_upstream_operation(monkeypatch):
     session = AsyncMock()
     remote = session.__aenter__.return_value
     monkeypatch.setattr(github.httpx, "AsyncClient", lambda **kwargs: session)
-    project = SimpleNamespace(name="example")
+    repo_url = "https://github.com/organization/existing"
     files = [SimpleNamespace(file_path="Dockerfile", content="FROM scratch")]
     replies = [
         httpx.Response(200, json={"object": {"sha": "base"}}),
@@ -91,12 +96,178 @@ def test_push_stops_on_failed_upstream_operation(monkeypatch):
         remote.get.side_effect = respond
         remote.post.side_effect = respond
         with pytest.raises(HTTPException) as err:
-            asyncio.run(github.push_files(None, project, files, "test", "example"))
+            asyncio.run(github.push_files(repo_url, files, "test", "feature/ops"))
         assert err.value.detail == "GitHub operation failed"
     responses = iter(replies)
     remote.patch.return_value = httpx.Response(200)
-    result = asyncio.run(github.push_files(None, project, files, "test", "example"))
+    result = asyncio.run(github.push_files(repo_url, files, "test", "feature/ops"))
     assert result["files_pushed"] == 1
+    assert result["repo_url"] == repo_url
+    assert result["branch"] == "feature/ops"
+    assert (
+        remote.get.call_args_list[-2]
+        .args[0]
+        .endswith("/organization/existing/git/ref/heads/feature/ops")
+    )
+    assert remote.patch.call_args.kwargs["json"]["force"] is False
+
+
+def test_push_uses_existing_repo_default_branch_and_never_force_updates(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import httpx
+    import pytest
+    from fastapi import HTTPException
+    from app.services import github_service as github
+
+    session = AsyncMock()
+    remote = session.__aenter__.return_value
+    monkeypatch.setattr(github.httpx, "AsyncClient", lambda **kwargs: session)
+    remote.get.side_effect = [
+        httpx.Response(200, json={"default_branch": "trunk"}),
+        *[
+            response
+            for _ in range(3)
+            for response in (
+                httpx.Response(200, json={"object": {"sha": "base"}}),
+                httpx.Response(200, json={"tree": {"sha": "tree"}}),
+            )
+        ],
+    ]
+    remote.post.return_value = httpx.Response(201, json={"sha": "generated"})
+    remote.patch.return_value = httpx.Response(409)
+    repo_url = "https://github.com/organization/existing.git/"
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(
+            github.push_files(
+                repo_url,
+                [SimpleNamespace(file_path="Dockerfile", content="FROM scratch")],
+                "test",
+            )
+        )
+
+    assert err.value.status_code == 409
+    api_url = "https://api.github.com/repos/organization/existing"
+    assert remote.get.call_args_list[0].args[0] == api_url
+    assert remote.patch.await_count == 3
+    for call in remote.patch.call_args_list:
+        assert call.args[0] == f"{api_url}/git/refs/heads/trunk"
+        assert call.kwargs["json"]["force"] is False
+    for call in remote.post.call_args_list:
+        assert call.args[0].startswith(f"{api_url}/git/")
+
+
+def test_push_keeps_files_and_recovers_original_import_repository(
+    client, admin_token, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from app.api.routes import github
+    from app.core.database import SessionLocal
+    from app.models.project import Project
+    from app.models.project_analysis import UploadedProject, UploadStatus, UploadType
+
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    project = client.post(
+        "/api/projects",
+        headers=headers,
+        json={
+            "name": "Local name",
+            "app_type": "backend",
+            "deployment_type": "docker",
+            "environment": "dev",
+        },
+    ).json()["data"]
+    base = f"/api/projects/{project['id']}"
+    monkeypatch.setattr(github, "get_user_secret", lambda *args: "test")
+    push = AsyncMock()
+    monkeypatch.setattr(github.github_service, "push_files", push)
+
+    endpoint = f"{base}/github/push-generated-files"
+    assert (
+        client.post(endpoint, headers=headers).json()["error_code"]
+        == "GITHUB_NO_GENERATED_FILES"
+    )
+    generation = client.post(
+        f"{base}/generate", headers=headers, json={"selected_file_paths": ["README.md"]}
+    )
+    assert generation.status_code == 200
+    files = generation.json()["data"]
+    assert (
+        client.post(endpoint, headers=headers).json()["error_code"]
+        == "GITHUB_REPO_REQUIRED"
+    )
+    invalid = client.post(
+        endpoint,
+        headers=headers,
+        json={"github_repo_url": "https://example.com/team/source"},
+    )
+    assert invalid.json()["error_code"] == "GITHUB_REPO_INVALID"
+    push.assert_not_awaited()
+
+    existing_repo = "https://github.com/team/original"
+    push.return_value = {
+        "status": "configured",
+        "repo_url": existing_repo,
+        "branch": "trunk",
+        "files_pushed": 1,
+    }
+    assert (
+        client.post(
+            endpoint, headers=headers, json={"github_repo_url": existing_repo}
+        ).status_code
+        == 200
+    )
+    assert push.call_args.args[0] == existing_repo
+    assert push.call_args.args[3] is None
+    assert (
+        client.get(base, headers=headers).json()["data"]["github_repo_url"]
+        == existing_repo
+    )
+
+    # A prior publish could replace the project's link while retaining its import record.
+    source_url = "https://github.com/team/source"
+    with SessionLocal() as db:
+        saved = db.get(Project, project["id"])
+        saved.github_repo_url = "https://github.com/user/generated-repo"
+        db.add(
+            UploadedProject(
+                project_id=saved.id,
+                owner_id=saved.owner_id,
+                upload_type=UploadType.github,
+                github_repo_url=source_url,
+                branch_name="delivery/dev",
+                status=UploadStatus.analyzed,
+            )
+        )
+        db.commit()
+    overwrite = client.post(
+        endpoint,
+        headers=headers,
+        json={"github_repo_url": "https://github.com/user/generated-repo"},
+    )
+    assert overwrite.json()["error_code"] == "GITHUB_REPO_MISMATCH"
+    push.return_value = {
+        "status": "configured",
+        "repo_url": source_url,
+        "branch": "delivery/dev",
+        "files_pushed": 1,
+    }
+    assert (
+        client.post(endpoint, headers=headers).json()["data"]["repo_url"] == source_url
+    )
+    assert push.call_args.args[0] == source_url
+    assert push.call_args.args[3] == "delivery/dev"
+    assert (
+        client.get(base, headers=headers).json()["data"]["github_repo_url"]
+        == source_url
+    )
+    assert (
+        client.get(f"{base}/generated-files", headers=headers).json()["data"] == files
+    )
+    assert len(client.get("/api/projects", headers=headers).json()["data"]) == 1
 
 
 def test_oauth_unavailable_and_invalid_state(client, admin_token, monkeypatch):

@@ -48,6 +48,12 @@ def register_exception_handlers(app: FastAPI) -> None:
             response = error_response(
                 "Connect GitHub to continue", "GITHUB_CONNECTION_REQUIRED", 409
             )
+        elif exc.status_code == 409 and exc.detail == "GitHub branch update rejected":
+            response = error_response(
+                "GitHub rejected the branch update. Check the branch permissions and try again.",
+                "GITHUB_BRANCH_UPDATE_REJECTED",
+                409,
+            )
         else:
             response = status_error(exc.status_code)
         for name, value in (exc.headers or {}).items():
