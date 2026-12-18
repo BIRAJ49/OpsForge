@@ -1,4 +1,5 @@
 import json
+import time
 from secrets import token_urlsafe
 from unittest.mock import Mock
 
@@ -343,3 +344,18 @@ def test_dockerfile_copy_and_semver_helpers():
         )
         is None
     )
+
+
+def test_generated_file_refinement_stops_at_the_deadline(monkeypatch, configured):
+    post = Mock(return_value=response({"content": "FROM scratch"}))
+    monkeypatch.setattr(ai.httpx, "post", post)
+    diagnostics = {}
+
+    expired = time.monotonic() - 1
+    assert ai.suggest_generated_file_content(SPEC, {}, {}, diagnostics, expired) is None
+    assert post.call_count == 0
+    assert diagnostics["last_error"] == ai.AI_TIME_BUDGET_EXCEEDED
+
+    soon = time.monotonic() + 5
+    assert ai.suggest_generated_file_content(SPEC, {}, {}, diagnostics, soon)
+    assert post.call_args.kwargs["timeout"] <= 5

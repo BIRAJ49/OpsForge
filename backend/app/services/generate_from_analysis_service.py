@@ -1,4 +1,6 @@
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
@@ -10,7 +12,11 @@ from app.core.config import settings
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.models.project_analysis import ProjectAnalysis
-from app.services.ai_service import suggest_generated_file_content
+from app.services.ai_service import (
+    AI_TIME_BUDGET_EXCEEDED,
+    AI_UNAVAILABLE,
+    suggest_generated_file_content,
+)
 from app.services.namespace_service import user_app_namespace
 
 POSTGRES_PASSWORD_VAR = "POSTGRES_PASSWORD"
@@ -371,21 +377,61 @@ def _ai_refine_specs(
         "risk_score": analysis.risk_score,
         "security_warnings": (analysis.security_warnings or [])[:12],
     }
-    refined_specs = []
-    diagnostics = []
-    for spec in specs:
-        file_diagnostics: dict = {"file_path": spec["file_path"]}
-        refined = suggest_generated_file_content(
-            spec, project_context, analysis_context, file_diagnostics
-        )
-        diagnostics.append(file_diagnostics)
-        refined_specs.append(refined or spec)
+    refined_specs, diagnostics = _refine_within_budget(
+        specs, project_context, analysis_context
+    )
     if diagnostics:
         analysis.analysis_json = {
             **(analysis.analysis_json or {}),
             "generated_files_ai": diagnostics,
         }
     return refined_specs
+
+
+def _refine_within_budget(
+    specs: list[dict[str, str]], project_context: dict, analysis_context: dict
+) -> tuple[list[dict[str, str]], list[dict]]:
+    """Refine files concurrently, keeping the template for any file the AI misses.
+
+    The whole request has to answer before the ingress gateway timeout, so every
+    model call shares one deadline instead of each file getting its own retries.
+    """
+    if not specs:
+        return [], []
+    budget = max(settings.AI_GENERATION_BUDGET_SECONDS, 1)
+    deadline = time.monotonic() + budget
+    file_diagnostics = [{"file_path": spec["file_path"]} for spec in specs]
+    workers = min(max(settings.AI_GENERATION_CONCURRENCY, 1), len(specs))
+    executor = ThreadPoolExecutor(max_workers=workers)
+    futures = [
+        executor.submit(
+            suggest_generated_file_content,
+            spec,
+            project_context,
+            analysis_context,
+            entry,
+            deadline,
+        )
+        for spec, entry in zip(specs, file_diagnostics)
+    ]
+    wait(futures, timeout=budget + 1)
+    executor.shutdown(wait=False, cancel_futures=True)
+    refined_specs = []
+    diagnostics = []
+    for spec, future, entry in zip(specs, futures, file_diagnostics):
+        if not future.done() or future.cancelled():
+            # The worker may still be writing to `entry`, so do not read it.
+            refined_specs.append(spec)
+            diagnostics.append(
+                {"file_path": spec["file_path"], "last_error": AI_TIME_BUDGET_EXCEEDED}
+            )
+        elif future.exception() is not None:
+            refined_specs.append(spec)
+            diagnostics.append({**entry, "last_error": AI_UNAVAILABLE})
+        else:
+            refined_specs.append(future.result() or spec)
+            diagnostics.append(dict(entry))
+    return refined_specs, diagnostics
 
 
 def _file(

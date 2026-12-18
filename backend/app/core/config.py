@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     AI_PROVIDER: str = "rule_based"
     AI_ENABLED: bool = False
     AI_REQUEST_TIMEOUT_SECONDS: int = 30
+    AI_GENERATION_BUDGET_SECONDS: int = 40
+    AI_GENERATION_CONCURRENCY: int = 4
     AI_MODEL_BASE_URL: str = "http://127.0.0.1:8081/v1"
     AI_MODEL_NAME: str = "opsforge-sft"
     AI_MODEL_API_KEY: str | None = None
