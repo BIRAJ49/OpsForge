@@ -265,7 +265,7 @@ def test_fastapi_root_backend_with_vite_frontend(tmp_path):
 
     workflow = files[".github/workflows/ci-cd.yml"]
     assert "file: frontend/Dockerfile" in workflow
-    assert "VITE_API_URL=http://api.photo-video-sharing-api.local" in workflow
+    assert "VITE_API_URL=//api.photo-video-sharing-api.local" in workflow
 
     # SQLite keeps data in the container: one replica, no autoscaler.
     deployment = _yaml_documents(files["k8s/backend-deployment.yaml"])[0]

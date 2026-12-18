@@ -726,7 +726,8 @@ def _workflow(plan: _Plan) -> str:
         "          password: ${{ secrets.GITHUB_TOKEN }}",
     ]
     for component in plan.components:
-        build_args = {name: f"http://{plan.api_host}" for name in component.build_args}
+        # Protocol-relative, so the browser uses the page's own scheme (http now, https once TLS is added).
+        build_args = {name: f"//{plan.api_host}" for name in component.build_args}
         repository = component.image.rsplit(":", 1)[0]
         if component.role == "backend" and plan.framework == "Django":
             lines += [

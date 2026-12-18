@@ -459,7 +459,11 @@ def _python_version(root: Path, backend_dir: Path) -> str:
         ).get("python")
         if isinstance(requirement, str):
             return _version_for_requirement(requirement)
-    return "%d.%d" % DEFAULT_PYTHON_VERSION
+    return _format_version(DEFAULT_PYTHON_VERSION)
+
+
+def _format_version(version: tuple[int, int]) -> str:
+    return f"{version[0]}.{version[1]}"
 
 
 def _version_tuple(value: str) -> tuple[int, int] | None:
@@ -476,7 +480,7 @@ def _version_for_requirement(requirement: str) -> str:
         if version is None:
             continue
         if operator == "==":
-            return "%d.%d" % version
+            return _format_version(version)
         if operator == "<":
             highest = (3, version[1] - 1)
         elif operator == "<=":
@@ -486,7 +490,7 @@ def _version_for_requirement(requirement: str) -> str:
     chosen = max(lower or DEFAULT_PYTHON_VERSION, DEFAULT_PYTHON_VERSION)
     if highest and chosen > highest:
         chosen = max(highest, lower) if lower else highest
-    return "%d.%d" % chosen
+    return _format_version(chosen)
 
 
 def _module_name(path: Path, base: Path) -> str | None:
