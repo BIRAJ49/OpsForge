@@ -194,7 +194,9 @@ def test_stack_detector_rule_coverage(tmp_path: Path):
     (tmp_path / "backend" / "requirements.txt").write_text(
         "fastapi\nsqlalchemy\npsycopg2\nredis\n"
     )
-    (tmp_path / "backend" / "main.py").write_text("from fastapi import FastAPI\n")
+    (tmp_path / "backend" / "main.py").write_text(
+        "from fastapi import FastAPI\nPORT=8080\nport: 3000\n"
+    )
     result = detect_project(tmp_path)
     assert "React" in result["detected_stack"]
     assert "FastAPI" in result["detected_stack"]
@@ -202,6 +204,7 @@ def test_stack_detector_rule_coverage(tmp_path: Path):
     assert "Redis" in result["detected_cache"]
     assert result["detected_ports"]["frontend"] == 5173
     assert result["detected_ports"]["backend"] == 8000
+    assert result["detected_ports"]["detected"] == 8080
 
 
 def test_secret_masking():

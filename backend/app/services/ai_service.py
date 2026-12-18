@@ -37,7 +37,32 @@ DOCKER_EXPOSE = re.compile(r"(?im)^[ \t]*EXPOSE[ \t]+([^\r\n#]+)")
 DOCKER_NPM_CI = re.compile(
     r'(?im)^[ \t]*RUN[ \t]+(?:npm[ \t]+ci\b|\[\s*"npm"\s*,\s*"ci")'
 )
-SEMVER = re.compile(r"(?<![.\d])\d+\.\d+\.\d+(?:-[\w-]+(?:\.[\w-]+)*)?(?!\d|\.\d)")
+DOCKER_COPY_LINE = re.compile(r"(?i)^[ \t]*(?:COPY|ADD)[ \t]+\S")
+SEMVER_CANDIDATE = re.compile(r"(?<![.\d])\d+(?:\.\d+)+(?:-[\w-]+(?:\.[\w-]+)*)?")
+NAMESPACE_MANIFEST_PATH = "k8s/namespace.yaml"
+
+
+def _semver_tokens(text: str) -> set[str]:
+    return {
+        match
+        for match in SEMVER_CANDIDATE.findall(text)
+        if match.partition("-")[0].count(".") == 2
+    }
+
+
+def _rewrite_docker_copy_dot(content: str) -> str:
+    updated = []
+    for line in content.split("\n"):
+        carriage = "\r" if line.endswith("\r") else ""
+        body = line[:-1] if carriage else line
+        if (
+            len(body) > 2
+            and body.endswith((" .", "\t."))
+            and DOCKER_COPY_LINE.match(body[:-2])
+        ):
+            body = f"{body[:-1]}./"
+        updated.append(f"{body}{carriage}")
+    return "\n".join(updated)
 
 
 def sanitize_ai_text(value: str) -> str:
@@ -268,6 +293,67 @@ def _kubernetes_resource_ids(content: str) -> Counter[tuple[str, str, str, str]]
     return resources
 
 
+def _normalize_docker_file(
+    content: str, template: str, path: str, analysis: dict[str, Any]
+) -> str | None:
+    content = _rewrite_docker_copy_dot(content)
+    packages = analysis.get("node_packages", {})
+    package = packages.get(PurePosixPath(path).parent.as_posix())
+    if package is None:
+        return content
+    scripts = {
+        shell or exec_form for shell, exec_form in NODE_RUN_SCRIPT.findall(content)
+    }
+    expected_ports = set(" ".join(DOCKER_EXPOSE.findall(template)).split())
+    actual_ports = set(" ".join(DOCKER_EXPOSE.findall(content)).split())
+    if (
+        scripts.difference(package["scripts"])
+        or actual_ports != expected_ports
+        or (DOCKER_NPM_CI.search(template) and not DOCKER_NPM_CI.search(content))
+    ):
+        return None
+    return content
+
+
+def _valid_readme_file(content: str, template: str) -> bool:
+    declared_dependencies = template.partition("## Declared Node dependencies\n")[
+        2
+    ].partition("\n\n")[0]
+    return not (
+        "\\n" in content
+        or _semver_tokens(content).difference(_semver_tokens(template))
+        or not set(declared_dependencies.splitlines()).issubset(content.splitlines())
+    )
+
+
+def _normalize_kubernetes_file(
+    content: str,
+    template: str,
+    path: str,
+    diagnostics: dict[str, Any] | None,
+) -> str | None:
+    try:
+        expected = _kubernetes_resource_ids(template)
+        if not expected:
+            return None
+        actual = _kubernetes_resource_ids(content)
+        if actual != expected:
+            if path != NAMESPACE_MANIFEST_PATH or not _only_namespace_name_changed(
+                content, template
+            ):
+                return None
+            _set_diagnostics(diagnostics, namespace_name_corrected=True)
+            return template
+        if path == NAMESPACE_MANIFEST_PATH and yaml.safe_load(
+            content
+        ) != yaml.safe_load(template):
+            _set_diagnostics(diagnostics, namespace_metadata_reset=True)
+            return template
+    except (ValueError, yaml.YAMLError):
+        return None
+    return content
+
+
 def _normalize_generated_file(
     payload: dict[str, Any],
     fallback_spec: dict[str, str],
@@ -282,60 +368,15 @@ def _normalize_generated_file(
     file_type = fallback_spec["file_type"]
     path = fallback_spec["file_path"]
     if file_type == "docker":
-        content = re.sub(
-            r"(?im)^([ \t]*(?:COPY|ADD)[ \t]+[^\r\n]+[ \t])\.$", r"\1./", content
-        )
-        packages = analysis.get("node_packages", {})
-        package = packages.get(PurePosixPath(path).parent.as_posix())
-        if package is not None:
-            scripts = {
-                shell or exec_form
-                for shell, exec_form in NODE_RUN_SCRIPT.findall(content)
-            }
-            expected_ports = set(" ".join(DOCKER_EXPOSE.findall(template)).split())
-            actual_ports = set(" ".join(DOCKER_EXPOSE.findall(content)).split())
-            if (
-                scripts.difference(package["scripts"])
-                or actual_ports != expected_ports
-                or (
-                    DOCKER_NPM_CI.search(template) and not DOCKER_NPM_CI.search(content)
-                )
-            ):
-                return None
-    if file_type == "compose" and not _valid_compose(content, template):
+        content = _normalize_docker_file(content, template, path, analysis)
+    elif file_type == "compose" and not _valid_compose(content, template):
         return None
-    if path == "README.md":
-        declared_dependencies = template.partition("## Declared Node dependencies\n")[
-            2
-        ].partition("\n\n")[0]
-        if (
-            "\\n" in content
-            or set(SEMVER.findall(content)).difference(SEMVER.findall(template))
-            or not set(declared_dependencies.splitlines()).issubset(
-                content.splitlines()
-            )
-        ):
-            return None
-    if file_type == "kubernetes" and _provider() == "self_hosted":
-        try:
-            expected = _kubernetes_resource_ids(template)
-            if not expected:
-                return None
-            actual = _kubernetes_resource_ids(content)
-            if actual != expected:
-                if path != "k8s/namespace.yaml" or not _only_namespace_name_changed(
-                    content, template
-                ):
-                    return None
-                content = template
-                _set_diagnostics(diagnostics, namespace_name_corrected=True)
-            elif path == "k8s/namespace.yaml" and yaml.safe_load(
-                content
-            ) != yaml.safe_load(template):
-                content = template
-                _set_diagnostics(diagnostics, namespace_metadata_reset=True)
-        except (ValueError, yaml.YAMLError):
-            return None
+    elif path == "README.md" and not _valid_readme_file(content, template):
+        return None
+    elif file_type == "kubernetes" and _provider() == "self_hosted":
+        content = _normalize_kubernetes_file(content, template, path, diagnostics)
+    if content is None:
+        return None
     return {**fallback_spec, "content": content}
 
 
@@ -756,7 +797,7 @@ def suggest_generated_file_content(
             "Keep the template's Compose settings. Improve its comments without adding service fields. "
             "Use only environment variables and services already in the template."
         )
-    elif path == "k8s/namespace.yaml":
+    elif path == NAMESPACE_MANIFEST_PATH:
         user_prompt["constraints"].append(
             f"Return a single v1 Namespace with metadata.name exactly {project_context.get('namespace')}. "
             "Do not add labels or annotations. Keep the supplied manifest if it already specifies that namespace."

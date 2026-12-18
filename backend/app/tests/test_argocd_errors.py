@@ -28,7 +28,7 @@ def test_kubernetes_unavailable(monkeypatch):
         argo.list_applications_from_kubernetes,
         lambda: argo.create_or_update_application(project()),
         lambda: asyncio.run(argo.sync(project())),
-        lambda: asyncio.run(argo.refresh(project())),
+        lambda: argo.refresh(project()),
     ]:
         with pytest.raises(HTTPException) as err:
             operation()
@@ -56,15 +56,15 @@ def test_cluster_failures_and_refresh(monkeypatch):
     with pytest.raises(HTTPException):
         argo.create_or_update_application(project())
     with pytest.raises(HTTPException) as err:
-        asyncio.run(argo.refresh(project()))
+        argo.refresh(project())
     assert err.value.status_code == 502
     api.patch_namespaced_custom_object.side_effect = ApiException(status=404)
     with pytest.raises(HTTPException) as err:
-        asyncio.run(argo.refresh(project()))
+        argo.refresh(project())
     assert err.value.status_code == 404
     api.patch_namespaced_custom_object.side_effect = None
     assert argo.create_or_update_application(project())["status"] == "updated"
-    assert asyncio.run(argo.refresh(project()))["status"] == "pending"
+    assert argo.refresh(project())["status"] == "pending"
     api.list_namespaced_custom_object.side_effect = ApiException(status=500)
     with pytest.raises(HTTPException) as err:
         asyncio.run(argo.list_applications())
@@ -94,3 +94,83 @@ def test_http_api_fallback_and_sync(monkeypatch):
     assert err.value.status_code == 502
     client.post.return_value = httpx.Response(202)
     assert asyncio.run(argo.sync(project()))["status"] == "pending"
+
+
+def test_gitops_routes_delegate_to_argocd_service(client, admin_token, monkeypatch):
+    from app.api.routes import gitops
+
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    created = client.post(
+        "/api/projects",
+        headers=headers,
+        json={
+            "name": "gitops-route-test",
+            "app_type": "backend",
+            "deployment_type": "gitops",
+            "environment": "dev",
+        },
+    ).json()["data"]
+    project_id = created["id"]
+
+    monkeypatch.setattr(
+        gitops.argocd_service,
+        "list_applications",
+        AsyncMock(return_value={"mode": "kubernetes_crd", "items": []}),
+    )
+    monkeypatch.setattr(
+        gitops.argocd_service,
+        "create_or_update_application",
+        lambda _project, path="k8s": {"status": "updated", "path": path},
+    )
+    monkeypatch.setattr(
+        gitops.argocd_service,
+        "status",
+        AsyncMock(return_value={"sync_status": "Synced"}),
+    )
+    monkeypatch.setattr(
+        gitops.argocd_service,
+        "sync",
+        AsyncMock(return_value={"status": "pending"}),
+    )
+    monkeypatch.setattr(
+        gitops.argocd_service,
+        "refresh",
+        lambda _project: {"status": "pending"},
+    )
+    monkeypatch.setattr(
+        gitops.argocd_service,
+        "history",
+        lambda _project: [{"revision": "abc"}],
+    )
+
+    assert (
+        client.get("/api/gitops/applications", headers=headers).json()["data"]["mode"]
+        == "kubernetes_crd"
+    )
+    assert (
+        client.post(
+            f"/api/projects/{project_id}/gitops/application", headers=headers
+        ).json()["data"]["status"]
+        == "updated"
+    )
+    assert (
+        client.get(f"/api/projects/{project_id}/gitops/status", headers=headers).json()[
+            "data"
+        ]["sync_status"]
+        == "Synced"
+    )
+    assert (
+        client.post(f"/api/projects/{project_id}/gitops/sync", headers=headers).json()[
+            "data"
+        ]["status"]
+        == "pending"
+    )
+    assert (
+        client.post(
+            f"/api/projects/{project_id}/gitops/refresh", headers=headers
+        ).json()["data"]["status"]
+        == "pending"
+    )
+    assert client.get(
+        f"/api/projects/{project_id}/gitops/history", headers=headers
+    ).json()["data"] == [{"revision": "abc"}]

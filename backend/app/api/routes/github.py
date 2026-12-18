@@ -11,27 +11,9 @@ from app.services import github_service
 from app.services.audit_service import record_audit
 from app.services.generator_service import build_files
 from app.services.ghcr_service import project_images
-from app.services.github_repo_analyzer_service import github_repo_parts
 from app.services.integration_service import get_user_config_value, get_user_secret
 
 router = APIRouter(tags=["github-ghcr"])
-
-
-def _push_repository(linked_url: str | None, requested_url: str | None) -> str:
-    requested_url = (requested_url or "").strip()
-    if not requested_url:
-        if linked_url:
-            return linked_url
-        raise HTTPException(409, "GitHub repository is required")
-    try:
-        requested = github_repo_parts(requested_url)
-    except HTTPException as error:
-        raise HTTPException(400, "GitHub repository URL is invalid") from error
-    if linked_url and github_repo_parts(linked_url.lower()) != tuple(
-        part.lower() for part in requested
-    ):
-        raise HTTPException(409, "GitHub repository does not match project")
-    return linked_url or requested_url
 
 
 def _upgrade_legacy_workflow(
@@ -115,7 +97,16 @@ def push_target(
     )
 
 
-@router.get("/projects/{project_id}/github/branches")
+@router.get(
+    "/projects/{project_id}/github/branches",
+    responses={
+        400: {"description": "Invalid GitHub repository URL"},
+        404: {"description": "GitHub repository branches are unavailable"},
+        409: {
+            "description": "GitHub repository or connection is missing or mismatched"
+        },
+    },
+)
 async def push_branches(
     project_id: int,
     github_repo_url: str | None = Query(default=None, max_length=500),
@@ -125,14 +116,25 @@ async def push_branches(
 ):
     project = project_for_user(project_id, db, current_user)
     linked_url, _ = github_service.project_repository(db, project)
-    repo_url = _push_repository(linked_url, github_repo_url)
+    repo_url = github_service.resolve_push_repository(linked_url, github_repo_url)
     result = await github_service.list_branches(
         repo_url, get_user_secret(db, "github", current_user), page
     )
     return success_response("Repository branches loaded", result)
 
 
-@router.post("/projects/{project_id}/github/push-generated-files")
+@router.post(
+    "/projects/{project_id}/github/push-generated-files",
+    responses={
+        400: {
+            "description": "Invalid GitHub repository URL or missing branch selection"
+        },
+        404: {"description": "GitHub branch not found"},
+        409: {
+            "description": "GitHub connection, generated files, or repository conflict"
+        },
+    },
+)
 async def push_files(
     project_id: int,
     request: Request,
@@ -143,7 +145,7 @@ async def push_files(
     project = project_for_user(project_id, db, current_user)
     token = get_user_secret(db, "github", current_user)
     if not token:
-        raise HTTPException(409, "Connect GitHub to continue")
+        raise HTTPException(409, github_service.GITHUB_CONNECT_MESSAGE)
     db.refresh(project, with_for_update=True)
     files = list(
         db.scalars(select(GeneratedFile).where(GeneratedFile.project_id == project.id))
@@ -154,7 +156,7 @@ async def push_files(
         )
 
     linked_url, _ = github_service.project_repository(db, project)
-    repo_url = _push_repository(
+    repo_url = github_service.resolve_push_repository(
         linked_url, payload.github_repo_url if payload else None
     )
     if not payload or not (payload.branch_name or "").strip():
@@ -215,7 +217,7 @@ async def create_gitops_repo(
 
 
 @router.post("/projects/{project_id}/github/update-gitops-image")
-async def update_gitops_image(
+def update_gitops_image(
     project_id: int,
     image_tag: str = "latest",
     request: Request = None,
@@ -223,7 +225,7 @@ async def update_gitops_image(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
-    result = await github_service.update_gitops_image(
+    result = github_service.update_gitops_image(
         project, image_tag, get_user_secret(db, "github", current_user)
     )
     db.commit()

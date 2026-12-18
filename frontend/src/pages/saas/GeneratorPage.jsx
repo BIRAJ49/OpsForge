@@ -94,7 +94,7 @@ export default function GeneratorPage({ user }) {
       }
       project = await createBackendProject(project)
       saveProject(project)
-      navigate(`/result/${project.id}`)
+      void navigate(`/result/${project.id}`)
     } catch (error) {
       setNotice(apiErrorMessage(error, 'Could not generate project. Please try again.'))
     } finally {

@@ -65,13 +65,15 @@ const PROJECTS_KEY = 'opsforge_generated_projects'
 const GUEST_COUNT_KEY = 'opsforge_guest_generation_count'
 const GUEST_ID_KEY = 'opsforge_guest_id'
 
+let fallbackIdCounter = 0
+
 function createLocalId() {
   if (globalThis.crypto?.randomUUID) {
     return globalThis.crypto.randomUUID()
   }
   const randomPart = globalThis.crypto?.getRandomValues
     ? Array.from(globalThis.crypto.getRandomValues(new Uint32Array(2)), (value) => value.toString(36)).join('')
-    : Math.random().toString(36).slice(2)
+    : (++fallbackIdCounter).toString(36)
   return `${Date.now().toString(36)}-${randomPart}`
 }
 
