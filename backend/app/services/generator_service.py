@@ -10,7 +10,8 @@ from app.services.namespace_service import user_app_namespace
 def _image(
     project: Project, tag: str = "latest", github_username: str | None = None
 ) -> str:
-    owner = github_username or settings.GHCR_USERNAME
+    # Registry paths must be lowercase; GitHub logins are not.
+    owner = (github_username or settings.GHCR_USERNAME).lower()
     return f"ghcr.io/{owner}/{project.name}:{tag}"
 
 
@@ -136,7 +137,7 @@ def build_files(
             "file_name": "values.yaml",
             "file_path": "helm/values.yaml",
             "file_type": "helm",
-            "content": f"image:\n  repository: ghcr.io/{owner}/{app_name}\n  tag: latest\nnamespace: {namespace}\nreplicaCount: 2\nexistingSecret: {app_name}-secret\n",
+            "content": f"image:\n  repository: ghcr.io/{owner.lower()}/{app_name}\n  tag: latest\nnamespace: {namespace}\nreplicaCount: 2\nexistingSecret: {app_name}-secret\n",
         },
         {
             "file_name": "templates/deployment.yaml",
