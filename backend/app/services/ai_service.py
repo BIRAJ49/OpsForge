@@ -43,30 +43,29 @@ PRERELEASE_PART = re.compile(r"[0-9A-Za-z_-]+")
 NAMESPACE_MANIFEST_PATH = "k8s/namespace.yaml"
 
 
+def _read_prerelease(text: str, start: int) -> str | None:
+    if start >= len(text) or text[start] != "-":
+        return None
+    prerelease: list[str] = []
+    cursor = start + 1
+    while part := PRERELEASE_PART.match(text, cursor):
+        prerelease.append(part.group(0))
+        cursor = part.end()
+        if cursor >= len(text) or text[cursor] != ".":
+            break
+        cursor += 1
+    return ".".join(prerelease) if prerelease else None
+
+
 def _semver_tokens(text: str) -> set[str]:
     tokens: set[str] = set()
     for match in NUMBER_DOT_RUN.finditer(text):
         raw = match.group(0)
         core = raw.rstrip(".")
-        if core.startswith(".") or ".." in core:
+        if core.startswith(".") or ".." in core or len(core.split(".")) != 3:
             continue
-        parts = core.split(".")
-        if len(parts) != 3:
-            continue
-        token = core
-        pos = match.end()
-        if not raw.endswith(".") and pos < len(text) and text[pos] == "-":
-            prerelease: list[str] = []
-            cursor = pos + 1
-            while part := PRERELEASE_PART.match(text, cursor):
-                prerelease.append(part.group(0))
-                cursor = part.end()
-                if cursor >= len(text) or text[cursor] != ".":
-                    break
-                cursor += 1
-            if prerelease:
-                token = f"{core}-{'.'.join(prerelease)}"
-        tokens.add(token)
+        prerelease = None if raw.endswith(".") else _read_prerelease(text, match.end())
+        tokens.add(f"{core}-{prerelease}" if prerelease else core)
     return tokens
 
 
