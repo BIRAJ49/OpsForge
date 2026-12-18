@@ -132,6 +132,24 @@ def _destination_namespace(project: Project) -> str:
 
 def application_manifest(project: Project, path: str = "k8s") -> dict:
     name = app_name(project)
+    tenant_project = settings.ARGOCD_TENANT_PROJECT
+    source = {
+        "repoURL": _repo_url_for_project(project),
+        "targetRevision": settings.GITHUB_DEFAULT_BRANCH,
+        "path": path,
+    }
+    sync_policy: dict = {
+        "automated": {
+            "prune": settings.ARGOCD_PRUNE,
+            "selfHeal": settings.ARGOCD_SELF_HEAL,
+        }
+    }
+    if tenant_project != "default":
+        # A tenant project admits no cluster-scoped resources, so Argo CD creates the
+        # namespace itself. The generated k8s folder also holds a Namespace manifest.
+        sync_policy["syncOptions"] = ["CreateNamespace=true"]
+        if path.strip("/") == "k8s":
+            source["directory"] = {"exclude": "namespace.yaml"}
     return {
         "apiVersion": "argoproj.io/v1alpha1",
         "kind": "Application",
@@ -144,22 +162,13 @@ def application_manifest(project: Project, path: str = "k8s") -> dict:
             },
         },
         "spec": {
-            "project": "default",
-            "source": {
-                "repoURL": _repo_url_for_project(project),
-                "targetRevision": settings.GITHUB_DEFAULT_BRANCH,
-                "path": path,
-            },
+            "project": tenant_project,
+            "source": source,
             "destination": {
                 "server": "https://kubernetes.default.svc",
                 "namespace": _destination_namespace(project),
             },
-            "syncPolicy": {
-                "automated": {
-                    "prune": settings.ARGOCD_PRUNE,
-                    "selfHeal": settings.ARGOCD_SELF_HEAL,
-                }
-            },
+            "syncPolicy": sync_policy,
         },
     }
 

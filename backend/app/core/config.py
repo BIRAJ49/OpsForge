@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     ARGOCD_AUTO_SYNC: bool = True
     ARGOCD_PRUNE: bool = True
     ARGOCD_SELF_HEAL: bool = True
+    # Argo CD AppProject for registered user apps. Set it only once that project exists.
+    ARGOCD_TENANT_PROJECT: str = "default"
 
     AI_PROVIDER: str = "rule_based"
     AI_ENABLED: bool = False
