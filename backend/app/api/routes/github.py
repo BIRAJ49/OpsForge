@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -15,6 +15,23 @@ from app.services.github_repo_analyzer_service import github_repo_parts
 from app.services.integration_service import get_user_config_value, get_user_secret
 
 router = APIRouter(tags=["github-ghcr"])
+
+
+def _push_repository(linked_url: str | None, requested_url: str | None) -> str:
+    requested_url = (requested_url or "").strip()
+    if not requested_url:
+        if linked_url:
+            return linked_url
+        raise HTTPException(409, "GitHub repository is required")
+    try:
+        requested = github_repo_parts(requested_url)
+    except HTTPException as error:
+        raise HTTPException(400, "GitHub repository URL is invalid") from error
+    if linked_url and github_repo_parts(linked_url.lower()) != tuple(
+        part.lower() for part in requested
+    ):
+        raise HTTPException(409, "GitHub repository does not match project")
+    return linked_url or requested_url
 
 
 def _upgrade_legacy_workflow(
@@ -81,10 +98,38 @@ def push_target(
 ):
     project = project_for_user(project_id, db, current_user)
     repo_url, branch = github_service.project_repository(db, project)
+    file_count = db.scalar(
+        select(func.count(GeneratedFile.id)).where(
+            GeneratedFile.project_id == project.id
+        )
+    )
     return success_response(
         "Project push target loaded",
-        {"github_repo_url": repo_url, "branch_name": branch},
+        {
+            "github_repo_url": repo_url,
+            "branch_name": branch,
+            "project_name": project.name,
+            "environment": project.environment.value,
+            "file_count": file_count,
+        },
     )
+
+
+@router.get("/projects/{project_id}/github/branches")
+async def push_branches(
+    project_id: int,
+    github_repo_url: str | None = Query(default=None, max_length=500),
+    page: int = Query(default=1, ge=1),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    project = project_for_user(project_id, db, current_user)
+    linked_url, _ = github_service.project_repository(db, project)
+    repo_url = _push_repository(linked_url, github_repo_url)
+    result = await github_service.list_branches(
+        repo_url, get_user_secret(db, "github", current_user), page
+    )
+    return success_response("Repository branches loaded", result)
 
 
 @router.post("/projects/{project_id}/github/push-generated-files")
@@ -108,42 +153,21 @@ async def push_files(
             "Generate project files before pushing.", "GITHUB_NO_GENERATED_FILES", 409
         )
 
-    repo_url, branch = github_service.project_repository(db, project)
-    requested_url = (payload.github_repo_url or "").strip() if payload else ""
-    if not repo_url and not requested_url:
-        return error_response(
-            "Link an existing GitHub repository to push these files.",
-            "GITHUB_REPO_REQUIRED",
-            409,
-        )
-    if requested_url:
-        try:
-            requested = github_repo_parts(requested_url)
-        except HTTPException:
-            return error_response(
-                "Enter a GitHub repository URL such as https://github.com/owner/repo.",
-                "GITHUB_REPO_INVALID",
-            )
-        if repo_url and github_repo_parts(repo_url.lower()) != tuple(
-            part.lower() for part in requested
-        ):
-            return error_response(
-                "This project is already linked to a different repository.",
-                "GITHUB_REPO_MISMATCH",
-                409,
-            )
+    linked_url, _ = github_service.project_repository(db, project)
+    repo_url = _push_repository(
+        linked_url, payload.github_repo_url if payload else None
+    )
+    if not payload or not (payload.branch_name or "").strip():
+        raise HTTPException(400, "GitHub branch selection is required")
 
     github_username = get_user_config_value(db, "github", current_user, "login")
     _upgrade_legacy_workflow(project, files, github_username)
-    selected_branch = branch or None
-    if payload and payload.branch_name is not None:
-        selected_branch = payload.branch_name
     result = await github_service.push_files(
-        repo_url or requested_url,
+        repo_url,
         files,
         token,
-        selected_branch,
-        new_branch_name=payload.new_branch_name if payload else None,
+        payload.branch_name,
+        new_branch_name=payload.new_branch_name,
     )
     project.github_repo_url = result["repo_url"]
     ip, ua = request_meta(request)

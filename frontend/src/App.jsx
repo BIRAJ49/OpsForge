@@ -22,6 +22,7 @@ const AdminAuditLogs = lazy(() => import('./pages/admin/AdminAuditLogs'))
 const Overview = lazy(() => import('./pages/Overview'))
 const Projects = lazy(() => import('./pages/Projects'))
 const GeneratedFiles = lazy(() => import('./pages/GeneratedFiles'))
+const GitHubPush = lazy(() => import('./pages/GitHubPush'))
 const GeneratedFilePreview = lazy(() => import('./pages/GeneratedFilePreview'))
 const Deployments = lazy(() => import('./pages/Deployments'))
 const GitOps = lazy(() => import('./pages/GitOps'))
@@ -162,6 +163,7 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
           <Route path="/app/upload-project" element={<ProtectedRoute user={user} userOnly><UploadProject /></ProtectedRoute>} />
           <Route path="/app/project-analysis" element={<ProtectedRoute user={user} userOnly><ProjectAnalysis /></ProtectedRoute>} />
           <Route path="/app/projects/:projectId/analysis" element={<ProtectedRoute user={user} userOnly><ProjectAnalysis /></ProtectedRoute>} />
+          <Route path="/app/projects/:projectId/github/push" element={<ProtectedRoute user={user} userOnly><GitHubPush /></ProtectedRoute>} />
           <Route path="/app/devops-generator" element={<Navigate to="/app/project-analysis" replace />} />
           <Route path="/app/connect-github" element={<ProtectedRoute user={user}><ConnectGitHub /></ProtectedRoute>} />
           <Route path="/app/generated-files" element={<ProtectedRoute user={user} userOnly><GeneratedFiles /></ProtectedRoute>} />
