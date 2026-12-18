@@ -1024,13 +1024,67 @@ def _helm_specs(plan: _Plan) -> list[dict[str, str]]:
 # --- Argo CD and Terraform ----------------------------------------------------
 
 
+# Namespaced kinds an app may deploy. RBAC, NetworkPolicy and quota objects are left out
+# so the repository cannot widen its own access; Pod and ReplicaSet keep the Argo CD tree visible.
+ARGOCD_ALLOWED_KINDS = (
+    ("", "ConfigMap"),
+    ("", "Secret"),
+    ("", "Service"),
+    ("", "PersistentVolumeClaim"),
+    ("", "Pod"),
+    ("apps", "Deployment"),
+    ("apps", "StatefulSet"),
+    ("apps", "ReplicaSet"),
+    ("batch", "Job"),
+    ("batch", "CronJob"),
+    ("networking.k8s.io", "Ingress"),
+    ("autoscaling", "HorizontalPodAutoscaler"),
+    ("policy", "PodDisruptionBudget"),
+)
+
+
 def _argocd_application(plan: _Plan) -> str:
-    return (
-        f"apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: {plan.app}-{plan.env}\n  namespace: {settings.ARGOCD_NAMESPACE}\n"
-        f"spec:\n  project: default\n  source:\n    repoURL: {plan.repo_url}\n    targetRevision: HEAD\n    path: k8s\n"
-        f"  destination:\n    server: https://kubernetes.default.svc\n    namespace: {plan.namespace}\n"
-        "  syncPolicy:\n    automated:\n      prune: true\n      selfHeal: true\n    syncOptions:\n      - CreateNamespace=true\n"
-    )
+    name = f"{plan.app}-{plan.env}"
+    destination = {
+        "server": "https://kubernetes.default.svc",
+        "namespace": plan.namespace,
+    }
+    project = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "AppProject",
+        "metadata": {"name": name, "namespace": settings.ARGOCD_NAMESPACE},
+        "spec": {
+            "description": f"Limits {plan.app} to its own repository and namespace.",
+            "sourceRepos": [plan.repo_url],
+            "destinations": [destination],
+            # No cluster-scoped resources. CreateNamespace=true creates the namespace itself.
+            "clusterResourceWhitelist": [],
+            "namespaceResourceWhitelist": [
+                {"group": group, "kind": kind} for group, kind in ARGOCD_ALLOWED_KINDS
+            ],
+        },
+    }
+    application = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {"name": name, "namespace": settings.ARGOCD_NAMESPACE},
+        "spec": {
+            "project": name,
+            "source": {
+                "repoURL": plan.repo_url,
+                "targetRevision": "HEAD",
+                "path": "k8s",
+                # A Namespace is cluster-scoped, so the project would reject it.
+                "directory": {"exclude": "namespace.yaml"},
+            },
+            "destination": destination,
+            "syncPolicy": {
+                "automated": {"prune": True, "selfHeal": True},
+                "syncOptions": ["CreateNamespace=true"],
+            },
+        },
+    }
+    return yaml.safe_dump_all([project, application], sort_keys=False, width=1000)
 
 
 def _terraform_specs(plan: _Plan) -> list[dict[str, str]]:
@@ -1294,6 +1348,8 @@ def _guide(plan: _Plan) -> str:
         "k3d and k3s ship Traefik instead of ingress-nginx: install ingress-nginx, or change `ingressClassName` to `traefik`.\n\n"
         "## Argo CD\n\n"
         f"`argocd/application.yaml` syncs the `k8s/` folder of `{plan.repo_url}` into the `{plan.namespace}` namespace. If the repository is private, add it to Argo CD first.\n\n"
+        f"It also creates the `{plan.app}-{plan.env}` AppProject, which limits the app to this repository, the `{plan.namespace}` namespace and ordinary app resources. "
+        "It cannot create cluster-wide objects, RBAC rules or NetworkPolicies; add those through your platform setup instead.\n\n"
         "```bash\nkubectl apply -f argocd/application.yaml\n```\n\n"
         "## Helm\n\n"
         f"```bash\nhelm install {plan.app} ./helm --namespace {plan.namespace} --create-namespace\n```\n\n"
