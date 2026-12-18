@@ -31,6 +31,10 @@ class ProjectUpdate(BaseModel):
     auto_healing_enabled: bool | None = None
 
 
+class GitHubPushRequest(BaseModel):
+    github_repo_url: str | None = Field(default=None, max_length=500)
+
+
 class ProjectOut(BaseModel):
     id: int
     name: str

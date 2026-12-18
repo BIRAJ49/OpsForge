@@ -1,23 +1,13 @@
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { Eye, FileCode2, FolderGit2, GitBranch, Plus, Rocket, Trash2 } from 'lucide-react'
+import { Eye, FileCode2, FolderGit2, Plus, Rocket, Trash2 } from 'lucide-react'
+import { GitHubPushButton } from '../components/GitHubPushButton'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { projects } from '../data/mockData'
 import { api, unwrap, apiErrorMessage } from '../services/api'
 import './projects.css'
-
-function ConnectGitHubMessage({ text }) {
-  return (
-    <>
-      {text}{' '}
-      <Link to="/app/connect-github" className="font-semibold text-cyan-200 underline decoration-cyan-300/50 underline-offset-4 hover:text-white">
-        Connect GitHub
-      </Link>
-    </>
-  )
-}
 
 export default function Projects({ user, onLoginClick }) {
   const navigate = useNavigate()
@@ -78,39 +68,6 @@ export default function Projects({ user, onLoginClick }) {
       setMessage(`Deployment workflow recorded for ${row.name}`)
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not trigger deployment'))
-    }
-  }
-
-  const pushToGitHub = async (row) => {
-    if (!row.id) return
-    setMessage('')
-    try {
-      const repoResult = unwrap(await api.post(`/projects/${row.id}/github/create-repo`))
-      if (repoResult.status !== 'configured') {
-        setMessage(
-          repoResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
-            : 'GitHub repository was not created',
-        )
-        return
-      }
-      const pushResult = unwrap(await api.post(`/projects/${row.id}/github/push-generated-files`))
-      if (pushResult.status !== 'configured') {
-        setMessage(
-          pushResult.status === 'requires_connection'
-            ? <ConnectGitHubMessage text={'GitHub is not connected for this account.'} />
-            : 'Generated files were not pushed to GitHub',
-        )
-        return
-      }
-      const appResult = unwrap(await api.post(`/projects/${row.id}/gitops/application?path=k8s`))
-      setMessage(`Generated files pushed to GitHub for ${row.name}. Argo CD app ${appResult.app_name} ${appResult.status}.`)
-    } catch (error) {
-      const needsConnection = error.response?.data?.error_code === 'GITHUB_CONNECTION_REQUIRED'
-      const message = needsConnection
-        ? <ConnectGitHubMessage text="Connect your GitHub account to continue." />
-        : apiErrorMessage(error, 'Could not push the generated files')
-      setMessage(message)
     }
   }
 
@@ -181,7 +138,7 @@ export default function Projects({ user, onLoginClick }) {
                     <ButtonLink size="sm" icon={FileCode2} to="/app/generated-files" onClick={(event) => openFileGenerator(event, row)}>Generate</ButtonLink>
                     <ButtonLink size="sm" variant="secondary" icon={Eye} to={`/result/backend-${row.id}`} onClick={requireAuth}>View</ButtonLink>
                     <Button size="sm" variant="secondary" icon={Rocket} onClick={(event) => (requireAuth(event) ? deployProject(row) : null)}>Deploy</Button>
-                    <Button size="sm" variant="secondary" icon={GitBranch} title="Push generated files to GitHub" onClick={(event) => (requireAuth(event) ? pushToGitHub(row) : null)}>Push</Button>
+                    <GitHubPushButton size="sm" projectId={row.id} authorize={requireAuth} onMessage={setMessage} title="Push generated files to GitHub">Push</GitHubPushButton>
                     <Button size="sm" variant="danger" icon={Trash2} onClick={(event) => (requireAuth(event) ? deleteProject(row) : null)}>Delete</Button>
                   </div>
                 </div>

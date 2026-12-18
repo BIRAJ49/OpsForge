@@ -27,7 +27,7 @@ def _github_headers(token: str | None) -> dict[str, str]:
     return headers
 
 
-def _validated_branch(branch_name: str | None) -> str:
+def validate_github_branch(branch_name: str | None) -> str:
     raw_branch = branch_name or ""
     branch = raw_branch.strip()
     if not branch:
@@ -50,6 +50,17 @@ def _validated_branch(branch_name: str | None) -> str:
     if invalid:
         raise HTTPException(status_code=400, detail="GitHub branch name is invalid")
     return branch
+
+
+def github_repo_parts(repo_url: str) -> tuple[str, str]:
+    match = GITHUB_RE.fullmatch(repo_url)
+    if not match:
+        raise HTTPException(status_code=400, detail="GitHub repo URL is invalid")
+    owner, repo = match.groups()
+    repo = repo.removesuffix(".git")
+    if owner in {".", ".."} or repo in {"", ".", ".."}:
+        raise HTTPException(status_code=400, detail="GitHub repo URL is invalid")
+    return owner, repo
 
 
 def _archive_url(owner: str, repo: str, branch: str = "") -> str:
@@ -118,14 +129,8 @@ def clone_github_repo(
 ) -> Path:
     if not settings.ALLOW_GITHUB_IMPORT:
         raise HTTPException(status_code=403, detail="GitHub import is disabled")
-    match = GITHUB_RE.fullmatch(repo_url)
-    if not match:
-        raise HTTPException(status_code=400, detail="GitHub repo URL is invalid")
-    owner, repo = match.groups()
-    repo = repo.removesuffix(".git")
-    if owner in {".", ".."} or repo in {"", ".", ".."}:
-        raise HTTPException(status_code=400, detail="GitHub repo URL is invalid")
-    branch = _validated_branch(branch_name)
+    owner, repo = github_repo_parts(repo_url)
+    branch = validate_github_branch(branch_name)
     upload_root = Path(settings.UPLOAD_TEMP_DIR)
     upload_root.mkdir(parents=True, exist_ok=True)
     temp_dir = Path(tempfile.mkdtemp(prefix="analysis-", dir=upload_root))
