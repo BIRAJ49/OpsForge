@@ -41,6 +41,7 @@ DOCKER_COPY_LINE = re.compile(r"(?i)^[ \t]*(?:COPY|ADD)[ \t]+\S")
 NUMBER_DOT_RUN = re.compile(r"[0-9.]+")
 PRERELEASE_PART = re.compile(r"[0-9A-Za-z_-]+")
 NAMESPACE_MANIFEST_PATH = "k8s/namespace.yaml"
+GUIDE_PATHS = ("README.md", "DEPLOYMENT.md")
 
 
 def _semver_tokens(text: str) -> set[str]:
@@ -391,7 +392,7 @@ def _normalize_generated_file(
         content = _normalize_docker_file(content, template, path, analysis)
     elif file_type == "compose" and not _valid_compose(content, template):
         return None
-    elif path == "README.md" and not _valid_readme_file(content, template):
+    elif path in GUIDE_PATHS and not _valid_readme_file(content, template):
         return None
     elif file_type == "kubernetes" and _provider() == "self_hosted":
         content = _normalize_kubernetes_file(content, template, path, diagnostics)
@@ -822,7 +823,7 @@ def suggest_generated_file_content(
             f"Return a single v1 Namespace with metadata.name exactly {project_context.get('namespace')}. "
             "Do not add labels or annotations. Keep the supplied manifest if it already specifies that namespace."
         )
-    elif path == "README.md":
+    elif path in GUIDE_PATHS:
         user_prompt["constraints"].append(
             "Preserve the Declared Node dependencies section exactly. Use only versions supplied "
             "in the template. Do not invent measurements, project features, or deployment results."

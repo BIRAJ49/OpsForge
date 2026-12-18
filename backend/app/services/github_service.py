@@ -158,13 +158,17 @@ async def _commit_generated_files(
             }
         )
 
+    base_tree_sha = commit.json()["tree"]["sha"]
     tree = await client.post(
         f"{base_url}/git/trees",
         headers=headers,
-        json={"base_tree": commit.json()["tree"]["sha"], "tree": tree_items},
+        json={"base_tree": base_tree_sha, "tree": tree_items},
     )
     if tree.status_code not in (200, 201):
         raise _upstream_failure("tree", tree.status_code)
+    if tree.json()["sha"] == base_tree_sha:
+        # The branch already holds these exact files; an empty commit would only add noise.
+        return parent_sha
 
     generated_commit = await client.post(
         f"{base_url}/git/commits",
@@ -230,7 +234,7 @@ async def _push_to_existing_branch(
     headers: dict[str, str],
     branch_path: str,
     files: list[GeneratedFile],
-) -> None:
+) -> bool:
     for _ in range(3):
         parent_sha = await _branch_sha(
             client, f"{base_url}/git/ref/heads/{branch_path}", headers
@@ -240,13 +244,15 @@ async def _push_to_existing_branch(
         commit_sha = await _commit_generated_files(
             client, base_url, headers, parent_sha, files
         )
+        if commit_sha == parent_sha:
+            return False
         response = await client.patch(
             f"{base_url}/git/refs/heads/{branch_path}",
             headers=headers,
             json={"sha": commit_sha, "force": False},
         )
         if response.status_code == 200:
-            return
+            return True
         if response.status_code == 403:
             break
         if response.status_code not in (409, 422):
@@ -291,8 +297,9 @@ async def push_files(
                 new_branch,
                 files,
             )
+            changed = True
         else:
-            await _push_to_existing_branch(
+            changed = await _push_to_existing_branch(
                 client, base_url, headers, branch_path, files
             )
     return {
@@ -300,8 +307,9 @@ async def push_files(
         "repo": repo,
         "repo_url": f"https://github.com/{owner}/{repo}",
         "branch": new_branch or branch,
-        "files_pushed": len(files),
+        "files_pushed": len(files) if changed else 0,
         "files_total": len(files),
+        "changed": changed,
     }
 
 

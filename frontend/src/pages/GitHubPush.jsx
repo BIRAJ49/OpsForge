@@ -86,9 +86,12 @@ function PushDestination({ endpoint, project }) {
 
   if (result) {
     const branchPath = result.branch.split('/').map(encodeURIComponent).join('/')
+    const target = <a className="underline" href={`${result.repo_url}/tree/${branchPath}`} target="_blank" rel="noreferrer">{result.repo_url.replace('https://github.com/', '')} on {result.branch}</a>
     return (
       <output className="block rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm wrap-anywhere">
-        Pushed {result.files_pushed} {result.files_pushed === 1 ? 'file' : 'files'} to <a className="underline" href={`${result.repo_url}/tree/${branchPath}`} target="_blank" rel="noreferrer">{result.repo_url.replace('https://github.com/', '')} on {result.branch}</a>.
+        {result.changed === false
+          ? <>No changes: {target} already has these files, so nothing was committed.</>
+          : <>Pushed {result.files_pushed} {result.files_pushed === 1 ? 'file' : 'files'} to {target}.</>}
       </output>
     )
   }

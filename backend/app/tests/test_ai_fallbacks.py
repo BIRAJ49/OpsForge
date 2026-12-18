@@ -241,14 +241,18 @@ def test_postgres_compose_and_example_env_use_an_external_password():
         )
     }
     compose = yaml.safe_load(files["docker-compose.yml"])
+    password = "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
     postgres = compose["services"]["postgres"]["environment"]
-    assert postgres["POSTGRES_PASSWORD"] == "${POSTGRES_PASSWORD}"
-    assert postgres["POSTGRES_DB"] == "orchard-inventory"
-    assert files[".env.example"].splitlines() == [
-        "POSTGRES_PASSWORD=",
-        "DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/orchard-inventory",
+    assert postgres["POSTGRES_PASSWORD"] == password
+    assert postgres["POSTGRES_DB"] == "orchard_inventory"
+    assert compose["services"]["backend"]["environment"]["DATABASE_URL"] == (
+        f"postgresql://postgres:{password}@postgres:5432/orchard_inventory"
+    )
+    example = [
+        line for line in files[".env.example"].splitlines() if not line.startswith("#")
     ]
-    assert "set `POSTGRES_PASSWORD`" in files["README.md"]
+    assert example == ["POSTGRES_PASSWORD="]
+    assert "`POSTGRES_PASSWORD` is required" in files["README.md"]
 
 
 def test_generated_dockerfile_needs_declared_node_scripts(monkeypatch, self_hosted):

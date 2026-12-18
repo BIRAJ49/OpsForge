@@ -9,6 +9,7 @@ from app.models.generated_file import GeneratedFile
 from app.schemas.project import GitHubPushRequest
 from app.services import github_service
 from app.services.audit_service import record_audit
+from app.services.generate_from_analysis_service import WORKFLOW_MARKER
 from app.services.generator_service import build_files
 from app.services.ghcr_service import project_images
 from app.services.integration_service import get_user_config_value, get_user_secret
@@ -31,6 +32,9 @@ def _upgrade_legacy_workflow(
         return
     for file in files:
         if file.file_path != ".github/workflows/ci-cd.yml":
+            continue
+        # Analysis-generated workflows build the real images; never swap them for the starter.
+        if WORKFLOW_MARKER in file.content:
             continue
         legacy_manual_workflow = (
             "secrets.GHCR_USERNAME" in file.content
