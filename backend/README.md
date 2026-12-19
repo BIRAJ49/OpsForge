@@ -343,7 +343,16 @@ ARGOCD_APP_FORMAT={project-name}-{environment}
 ARGOCD_AUTO_SYNC=true
 ARGOCD_PRUNE=true
 ARGOCD_SELF_HEAL=true
+ARGOCD_TENANT_PROJECT=default
 ```
+
+`ARGOCD_TENANT_PROJECT` is the AppProject that registered user apps belong to.
+The cluster manifests define `opsforge-tenants` in
+`deploy/k8s/projects/opsforge-tenants.yaml`: it admits only GitHub sources, the
+`opsforge` and `opsforge-prod` namespaces and namespaced workload resources. With
+a project other than `default`, Argo CD creates the app namespace and skips the
+generated `k8s/namespace.yaml`. Create the AppProject before setting this value;
+Argo CD rejects apps whose project does not exist.
 
 If `ARGOCD_SERVER` and `ARGOCD_TOKEN` are not configured, Argo CD endpoints return `requires_token` or `not_connected`.
 
