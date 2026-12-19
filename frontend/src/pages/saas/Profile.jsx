@@ -1,62 +1,59 @@
-import { LogOut, Mail, ShieldCheck, UserRound, CalendarDays, FolderOpen } from 'lucide-react'
+import { LogOut } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
-import { Card, CardContent } from '../../components/ui/Card'
-import { Badge } from '../../components/ui/Badge'
+import { absoluteTime } from '../../utils/format'
 
 export default function Profile({ user, onLogout }) {
-  const createdAt = user.created_at ? new Date(user.created_at).toLocaleDateString() : 'Available after backend sync'
+  const admin = user.role === 'ADMIN'
+  const createdAt = absoluteTime(user.created_at) || 'Shown after your account syncs with the server'
   const initials = (user.name || user.email || 'U')
     .split(/\s+/)
     .map((part) => part[0])
     .join('')
     .slice(0, 2)
     .toUpperCase()
+  const details = [
+    ['Full name', user.name],
+    ['Email address', user.email],
+    ['Role', admin ? 'Platform admin' : 'User'],
+    ...(admin ? [] : [['Workspace', 'Projects, delivery and operations']]),
+    ['Account created', createdAt],
+  ]
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <section className="dashboard-hero">
+    <div className="mx-auto grid max-w-4xl gap-6">
+      <header className="page-intro mb-0 items-center">
         <div className="flex min-w-0 items-center gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-cyan-400/40 bg-cyan-400/10 text-lg font-bold text-cyan-100">
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-cyan-900 text-lg font-bold text-cyan-200" aria-hidden="true">
             {initials}
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="page-title">{user.name}</h1>
-              <Badge tone={user.role === 'ADMIN' ? 'purple' : 'cyan'}>{user.role}</Badge>
-            </div>
+          </span>
+          <div className="min-w-0">
+            <h1 className="page-title">{user.name}</h1>
             <p className="mt-1 break-all text-sm text-slate-400">{user.email}</p>
           </div>
         </div>
-        <Button variant="danger" icon={LogOut} onClick={onLogout}>Logout</Button>
+        <Button variant="secondary" icon={LogOut} onClick={onLogout}>Log out</Button>
+      </header>
+
+      <section className="ruled-panel" aria-labelledby="account-details-title">
+        <div className="border-b border-slate-800 px-5 py-4">
+          <h2 id="account-details-title" className="page-section-title">Account details</h2>
+        </div>
+        <dl className="divide-y divide-slate-800">
+          {details.map(([label, value]) => (
+            <div key={label} className="grid gap-1 px-5 py-3.5 sm:grid-cols-[13rem_minmax(0,1fr)] sm:items-baseline sm:gap-4">
+              <dt className="text-sm text-slate-400">{label}</dt>
+              <dd className="font-medium break-words text-white">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
-      <Card>
-        <CardContent className="p-0">
-          <div className="border-b border-slate-800 p-5">
-            <h2 className="text-lg font-semibold text-white">Account details</h2>
-            <p className="mt-1 text-sm text-slate-400">Basic profile information for your OpsForge account.</p>
-          </div>
-          <div className="divide-y divide-slate-800">
-            {[
-              [UserRound, 'Full name', user.name],
-              [Mail, 'Email address', user.email],
-              [ShieldCheck, 'Role', user.role],
-              ...(user.role === 'ADMIN' ? [] : [[FolderOpen, 'Workspace', 'Project operations']]),
-              [CalendarDays, 'Account created', createdAt],
-            ].map(([Icon, label, value]) => (
-              <div key={label} className="grid gap-3 p-5 sm:grid-cols-[220px_1fr] sm:items-center">
-                <div className="flex items-center gap-3 text-sm text-slate-400">
-                  <Icon className="h-4 w-4 text-cyan-300" />
-                  {label}
-                </div>
-                <div className="font-medium text-white">
-                  {label === 'Role' ? <Badge tone={user.role === 'ADMIN' ? 'purple' : 'cyan'}>{value}</Badge> : value}
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      {!admin && (
+        <p className="text-sm text-slate-400">
+          Need repository access for pushes? <Link className="font-semibold text-cyan-300 underline decoration-cyan-300/40 underline-offset-4 hover:decoration-cyan-300" to="/app/connect-github">Connect GitHub</Link>.
+        </p>
+      )}
     </div>
   )
 }

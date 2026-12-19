@@ -1,39 +1,44 @@
-import { ChevronRight, CircleDot } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { Card } from './Card'
+import { absoluteTime, relativeTime } from '../../utils/format'
 
-const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-
-export function DashboardMetric({ icon: Icon, label, value, detail, tone }) {
+export function StatStrip({ children, label }) {
   return (
-    <Card className="dashboard-metric">
-      <div className="dashboard-metric-heading">
-        <span className="dashboard-metric-icon" data-tone={tone}><Icon size={17} aria-hidden="true" /></span>
-        <h2>{label}</h2>
-      </div>
-      <p className="dashboard-metric-value">{value}</p>
-      {detail && <p className="dashboard-metric-detail">{detail}</p>}
-    </Card>
+    <dl className="stat-strip" aria-label={label}>
+      {children}
+    </dl>
   )
 }
 
-export function DashboardBars({ values, label }) {
+export function DashboardMetric({ label, value, detail, tone }) {
   return (
-    <div className="dashboard-bars" role="img" aria-label={`${label}. ${days.map((day, index) => `${day}: ${values[index]}`).join(', ')}`}>
-      {values.map((value, index) => (
-        <div className="dashboard-bar" key={days[index]} aria-hidden="true" title={`${days[index]}: ${value}`}>
-          <div className="dashboard-bar-track"><span className="dashboard-bar-fill" style={{ height: `${value}%` }} /></div>
-          <span className="dashboard-bar-label">{days[index].slice(0, 3)}</span>
-        </div>
-      ))}
+    <div className="dashboard-metric" data-tone={tone} data-kind={typeof value === 'number' || /^\d[\d,.]*$/.test(String(value)) ? 'figure' : 'text'}>
+      <dt>{label}</dt>
+      <dd className="dashboard-metric-value">{value}</dd>
+      {detail && <dd className="dashboard-metric-detail">{detail}</dd>}
     </div>
   )
 }
 
-export function DashboardLinks({ links }) {
+export function BarList({ items, label }) {
+  const max = Math.max(1, ...items.map(([, value]) => value))
   return (
-    <nav className="dashboard-link-list" aria-label="Quick actions">
-      {links.map(([label, to]) => <Link key={label} to={to}>{label}<ChevronRight size={16} aria-hidden="true" /></Link>)}
+    <dl className="bar-list" aria-label={label}>
+      {items.map(([name, value]) => (
+        <div key={name}>
+          <dt title={name}>{name}</dt>
+          <span className="bar-list-track" aria-hidden="true"><span className="bar-list-fill" style={{ width: `${(value / max) * 100}%` }} /></span>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function DashboardLinks({ links, label = 'Quick actions' }) {
+  return (
+    <nav className="dashboard-link-list" aria-label={label}>
+      {links.map(([text, to]) => <Link key={text} to={to}>{text}<ChevronRight size={16} aria-hidden="true" /></Link>)}
     </nav>
   )
 }
@@ -41,11 +46,10 @@ export function DashboardLinks({ links }) {
 export function DashboardActivity({ items }) {
   return (
     <ul className="dashboard-activity">
-      {items.map(([label, time, id]) => (
+      {items.map(({ id, label, time }) => (
         <li key={id || `${label}-${time}`}>
-          <CircleDot size={15} aria-hidden="true" />
-          <span>{label}</span>
-          {time && <span className="dashboard-activity-time">{time}</span>}
+          <span className="dashboard-activity-label">{label}</span>
+          {relativeTime(time) && <time className="dashboard-activity-time" dateTime={new Date(time).toISOString()} title={absoluteTime(time)}>{relativeTime(time)}</time>}
         </li>
       ))}
     </ul>

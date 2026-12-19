@@ -4,6 +4,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -12,13 +13,13 @@ import {
   YAxis,
 } from 'recharts'
 import { useEffect, useState } from 'react'
-import { Activity, AlertTriangle, Cpu, Database, FolderGit2, Rocket, ShieldCheck, Timer } from 'lucide-react'
-import { Card, CardContent } from '../components/ui/Card'
+import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { ChartCard } from '../components/ui/ChartCard'
 import { resourceUsageData } from '../data/mockData'
 import { api, unwrap } from '../services/api'
 
-const icons = [FolderGit2, Rocket, AlertTriangle, Activity, ShieldCheck, Cpu, Database, Timer]
+const tooltipStyle = { background: 'var(--forge-surface)', border: '1px solid var(--forge-rule)', borderRadius: 6 }
+const legendStyle = { fontSize: 13, color: 'var(--forge-muted)' }
 
 function normalizeMetricSeries(cpuData = [], memoryData = [], requestData = []) {
   if (!cpuData.length) return resourceUsageData
@@ -110,96 +111,83 @@ export default function Overview() {
   const latestProject = projects[0]
   const summaryCards = [
     { label: 'Projects', value: projects.length, delta: latestProject ? `Latest: ${latestProject.name}` : 'No projects yet' },
-    { label: 'Deploy Targets', value: new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size, delta: 'From saved projects' },
-    { label: 'Open Incidents', value: openIncidents.length, delta: `${incidents.length} total incidents` },
-    { label: 'Active Alerts', value: overview?.active_alerts ?? 0, delta: `Source: ${source}` },
-    { label: 'Security Issues', value: securityIssues, delta: `${failedScans.length} incomplete scans` },
-    { label: 'CPU Usage', value: `${overview?.cpu_usage ?? 0}%`, delta: 'Monitoring overview' },
-    { label: 'Memory Usage', value: `${overview?.memory_usage ?? 0}%`, delta: 'Monitoring overview' },
-    { label: 'API Latency', value: `${overview?.api_latency_ms ?? 0}ms`, delta: `${overview?.request_rate ?? 0} req/min` },
+    { label: 'Deploy targets', value: new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size, delta: 'From saved projects' },
+    { label: 'Open incidents', value: openIncidents.length, delta: `${incidents.length} total incidents` },
+    { label: 'Active alerts', value: overview?.active_alerts ?? 0, delta: `Source: ${source}` },
+    { label: 'Security issues', value: securityIssues, delta: `${failedScans.length} incomplete scans` },
+    { label: 'CPU usage', value: `${overview?.cpu_usage ?? 0}%`, delta: 'Monitoring overview' },
+    { label: 'Memory usage', value: `${overview?.memory_usage ?? 0}%`, delta: 'Monitoring overview' },
+    { label: 'API latency', value: `${overview?.api_latency_ms ?? 0}ms`, delta: `${overview?.request_rate ?? 0} req/min` },
   ]
 
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-sm text-cyan-300">Platform overview</p>
-        <h1 className="page-title">DevOps control plane</h1>
-        <p className="page-description">Live summary from projects, monitoring, incidents, and security scans.</p>
-      </div>
+    <div className="grid gap-6">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">Overview</h1>
+          <p className="page-description">Projects, monitoring, incidents and security scans in one summary.</p>
+        </div>
+        <p className="text-sm text-slate-400">Data source: <span className="font-semibold text-white">{source}</span></p>
+      </header>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {summaryCards.map((card, index) => {
-          const Icon = icons[index]
-          return (
-            <Card key={card.label} hover>
-              <CardContent>
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-sm text-slate-400">{card.label}</p>
-                    <p className="mt-2 text-3xl font-bold text-white">{card.value}</p>
-                    <p className="mt-2 text-xs text-slate-500">{card.delta}</p>
-                  </div>
-                  <div className="rounded-md border border-cyan-400/20 bg-cyan-400/10 p-2 text-cyan-200">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )
-        })}
-      </div>
-
-      <div className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">
-        Data source: {source}
-      </div>
+      <StatStrip label="Workspace summary">
+        {summaryCards.slice(0, 4).map((card) => <DashboardMetric key={card.label} label={card.label} value={card.value} detail={card.delta} />)}
+      </StatStrip>
+      <StatStrip label="Cluster summary">
+        {summaryCards.slice(4).map((card) => <DashboardMetric key={card.label} label={card.label} value={card.value} detail={card.delta} />)}
+      </StatStrip>
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <ChartCard title="Projects by Deployment Target" description="Saved project deployment types by environment">
+        <ChartCard title="Projects by deployment target" description="Saved project deployment types by environment">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={deploymentChart(projects)}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="group" />
               <YAxis />
-              <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
-              <Bar dataKey="gitops" stackId="deploy" fill="var(--forge-accent)" radius={[0, 0, 4, 4]} />
-              <Bar dataKey="kubernetes" stackId="deploy" fill="#7ec5e5" />
-              <Bar dataKey="docker" stackId="deploy" fill="#b5a1ea" />
-              <Bar dataKey="other" stackId="deploy" fill="#879989" radius={[4, 4, 0, 0]} />
+              <Tooltip contentStyle={tooltipStyle} />
+              <Legend wrapperStyle={legendStyle} />
+              <Bar dataKey="gitops" name="GitOps" stackId="deploy" fill="var(--series-1)" stroke="var(--forge-surface)" strokeWidth={2} />
+              <Bar dataKey="kubernetes" name="Kubernetes" stackId="deploy" fill="var(--series-2)" stroke="var(--forge-surface)" strokeWidth={2} />
+              <Bar dataKey="docker" name="Docker" stackId="deploy" fill="var(--series-3)" stroke="var(--forge-surface)" strokeWidth={2} />
+              <Bar dataKey="other" name="Other" stackId="deploy" fill="var(--series-other)" stroke="var(--forge-surface)" strokeWidth={2} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="CPU and Memory Usage" description="Cluster averages across production workloads">
+        <ChartCard title="CPU and memory usage" description="Cluster averages across production workloads">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={metricData}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="time" />
               <YAxis />
-              <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
-              <Area type="monotone" dataKey="cpu" stroke="#7ec5e5" fill="#7ec5e533" />
-              <Area type="monotone" dataKey="memory" stroke="#b5a1ea" fill="#b5a1ea33" />
+              <Tooltip contentStyle={tooltipStyle} />
+              <Legend wrapperStyle={legendStyle} />
+              <Area type="monotone" dataKey="cpu" name="CPU" stroke="var(--series-1)" strokeWidth={2} fill="var(--series-1)" fillOpacity={0.12} />
+              <Area type="monotone" dataKey="memory" name="Memory" stroke="var(--series-2)" strokeWidth={2} fill="var(--series-2)" fillOpacity={0.12} />
             </AreaChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Incidents by Severity" description="Open versus resolved incidents">
+        <ChartCard title="Incidents by severity" description="Open versus resolved incidents">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={incidentChart(incidents)}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="severity" />
               <YAxis />
-              <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
-              <Bar dataKey="open" fill="var(--forge-danger)" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="resolved" fill="#10b981" radius={[4, 4, 0, 0]} />
+              <Tooltip contentStyle={tooltipStyle} />
+              <Legend wrapperStyle={legendStyle} />
+              <Bar dataKey="open" name="Open" fill="var(--forge-danger)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="resolved" name="Resolved" fill="var(--metric-green)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Security Findings" description="Findings from recorded security scans">
+        <ChartCard title="Security findings" description="Findings from recorded security scans">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={securityChart(scans)}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="severity" />
               <YAxis />
-              <Tooltip contentStyle={{ background: 'var(--forge-surface)', border: '1px solid var(--forge-strong-rule)', borderRadius: 9 }} />
-              <Line dataKey="count" stroke="#f59e0b" strokeWidth={2} />
+              <Tooltip contentStyle={tooltipStyle} />
+              <Legend wrapperStyle={legendStyle} />
+              <Line dataKey="count" name="Findings" stroke="var(--series-1)" strokeWidth={2} dot={{ r: 4 }} />
             </LineChart>
           </ResponsiveContainer>
         </ChartCard>

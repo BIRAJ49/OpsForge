@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Badge } from '../../components/ui/Badge'
-import { Card, CardContent, CardHeader } from '../../components/ui/Card'
 import { Table } from '../../components/ui/Table'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
+import { absoluteTime, projectTypeLabel } from '../../utils/format'
+
+function repoName(url) {
+  try {
+    return new URL(url).pathname.replace(/^\/|\.git$/g, '') || url
+  } catch {
+    return url
+  }
+}
 
 export default function AdminProjects() {
   const [projects, setProjects] = useState([])
@@ -13,37 +20,40 @@ export default function AdminProjects() {
       try {
         setProjects(unwrap(await api.get('/admin/projects')) || [])
       } catch (error) {
-        setMessage(apiErrorMessage(error, 'Could not load user projects.'))
+        setMessage(apiErrorMessage(error, 'Projects could not be loaded. Check that the API is running, then reload.'))
       }
     }
     void loadProjects()
   }, [])
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <div>
-        <h1 className="page-title">User Projects</h1>
-        <p className="page-description">Read-only project visibility for platform administrators.</p>
-      </div>
-      {message ? <div className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">{message}</div> : null}
-      <Card>
-        <CardHeader title="Projects" description="Projects created by users across the platform. Admins can review ownership and deployment metadata without creating projects." />
-        <CardContent>
-          <Table
-            columns={[
-              { key: 'name', header: 'Project', render: (row) => <span className="font-medium text-slate-100">{row.name}</span> },
-              { key: 'owner_id', header: 'Owner ID' },
-              { key: 'deployment_type', header: 'Deployment', render: (row) => <Badge tone="cyan">{row.deployment_type}</Badge> },
-              { key: 'environment', header: 'Environment', render: (row) => <Badge tone={row.environment === 'prod' ? 'amber' : 'purple'}>{row.environment}</Badge> },
-              { key: 'namespace', header: 'Namespace' },
-              { key: 'github_repo_url', header: 'GitHub', render: (row) => row.github_repo_url ? <a className="text-cyan-300 hover:text-cyan-100" href={row.github_repo_url} target="_blank" rel="noreferrer">Open repo</a> : '-' },
-              { key: 'created_at', header: 'Created', render: (row) => row.created_at ? new Date(row.created_at).toLocaleString() : '-' },
-            ]}
-            data={projects}
-            emptyMessage="No user projects found."
-          />
-        </CardContent>
-      </Card>
+    <div className="grid gap-6">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">All projects</h1>
+          <p className="page-description">Every project on the platform, with its owner and deployment settings. This view is read-only.</p>
+        </div>
+      </header>
+      {message ? <p role="status" className="rounded-md border border-amber-400/40 bg-amber-400/8 p-3 text-sm text-amber-200">{message}</p> : null}
+      <Table
+        label="All projects"
+        columns={[
+          { key: 'name', header: 'Project', render: (row) => <span className="font-mono text-[0.8125rem] text-white">{row.name}</span> },
+          { key: 'owner_id', header: 'Owner ID', render: (row) => <span className="tabular">{row.owner_id}</span> },
+          { key: 'deployment_type', header: 'Deployment', render: (row) => projectTypeLabel(row.deployment_type) },
+          { key: 'environment', header: 'Environment' },
+          { key: 'namespace', header: 'Namespace', render: (row) => <span className="font-mono text-[0.8125rem]">{row.namespace}</span> },
+          {
+            key: 'github_repo_url', header: 'Repository',
+            render: (row) => row.github_repo_url
+              ? <a className="font-medium text-cyan-300 underline decoration-cyan-300/40 underline-offset-4 hover:decoration-cyan-300" href={row.github_repo_url} target="_blank" rel="noreferrer">{repoName(row.github_repo_url)}<span className="sr-only"> (opens GitHub in a new tab)</span></a>
+              : <span className="text-slate-400">Not connected</span>,
+          },
+          { key: 'created_at', header: 'Created', render: (row) => <span className="tabular">{absoluteTime(row.created_at) || 'Unknown'}</span> },
+        ]}
+        data={projects}
+        emptyMessage="No projects yet. They appear here once users generate or upload one."
+      />
     </div>
   )
 }

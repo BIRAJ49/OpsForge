@@ -55,7 +55,6 @@ export default function ConnectGitHub() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <p className="text-sm text-cyan-300">Source control integration</p>
         <h1 className="page-title">Connect GitHub</h1>
         <p className="page-description">Authorize OpsForge to import projects and push generated files to their GitHub repositories.</p>
       </div>

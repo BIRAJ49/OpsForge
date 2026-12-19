@@ -6,6 +6,7 @@ import {
   CloudCog,
   FilePlus2,
   FolderSearch,
+  Gauge,
   GitBranch,
   LayoutDashboard,
   ListTree,
@@ -35,7 +36,7 @@ export const userNavGroups = [
   ['Workspace', [
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, minRole: 'USER' },
     { name: 'Generate', path: '/generate', icon: FilePlus2, minRole: 'USER' },
-    { name: 'Overview', path: '/app/overview', icon: LayoutDashboard, minRole: 'USER' },
+    { name: 'Overview', path: '/app/overview', icon: Gauge, minRole: 'USER' },
     { name: 'Projects', path: '/app/projects', icon: Boxes, minRole: 'USER' },
     { name: 'Analyze App', path: '/app/project-analysis', icon: FolderSearch, minRole: 'USER' },
     { name: 'Generated Files', path: '/app/generated-files', icon: ClipboardList, minRole: 'USER' },

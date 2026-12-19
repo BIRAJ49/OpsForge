@@ -68,7 +68,7 @@ export default function Settings() {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader title="Workspace Configuration" description="Profile, providers, cluster access, and notification preferences." action={<Button icon={Save}>Save Changes</Button>} />
+        <CardHeader title="Workspace configuration" description="Profile, providers, cluster access, and notification preferences." action={<Button icon={Save}>Save changes</Button>} />
         <CardContent>
           {message || callbackMessage ? <div className="mb-5 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message || callbackMessage}</div> : null}
           <div className="mb-6 rounded-lg border border-slate-800 bg-slate-950/60 p-4">

@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Download, FilePlus2, Users } from 'lucide-react'
-import { Card, CardContent, CardHeader } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
-import { DashboardMetric } from '../../components/ui/DashboardPanels'
+import { DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
+import { Table } from '../../components/ui/Table'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { getGuestCount } from '../../utils/generator'
 
@@ -15,7 +14,7 @@ export default function SystemUsage() {
       try {
         setUsage(unwrap(await api.get('/admin/system-usage')))
       } catch (error) {
-        setMessage(apiErrorMessage(error, 'Could not load backend usage. Showing local guest usage.'))
+        setMessage(apiErrorMessage(error, 'Platform usage could not be loaded, so guest generations below come from this browser only.'))
       }
     }
     void loadUsage()
@@ -27,29 +26,40 @@ export default function SystemUsage() {
   const rows = usage?.suspicious_usage ?? []
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <h1 className="page-title">System Usage</h1>
-      {message ? <div className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">{message}</div> : null}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <DashboardMetric icon={FilePlus2} label="Guest generations" value={guestGenerations} />
-        <DashboardMetric icon={Users} label="Registered generations" value={registeredGenerations} tone="green" />
-        <DashboardMetric icon={Download} label="Total downloads" value={totalDownloads} tone="rose" />
-      </div>
-      <Card>
-        <CardHeader title="Usage monitor" description="Backend usage signals ordered by download volume." />
-        <CardContent className="space-y-3">
-          {rows.map((row) => (
-            <div key={row.project_id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950 p-3">
-              <div>
-                <p className="text-white">{row.project_name}</p>
-                <p className="mt-1 text-xs text-slate-500">Owner ID: {row.owner_id}</p>
-              </div>
-              <Badge tone={row.downloads > 5 ? 'amber' : 'slate'}>{row.downloads} downloads</Badge>
-            </div>
-          ))}
-          {!rows.length ? <p className="text-sm text-slate-400">No usage data yet.</p> : null}
-        </CardContent>
-      </Card>
+    <div className="grid gap-6">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">System usage</h1>
+          <p className="page-description">How much the generator is used, and which projects are downloaded most.</p>
+        </div>
+      </header>
+      {message ? <p role="status" className="rounded-md border border-amber-400/40 bg-amber-400/8 p-3 text-sm text-amber-200">{message}</p> : null}
+      <StatStrip label="Usage totals">
+        <DashboardMetric label="Guest generations" value={guestGenerations} detail="Without an account" />
+        <DashboardMetric label="Registered generations" value={registeredGenerations} detail="By signed-in users" />
+        <DashboardMetric label="Downloads" value={totalDownloads} detail="ZIP and PDF exports" />
+      </StatStrip>
+      <section aria-labelledby="usage-projects-title" className="grid gap-3">
+        <div>
+          <h2 id="usage-projects-title" className="page-section-title">Most downloaded projects</h2>
+          <p className="mt-1 text-sm text-slate-400">More than five downloads of one project is flagged for a closer look.</p>
+        </div>
+        <Table
+          label="Most downloaded projects"
+          columns={[
+            { key: 'project_name', header: 'Project', render: (row) => <span className="font-mono text-[0.8125rem] text-white">{row.project_name}</span> },
+            { key: 'owner_id', header: 'Owner ID', render: (row) => <span className="tabular">{row.owner_id}</span> },
+            {
+              key: 'downloads', header: 'Downloads', headerClassName: 'text-right', className: 'text-right',
+              render: (row) => row.downloads > 5
+                ? <Badge tone="amber">{row.downloads}, high volume</Badge>
+                : <span className="tabular">{row.downloads}</span>,
+            },
+          ]}
+          data={rows}
+          emptyMessage="No downloads recorded yet."
+        />
+      </section>
     </div>
   )
 }

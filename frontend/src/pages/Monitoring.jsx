@@ -13,7 +13,7 @@ import {
 } from 'recharts'
 import { useEffect, useState } from 'react'
 import { ChartCard } from '../components/ui/ChartCard'
-import { Card, CardContent } from '../components/ui/Card'
+import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { resourceUsageData } from '../data/mockData'
 import { api, unwrap } from '../services/api'
 
@@ -67,58 +67,51 @@ export default function Monitoring() {
   }, [])
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="page-title">Monitoring</h1>
-        <p className="page-description">Cluster metrics from Prometheus with mock fallback for local development.</p>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-6">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">Monitoring</h1>
+          <p className="page-description">Cluster metrics from Prometheus. Local development falls back to sample data.</p>
+        </div>
+        <p className="text-sm text-slate-400">Data source: <span className="font-semibold text-white">{overview?.mode || 'loading'}</span></p>
+      </header>
+      <StatStrip label="Cluster summary">
         {[
           ['CPU', `${overview?.cpu_usage ?? 0}%`],
           ['Memory', `${overview?.memory_usage ?? 0}%`],
-          ['API requests/min', overview?.request_rate ?? 0],
+          ['API requests per minute', overview?.request_rate ?? 0],
           ['Active alerts', overview?.active_alerts ?? 0],
-        ].map(([label, value]) => (
-          <Card key={label}>
-            <CardContent>
-              <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
-              <p className="mt-2 text-2xl font-bold text-white">{value}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-      <div className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">
-        Data source: {overview?.mode || 'loading'}
-      </div>
+        ].map(([label, value]) => <DashboardMetric key={label} label={label} value={value} />)}
+      </StatStrip>
       <div className="grid gap-6 xl:grid-cols-2">
-        <ChartCard title="CPU Usage" description="Average cluster CPU utilization">
+        <ChartCard title="CPU usage" description="Average cluster CPU utilization">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data}>{axisChart(<Area dataKey="cpu" stroke="var(--forge-accent)" fill="#639cc533" />)}</AreaChart>
+            <AreaChart data={data}>{axisChart(<Area dataKey="cpu" stroke="var(--series-1)" strokeWidth={2} fill="var(--series-1)" fillOpacity={0.12} />)}</AreaChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Memory Usage" description="Average cluster memory utilization">
+        <ChartCard title="Memory usage" description="Average cluster memory utilization">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data}>{axisChart(<Area dataKey="memory" stroke="#b5a1ea" fill="#b5a1ea33" />)}</AreaChart>
+            <AreaChart data={data}>{axisChart(<Area dataKey="memory" stroke="var(--series-1)" strokeWidth={2} fill="var(--series-1)" fillOpacity={0.12} />)}</AreaChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="API Request Rate" description="Kubernetes API requests per minute">
+        <ChartCard title="API request rate" description="Kubernetes API requests per minute">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>{axisChart(<Line dataKey="requests" stroke="#7ec5e5" strokeWidth={2} />)}</LineChart>
+            <LineChart data={data}>{axisChart(<Line dataKey="requests" stroke="var(--series-1)" strokeWidth={2} />)}</LineChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="API Error Rate" description="Kubernetes API 5xx percentage">
+        <ChartCard title="API error rate" description="Kubernetes API 5xx percentage">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data}>{axisChart(<Line dataKey="errors" stroke="var(--forge-danger)" strokeWidth={2} />)}</LineChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="API Latency" description="Kubernetes API p95 latency in milliseconds">
+        <ChartCard title="API latency" description="Kubernetes API p95 latency in milliseconds">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>{axisChart(<Line dataKey="latency" stroke="#f59e0b" strokeWidth={2} />)}</LineChart>
+            <LineChart data={data}>{axisChart(<Line dataKey="latency" stroke="var(--series-1)" strokeWidth={2} />)}</LineChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Pod Restarts" description="Container restarts over time">
+        <ChartCard title="Pod restarts" description="Container restarts over time">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data}>{axisChart(<Bar dataKey="restarts" fill="#818cf8" radius={[4, 4, 0, 0]} />)}</BarChart>
+            <BarChart data={data}>{axisChart(<Bar dataKey="restarts" fill="var(--series-1)" radius={[4, 4, 0, 0]} />)}</BarChart>
           </ResponsiveContainer>
         </ChartCard>
       </div>

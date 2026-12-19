@@ -1,13 +1,13 @@
 .logs-terminal {
   --logs-terminal-muted: #a4b9ca;
-  --logs-terminal-rule: #2b3946;
+  --logs-terminal-rule: #1b3d5f;
 
   container: logs-terminal / inline-size;
   overflow: hidden;
-  border: 1px solid #293744;
+  border: 1px solid #1b3d5f;
   border-radius: 12px;
-  background: #101820;
-  color: #e4eef6;
+  background: #061c33;
+  color: #eef3f8;
   font-family: var(--font-mono);
   font-size: .8125rem;
 }
@@ -26,7 +26,7 @@
   min-height: 3rem;
   padding: .65rem 1rem;
   border-bottom: 1px solid var(--logs-terminal-rule);
-  background: #192430;
+  background: #082a4b;
 }
 
 .logs-terminal-namespace {
@@ -38,7 +38,7 @@
 
 .logs-terminal-namespace svg {
   flex: none;
-  color: #85e0ea;
+  color: #9cc6e4;
 }
 
 .logs-terminal-status {
@@ -71,11 +71,11 @@
   max-height: 64vh;
   overflow: auto;
   padding: .7rem clamp(.7rem, 2vw, 1rem);
-  scrollbar-color: #465d72 transparent;
+  scrollbar-color: #3a5d80 transparent;
 }
 
 .logs-terminal-viewport:focus-visible {
-  outline: 2px solid #8ad7f6;
+  outline: 2px solid #9cc6e4;
   outline-offset: -3px;
 }
 
@@ -87,7 +87,7 @@
 }
 
 .logs-terminal-line:hover {
-  background: #192632;
+  background: #0b2f52;
 }
 
 .logs-terminal-context {
@@ -106,7 +106,7 @@
 }
 
 .logs-terminal-level[data-level="info"] {
-  color: #8dcaff;
+  color: #9cc6e4;
 }
 
 .logs-terminal-level[data-level="warning"] {
@@ -119,7 +119,7 @@
 
 .logs-terminal-service {
   min-width: 0;
-  color: #85e0ea;
+  color: #9cc6e4;
   overflow-wrap: anywhere;
 }
 

@@ -4,7 +4,6 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MotionGlobalConfig } from 'framer-motion'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import Lenis from 'lenis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppNav } from '../src/components/layout/AppNav'
 import { WorkspaceLayout } from '../src/components/layout/Sidebar'
@@ -29,12 +28,6 @@ import GitOps from '../src/pages/GitOps'
 import HealingActions from '../src/pages/HealingActions'
 import Logs from '../src/pages/Logs'
 import AuthPage from '../src/pages/saas/AuthPage'
-
-vi.mock('lenis', () => ({
-  default: vi.fn(function () {
-    this.destroy = vi.fn()
-  }),
-}))
 
 const user = { id: 11, role: 'USER', name: 'Test Operator' }
 const demoIncident = {
@@ -138,54 +131,39 @@ describe('release workspace flows', () => {
     return { filenames, revoke }
   }
 
-  it('shows feedback for pointer and keyboard activation and locks pending actions', async () => {
+  it('forwards pointer events and locks pending actions until they settle', async () => {
     let finish
     const action = vi.fn(() => new Promise((resolve) => { finish = resolve }))
     const onPointerDown = vi.fn()
-    container.className = 'workspace-user'
     await render(createElement(Button, { onClick: action, onPointerDown }, 'Generate'))
 
     const target = button('Generate')
-    const ripple = target.querySelector('.forge-button-ripple')
-    ripple.animate = vi.fn()
-    const cancelAnimation = vi.fn()
-    ripple.getAnimations = () => [{ cancel: cancelAnimation }]
-    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({ left: 10, top: 20, width: 100, height: 40 })
-    target.dispatchEvent(new PointerEvent('pointerdown', {
-      bubbles: true, clientX: 30, clientY: 50, isPrimary: true, button: 0,
-    }))
-
+    expect(target.className).toContain('forge-button--primary')
+    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0 }))
     expect(onPointerDown).toHaveBeenCalledOnce()
-    expect(ripple.style.getPropertyValue('--ripple-x')).toBe('20px')
-    expect(cancelAnimation).toHaveBeenCalledOnce()
+
     await click(target, 0)
-    expect(ripple.style.getPropertyValue('--ripple-x')).toBe('50px')
-    expect(ripple.animate).toHaveBeenCalledTimes(2)
+    expect(action).toHaveBeenCalledOnce()
     expect(target.disabled).toBe(true)
     expect(target.getAttribute('aria-busy')).toBe('true')
+    expect(target.querySelector('.forge-button-spinner')).toBeTruthy()
+    await click(target, 0)
+    expect(action).toHaveBeenCalledOnce()
 
     await act(async () => finish())
     expect(target.disabled).toBe(false)
     expect(target.hasAttribute('aria-busy')).toBe(false)
   })
 
-  it('honors reduced motion while keeping button links usable', async () => {
-    const media = window.matchMedia.bind(window)
-    vi.spyOn(window, 'matchMedia').mockImplementation(query => {
-      const preference = media(query)
-      Object.defineProperty(preference, 'matches', { value: true })
-      return preference
-    })
+  it('keeps button links usable as plain links', async () => {
     const open = vi.fn(event => event.preventDefault())
-    container.className = 'workspace-user'
-    await render(createElement(ButtonLink, { to: '/generate', onClick: open }, 'Generate'))
+    await render(createElement(ButtonLink, { to: '/generate', onClick: open, variant: 'secondary' }, 'Generate'))
     const link = container.querySelector('a')
-    const ripple = link.querySelector('.forge-button-ripple')
-    ripple.animate = vi.fn()
+    expect(link.getAttribute('href')).toBe('/generate')
+    expect(link.className).toContain('forge-button--secondary')
 
     await click(link, 0)
     expect(open).toHaveBeenCalledOnce()
-    expect(ripple.animate).not.toHaveBeenCalled()
   })
 
   it('opens a diagnostics drawer and passes keyboard dismissal to its caller', async () => {
@@ -291,24 +269,39 @@ describe('release workspace flows', () => {
   })
 
   it('renders workspace metrics and activity from the corresponding dashboard APIs', async () => {
+    const generatedAt = new Date(Date.now() - 2 * 3600 * 1000).toISOString()
     vi.spyOn(api, 'get')
-      .mockResolvedValueOnce(enveloped({ total_projects: 2, downloads: 1 }))
-      .mockResolvedValueOnce(enveloped([{ id: 11, is_active: true }]))
       .mockResolvedValueOnce(enveloped({
+        total_projects: 2,
+        downloads: 1,
+        recent_projects: [{ id: 5, name: 'checkout-api', title: 'Checkout Api', project_type: 'gitops', created_at: generatedAt, downloads: 1 }],
+      }))
+      .mockResolvedValueOnce(enveloped([{ id: 11, is_active: true }, { id: 12, is_active: false }]))
+      .mockResolvedValueOnce(enveloped({
+        total_users: 2,
+        active_users: 1,
         total_projects: 8,
-        activity: [{ label: 'Staging project generated' }],
+        most_used_project_types: [{ type: 'kubernetes', count: 5 }, { type: 'gitops', count: 3 }],
+        activity: [{ label: 'Staging project generated', time: generatedAt, project_id: 5 }],
       }))
 
     await render(createElement(UserDashboard, { user }))
-    expect(container.querySelector('h1').textContent).toBe('Project Control Center')
+    expect(container.querySelector('h1').textContent).toBe('Test’s projects')
     expect(container.querySelector('.dashboard-metric-value').textContent).toBe('2')
-    expect(container.querySelector('.user-dashboard-chart').getAttribute('aria-label')).toContain('Sample activity')
+    const project = container.querySelector('.user-dashboard-projects a')
+    expect(project.getAttribute('href')).toBe('/app/projects/5/analysis')
+    expect(project.textContent).toContain('GitOps')
+    expect(project.textContent).toContain('2 hours ago')
+    expect(container.textContent).not.toContain('Sample')
 
     await render(createElement(AdminDashboard))
-    expect(container.querySelector('h1').textContent).toBe('Platform Overview')
-    expect(container.querySelector('.dashboard-metric-value').textContent).toBe('8')
-    expect(container.querySelector('.dashboard-activity').textContent).toContain('Staging project generated')
-    expect(container.querySelector('.dashboard-bars').getAttribute('aria-label')).toContain('Monday')
+    expect(container.querySelector('h1').textContent).toBe('Platform overview')
+    expect(Array.from(container.querySelectorAll('.dashboard-metric-value'), (node) => node.textContent)).toEqual(['2', '8', '0', '1'])
+    const activity = container.querySelector('.dashboard-activity')
+    expect(activity.textContent).toContain('Staging project generated')
+    expect(activity.querySelector('time').getAttribute('datetime')).toBe(generatedAt)
+    expect(container.querySelector('.bar-list').textContent).toContain('Kubernetes5')
+    expect(container.textContent).not.toContain('Sample')
   })
 
   it('handles an unavailable generated result and keeps the generator link usable', async () => {
@@ -321,7 +314,7 @@ describe('release workspace flows', () => {
     expect(get).toHaveBeenCalledWith('/projects/7/result')
     expect(container.querySelector('h1').textContent).toBe('Project unavailable')
     expect(container.querySelector('[role="alert"]').textContent).toBe('Could not load the generated project.')
-    expect(container.querySelector('a[href="/generate"]').textContent).toBe('Generate Project')
+    expect(container.querySelector('a[href="/generate"]').textContent).toBe('Generate a project')
   })
 
   it('shows an explicit not-found page for an unknown URL', async () => {
@@ -329,6 +322,7 @@ describe('release workspace flows', () => {
     await act(async () => root.render(createElement(App)))
     expect(container.querySelector('h1').textContent).toBe('Page not found')
     expect(container.querySelector('a[href="/"]').textContent).toBeTruthy()
+    expect(document.title).toBe('Page not found – OpsForge')
     window.history.replaceState({}, '', '/')
   })
 
@@ -532,7 +526,7 @@ describe('release workspace flows', () => {
     await click(button('Sync'))
     expect(container.textContent).toContain('Sync requested')
     post.mockResolvedValueOnce(enveloped({ status: 'failed', message: 'internal diagnostic' }))
-    await click(button('Refresh App'))
+    await click(button('Refresh app'))
     expect(post).toHaveBeenCalledWith('/projects/7/gitops/refresh')
     expect(container.textContent).not.toContain('internal diagnostic')
   })
@@ -633,20 +627,19 @@ describe('release workspace flows', () => {
     expect(container.querySelector('output').textContent).toBe('Could not copy file content')
   })
 
-  it('updates the landing-page workflow example and cleans up smooth scrolling', async () => {
+  it('lists the generated files on the landing page and links every call to action', async () => {
     await render(createElement('div', null, createElement(AppNav), createElement(LandingPage)))
-    const controller = vi.mocked(Lenis).mock.instances.at(-1)
-    expect(controller).toBeDefined()
-    expect(container.querySelector('h1').textContent).toBe('From code to Kubernetes.')
-    const step = Array.from(container.querySelectorAll('.workflow-options button')).find(
-      (entry) => entry.textContent.startsWith('Pick a difficulty'),
-    )
-    await click(step)
-    expect(step.getAttribute('aria-pressed')).toBe('true')
-    expect(container.querySelector('.workflow-output-header').textContent).toContain('generation settings')
+    expect(container.querySelector('h1').textContent).toBe('Turn a repository into a running Kubernetes deployment.')
+    const files = Array.from(container.querySelectorAll('.ledger-files li code'), (node) => node.textContent)
+    expect(files).toContain('Dockerfile')
+    expect(files).toContain('argocd/application.yaml')
+    expect(container.querySelector('.ledger-done').textContent).toContain(`${files.length} files`)
+    expect(container.querySelectorAll('.landing-steps li')).toHaveLength(5)
+    expect(container.querySelector('a[href="#how-it-works"]')).toBeTruthy()
+    expect(container.querySelector('a[href="/signup"]').textContent).toBe('Get started')
+    expect(container.querySelector('a[href="/generate"]')).toBeTruthy()
 
     await render(createElement(AIAssistant))
-    expect(controller.destroy).toHaveBeenCalled()
-    expect(container.querySelector('a[href="/app/incidents"]').textContent).toBe('Open Incidents')
+    expect(container.querySelector('a[href="/app/incidents"]').textContent).toBe('Open incidents')
   })
 })

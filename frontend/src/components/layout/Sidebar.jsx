@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { ChevronDown, ChevronRight, CircleUserRound, GitFork, LogOut, Menu, Plus, ShieldCheck, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleUserRound, GitFork, LogOut, Menu, Plus, X } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { adminNavItems, canAccess, navigationPath, userNavGroups } from '../../config/navigation'
@@ -29,8 +29,8 @@ function NavGroups({ admin, role, onNavigate, indicator }) {
                 className={`workspace-nav-link${active ? ' is-current' : ''}`}
                 aria-current={active ? 'page' : undefined}
               >
-                {active && <motion.span className="workspace-nav-indicator" layoutId={indicator} transition={{ type: 'spring', stiffness: 430, damping: 34 }} />}
-                <Icon size={17} aria-hidden="true" />
+                {active && <motion.span className="workspace-nav-indicator" layoutId={indicator} transition={{ duration: 0.18, ease: [0.22, 0.8, 0.3, 1] }} />}
+                <Icon size={17} strokeWidth={1.9} aria-hidden="true" />
                 <span>{name}</span>
               </Link>
             )
@@ -62,8 +62,8 @@ function SidebarContent({ admin, user, onNavigate, indicator }) {
       <div className="workspace-brand"><Brand /></div>
       {admin && (
         <div className="workspace-context">
-          <span className="workspace-context-icon" aria-hidden="true"><ShieldCheck size={18} /></span>
-          <div><strong>Admin console</strong><small>Platform management</small></div>
+          <strong>Admin console</strong>
+          <small>Platform management</small>
         </div>
       )}
       <NavGroups admin={admin} role={user.role} onNavigate={onNavigate} indicator={indicator} />

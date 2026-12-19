@@ -55,8 +55,7 @@ export default function UploadProject() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-sm text-cyan-300">AI Project Analyzer</p>
-        <h1 className="page-title">Upload Project</h1>
+        <h1 className="page-title">Upload a project</h1>
       </div>
       <Card>
         <CardHeader title="Project source" description="Upload a ZIP or analyze a GitHub repository without executing project code. File generation options appear after analysis." />

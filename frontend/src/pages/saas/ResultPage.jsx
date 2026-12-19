@@ -1,36 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import {
-  CheckCircle2,
-  ClipboardCopy,
-  Copy,
-  Download,
-  FileCode2,
-  FileText,
-  FolderTree,
-  Layers3,
-  ListChecks,
-  Package,
-  Search,
-  ShieldCheck,
-} from 'lucide-react'
+import { Check, ClipboardCopy, Copy, Download, FileText, Search } from 'lucide-react'
 import { Button, ButtonLink } from '../../components/ui/Button'
-import { Card, CardContent, CardHeader } from '../../components/ui/Card'
+import { Card, CardContent } from '../../components/ui/Card'
 import { GitHubPushButton } from '../../components/GitHubPushButton'
-import { Badge } from '../../components/ui/Badge'
 import { downloadProject, getProjects } from '../../utils/generator'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 
-const sections = [
-  { id: 'Overview', icon: Layers3 },
-  { id: 'Features', icon: CheckCircle2 },
-  { id: 'Architecture', icon: FolderTree },
-  { id: 'Tools', icon: ShieldCheck },
-  { id: 'Steps', icon: ListChecks },
-  { id: 'Code Files', icon: FileCode2 },
-  { id: 'README', icon: FileText },
-  { id: 'Downloads', icon: Package },
-]
+const sections = ['Overview', 'Features', 'Architecture', 'Tools', 'Steps', 'Code Files', 'README', 'Downloads']
 
 export default function ResultPage() {
   const { id } = useParams()
@@ -92,17 +69,17 @@ export default function ResultPage() {
   }, [fileEntries, selectedFileName])
 
   if (loading) {
-    return <div className="py-10 text-center text-sm text-slate-400">Loading generated project...</div>
+    return <p role="status" className="py-10 text-sm text-slate-400">Loading the generated project…</p>
   }
 
   if (!project) {
     return (
-      <Card className="mx-auto max-w-2xl">
-        <CardContent>
+      <Card className="mx-auto max-w-xl">
+        <CardContent className="p-6 sm:p-8">
           <h1 className="page-title">{message ? 'Project unavailable' : 'Project not found'}</h1>
           {message && <p className="page-description" role="alert">{message}</p>}
-          <p className="page-description">Generate a new project or open one from your project history.</p>
-          <ButtonLink to="/generate" className="mt-5">Generate Project</ButtonLink>
+          <p className="page-description">Generate a new project, or open one from your project history.</p>
+          <ButtonLink to="/generate" className="mt-6">Generate a project</ButtonLink>
         </CardContent>
       </Card>
     )
@@ -138,214 +115,190 @@ export default function ResultPage() {
   const backendProjectId = project.backendProjectId || (project.id?.startsWith('backend-') ? project.id.slice('backend-'.length) : null)
   const createdDate = project.createdAt
     ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(project.createdAt))
-    : 'Recently generated'
+    : 'Recently'
   const toolCount = project.tools?.length || 0
   const stepCount = project.steps?.length || 0
+  const copyLabel = (name, idle) => (copiedFile === name ? 'Copied' : idle)
+  const features = project.features || []
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <section className="overflow-hidden rounded-lg border border-slate-700/70 bg-slate-900/85 shadow-xl shadow-slate-950/20 backdrop-blur">
-        <div className="border-b border-slate-800 bg-slate-950/35 px-5 py-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="cyan">{project.projectType}</Badge>
-            <Badge tone="purple">{project.difficulty}</Badge>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1 text-xs font-medium text-emerald-200">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Ready
-            </span>
+    <div className="mx-auto grid max-w-7xl gap-6">
+      <header className="page-intro mb-0 items-start">
+        <div>
+          <h1 className="page-title">{project.title}</h1>
+          {project.requirement && <p className="page-description">{project.requirement}</p>}
+          <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            {[
+              ['Type', project.projectType],
+              ['Depth', project.difficulty],
+              ['Generated', createdDate],
+              ['Files', fileEntries.length],
+              ['Steps', stepCount],
+            ].filter(([, value]) => value !== undefined && value !== '').map(([term, value]) => (
+              <div key={term} className="flex gap-1.5">
+                <dt className="text-slate-400">{term}</dt>
+                <dd className="font-semibold text-white tabular">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="grid w-full gap-2 sm:w-auto sm:min-w-72">
+          <GitHubPushButton key={project.id} projectId={backendProjectId} onMessage={setMessage} className="file-action w-full" />
+          <div className="grid grid-cols-2 gap-2">
+            <Button className="file-action" variant="secondary" icon={Download} loading={downloadFormat === 'zip'} onClick={() => download('zip')}>ZIP</Button>
+            <Button className="file-action" variant="secondary" icon={FileText} loading={downloadFormat === 'pdf'} onClick={() => download('pdf')}>PDF</Button>
           </div>
         </div>
-        <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="min-w-0">
-            <h1 className="page-title">{project.title}</h1>
-            <p className="page-description">{project.requirement}</p>
-            <div className="mt-5 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-slate-800 bg-slate-950/45 p-3">
-                <p className="text-xs uppercase tracking-wide text-slate-500">Generated</p>
-                <p className="mt-1 text-sm font-medium text-slate-100">{createdDate}</p>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950/45 p-3">
-                <p className="text-xs uppercase tracking-wide text-slate-500">Project Files</p>
-                <p className="mt-1 text-sm font-medium text-slate-100">{fileEntries.length} files</p>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950/45 p-3">
-                <p className="text-xs uppercase tracking-wide text-slate-500">Plan</p>
-                <p className="mt-1 text-sm font-medium text-slate-100">{stepCount} steps</p>
-              </div>
-            </div>
-          </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-950/45 p-4">
-            <p className="text-sm font-semibold text-white">Export and publish</p>
-            <p className="mt-1 text-sm leading-6 text-slate-400">Push these files to the project’s GitHub repository or download them.</p>
-            <div className="mt-4 grid gap-2">
-              <GitHubPushButton key={project.id} projectId={backendProjectId} onMessage={setMessage} className="file-action w-full" />
-              <div className="grid grid-cols-2 gap-2">
-                <Button className="file-action" variant="secondary" icon={Download} loading={downloadFormat === 'zip'} onClick={() => download('zip')}>ZIP</Button>
-                <Button className="file-action" variant="secondary" icon={FileText} loading={downloadFormat === 'pdf'} onClick={() => download('pdf')}>PDF</Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      </header>
 
-      {message ? <output className="block rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</output> : null}
+      {message ? <output className="block rounded-md border border-cyan-400/35 bg-cyan-400/8 p-3 text-sm text-cyan-200">{message}</output> : null}
 
-      <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <aside className="lg:sticky lg:top-6 lg:self-start">
-          <div className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950/80">
-            <div className="border-b border-slate-800 px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Workspace</p>
-            </div>
-            <nav className="grid gap-1 p-2">
-              {sections.map(({ id: item, icon: Icon }) => (
+      <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
+        <nav aria-label="Project sections" className="custom-scrollbar -mx-1 overflow-x-auto px-1 lg:sticky lg:top-24 lg:self-start">
+          <ul className="flex gap-1 border-b border-slate-800 lg:grid lg:border-b-0 lg:border-l">
+            {sections.map((item) => (
+              <li key={item}>
                 <button
-                  key={item}
                   type="button"
                   onClick={() => setSection(item)}
-                  className={`flex items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition ${section === item ? 'bg-cyan-400 text-[var(--forge-ink)]' : 'text-slate-400 hover:bg-slate-900 hover:text-white'}`}
+                  aria-pressed={section === item}
+                  className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-left text-sm transition-colors lg:-ml-px lg:mb-0 lg:w-full lg:border-b-0 lg:border-l-2 ${section === item ? 'border-cyan-400 font-semibold text-white' : 'border-transparent text-slate-400 hover:text-white'}`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{item}</span>
+                  {item}
                 </button>
-              ))}
-            </nav>
-          </div>
-        </aside>
+              </li>
+            ))}
+          </ul>
+        </nav>
 
-        <Card className="min-w-0">
-          <CardHeader
-            title={section}
-            description={section === 'Code Files' ? `${fileEntries.length} generated files ready to inspect or copy.` : 'Generated DevOps project content.'}
-            action={section === 'Code Files' && fileEntries.length ? (
-              <Button className="file-action" size="sm" variant="secondary" icon={copiedFile === 'all-files' ? CheckCircle2 : ClipboardCopy} onClick={copyAllFiles}>
+        <section className="ruled-panel min-w-0" aria-labelledby="result-section-title">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+            <div>
+              <h2 id="result-section-title" className="page-section-title">{section}</h2>
+              {section === 'Code Files' && <p className="mt-0.5 text-sm text-slate-400">{fileEntries.length} files to inspect or copy.</p>}
+            </div>
+            {section === 'Code Files' && fileEntries.length ? (
+              <Button className="file-action" size="sm" variant="secondary" icon={copiedFile === 'all-files' ? Check : ClipboardCopy} onClick={copyAllFiles}>
                 <span aria-live="polite">{copiedFile === 'all-files' ? 'All files copied' : 'Copy all'}</span>
               </Button>
             ) : null}
-          />
-          <CardContent>
+          </div>
+          <div className="p-5">
             {section === 'Overview' ? (
-              <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
-                <p className="leading-7 text-slate-300">{project.overview}</p>
-                <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-1">
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Tools</p>
-                    <p className="mt-1 text-2xl font-semibold text-white">{toolCount}</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Files</p>
-                    <p className="mt-1 text-2xl font-semibold text-white">{fileEntries.length}</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Downloads</p>
-                    <p className="mt-1 text-2xl font-semibold text-white">{(project.downloads?.zip || 0) + (project.downloads?.pdf || 0)}</p>
-                  </div>
-                </div>
+              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_14rem]">
+                <p className="max-w-[68ch] leading-7 text-slate-300">{project.overview}</p>
+                <dl className="grid grid-cols-3 divide-x divide-slate-800 rounded-md border border-slate-800 xl:grid-cols-1 xl:divide-x-0 xl:divide-y">
+                  {[['Tools', toolCount], ['Files', fileEntries.length], ['Downloads', (project.downloads?.zip || 0) + (project.downloads?.pdf || 0)]].map(([term, value]) => (
+                    <div key={term} className="px-4 py-3">
+                      <dt className="text-sm text-slate-400">{term}</dt>
+                      <dd className="mt-0.5 text-2xl font-bold text-white tabular">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
             ) : null}
-            {section === 'Features' ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(project.features || []).map((feature) => (
-                  <div key={feature} className="flex gap-3 rounded-lg border border-slate-800 bg-slate-950/50 p-4">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
-                    <p className="text-sm leading-6 text-slate-300">{feature}</p>
-                  </div>
+            {section === 'Features' && features.length > 0 && (
+              <ul className="grid gap-x-8 sm:grid-cols-2">
+                {features.map((feature) => (
+                  <li key={feature} className="flex gap-3 border-b border-slate-800 py-3 text-sm leading-6 text-slate-300">
+                    <Check className="mt-1 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                    {feature}
+                  </li>
                 ))}
-                {!(project.features || []).length ? (
-                  <p className="text-sm text-slate-400">No feature summary was generated for this project.</p>
-                ) : null}
-              </div>
-            ) : null}
-            {section === 'Architecture' ? <p className="leading-7 text-slate-300">{project.architecture}</p> : null}
+              </ul>
+            )}
+            {section === 'Features' && !features.length && <p className="text-sm text-slate-400">No feature summary was generated for this project.</p>}
+            {section === 'Architecture' ? <p className="max-w-[68ch] leading-7 text-slate-300">{project.architecture}</p> : null}
             {section === 'Tools' ? (
-              <div className="flex flex-wrap gap-2">{(project.tools || []).map((tool) => <Badge key={tool} tone="blue">{tool}</Badge>)}</div>
+              <ul className="flex flex-wrap gap-2">{(project.tools || []).map((tool) => <li key={tool} className="rounded border border-slate-800 bg-slate-950 px-2.5 py-1 text-sm font-medium text-slate-200">{tool}</li>)}</ul>
             ) : null}
             {section === 'Steps' ? (
-              <ol className="grid gap-3 text-slate-300">
+              <ol className="grid text-slate-300">
                 {(project.steps || []).map((step, index) => (
-                  <li key={step} className="flex gap-3 rounded-lg border border-slate-800 bg-slate-950/50 p-4">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-cyan-400 text-sm font-semibold text-[var(--forge-ink)]">{index + 1}</span>
-                    <span className="pt-0.5 leading-6">{step}</span>
+                  <li key={step} className="grid grid-cols-[2.25rem_minmax(0,1fr)] border-b border-slate-800 py-3 last:border-b-0">
+                    <span className="font-mono text-sm font-semibold text-cyan-300">{String(index + 1).padStart(2, '0')}</span>
+                    <span className="leading-6">{step}</span>
                   </li>
                 ))}
               </ol>
             ) : null}
             {section === 'Code Files' ? (
-              <div className="grid min-h-[560px] overflow-hidden rounded-lg border border-slate-800 bg-slate-950/70 xl:grid-cols-[300px_minmax(0,1fr)]">
-                <div className="border-b border-slate-800 bg-slate-950/80 xl:border-b-0 xl:border-r">
+              <div className="grid min-h-[560px] overflow-hidden rounded-md border border-slate-800 xl:grid-cols-[18rem_minmax(0,1fr)]">
+                <div className="border-b border-slate-800 bg-slate-950/60 xl:border-b-0 xl:border-r">
                   <div className="border-b border-slate-800 p-3">
-                    <label className="flex h-10 items-center gap-2 rounded-md border border-slate-800 bg-slate-900/70 px-3 text-sm text-slate-400">
-                      <Search className="h-4 w-4 shrink-0" />
+                    <label className="flex h-9 items-center gap-2 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-slate-400 focus-within:outline-2 focus-within:outline-cyan-400">
+                      <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <input
+                        type="search"
+                        aria-label="Search files"
                         value={fileFilter}
                         onChange={(event) => setFileFilter(event.target.value)}
                         placeholder="Search files"
-                        className="min-w-0 flex-1 bg-transparent text-slate-100 outline-none placeholder:text-slate-500"
+                        className="min-w-0 flex-1 bg-transparent text-slate-100 outline-none"
                       />
                     </label>
                   </div>
-                  <div className="custom-scrollbar max-h-72 overflow-y-auto p-2 xl:max-h-[500px]">
+                  <ul className="custom-scrollbar max-h-72 overflow-y-auto p-1.5 xl:max-h-[500px]">
                     {filteredFiles.map(([fileName, content]) => (
-                      <button
-                        key={fileName}
-                        type="button"
-                        onClick={() => setSelectedFileName(fileName)}
-                        className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left transition ${selectedFileNameText === fileName ? 'bg-cyan-400/15 text-cyan-100 ring-1 ring-cyan-400/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white'}`}
-                      >
-                        <FileCode2 className="h-4 w-4 shrink-0" />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{fileName}</span>
-                        <span className="text-xs text-slate-500">{String(content || '').split('\n').length}</span>
-                      </button>
+                      <li key={fileName}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFileName(fileName)}
+                          aria-pressed={selectedFileNameText === fileName}
+                          className={`flex w-full items-center gap-3 rounded px-2.5 py-1.5 text-left transition-colors ${selectedFileNameText === fileName ? 'bg-cyan-950 text-white shadow-[inset_3px_0_0_var(--forge-primary)]' : 'text-slate-400 hover:bg-slate-900 hover:text-white'}`}
+                        >
+                          <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem]">{fileName}</span>
+                          <span className="text-xs text-slate-400 tabular">{String(content || '').split('\n').length}</span>
+                        </button>
+                      </li>
                     ))}
-                    {!filteredFiles.length ? <p className="px-3 py-4 text-sm text-slate-500">No files match that search.</p> : null}
-                  </div>
+                    {!filteredFiles.length ? <li className="px-3 py-4 text-sm text-slate-400">No files match that search.</li> : null}
+                  </ul>
                 </div>
                 <div className="min-w-0">
-                  <div className="flex flex-col gap-3 border-b border-slate-800 bg-slate-950 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-3 border-b border-slate-800 bg-slate-900 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-cyan-100">{selectedFileNameText || 'No file selected'}</p>
-                      <p className="mt-1 text-xs text-slate-500">{selectedFileContent.split('\n').length} lines</p>
+                      <p className="truncate font-mono text-sm font-semibold text-white">{selectedFileNameText || 'No file selected'}</p>
+                      <p className="text-xs text-slate-400 tabular">{selectedFileContent.split('\n').length} lines</p>
                     </div>
-                    <Button className="file-action shrink-0 self-start" size="sm" variant="ghost" icon={copiedFile === selectedFileNameText ? CheckCircle2 : Copy} onClick={() => copyCode(selectedFileNameText, selectedFileContent)}>
-                      <span aria-live="polite">{copiedFile === selectedFileNameText ? 'Copied' : 'Copy code'}</span>
+                    <Button className="file-action shrink-0 self-start" size="sm" variant="ghost" icon={copiedFile === selectedFileNameText ? Check : Copy} onClick={() => copyCode(selectedFileNameText, selectedFileContent)}>
+                      <span aria-live="polite">{copyLabel(selectedFileNameText, 'Copy code')}</span>
                     </Button>
                   </div>
-                  <pre className="custom-scrollbar max-h-[520px] overflow-auto bg-[#020817] p-4 text-xs leading-6 text-slate-300"><code>{selectedFileContent}</code></pre>
+                  <pre className="custom-scrollbar max-h-[520px] overflow-auto bg-slate-950 p-4 text-[0.8125rem] leading-6 text-slate-100"><code>{selectedFileContent}</code></pre>
                 </div>
               </div>
             ) : null}
             {section === 'README' ? (
-              <div className="overflow-hidden rounded-lg border border-slate-800">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-4 py-2">
-                  <p className="min-w-0 truncate text-sm font-medium text-cyan-200">README.md</p>
-                  <Button className="file-action" size="sm" variant="ghost" icon={copiedFile === 'README.md' ? CheckCircle2 : Copy} onClick={() => copyCode('README.md', project.files?.['README.md'])}>
-                    <span aria-live="polite">{copiedFile === 'README.md' ? 'Copied' : 'Copy code'}</span>
+              <div className="overflow-hidden rounded-md border border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2">
+                  <p className="min-w-0 truncate font-mono text-sm font-semibold text-white">README.md</p>
+                  <Button className="file-action" size="sm" variant="ghost" icon={copiedFile === 'README.md' ? Check : Copy} onClick={() => copyCode('README.md', project.files?.['README.md'])}>
+                    <span aria-live="polite">{copyLabel('README.md', 'Copy code')}</span>
                   </Button>
                 </div>
-                <pre className="custom-scrollbar overflow-x-auto bg-slate-950 p-4 text-sm leading-6 text-slate-300">
+                <pre className="custom-scrollbar overflow-x-auto bg-slate-950 p-4 text-[0.8125rem] leading-6 text-slate-100">
                   <code>{project.files?.['README.md'] || 'README.md was not generated for this project.'}</code>
                 </pre>
               </div>
             ) : null}
             {section === 'Downloads' ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <button type="button" onClick={() => download('zip')} disabled={Boolean(downloadFormat)} className="rounded-lg border border-slate-700 bg-slate-950 p-5 text-left transition hover:border-cyan-400/60 disabled:cursor-not-allowed disabled:opacity-60">
-                  <p className="flex items-center gap-2 font-semibold text-white">
-                    {downloadFormat === 'zip' ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" /> : <Download className="h-4 w-4 text-cyan-200" />}
-                    Download ZIP
-                  </p>
-                  <p className="mt-2 text-sm text-slate-400">{project.downloads?.zip || 0} downloads</p>
-                </button>
-                <button type="button" onClick={() => download('pdf')} disabled={Boolean(downloadFormat)} className="rounded-lg border border-slate-700 bg-slate-950 p-5 text-left transition hover:border-cyan-400/60 disabled:cursor-not-allowed disabled:opacity-60">
-                  <p className="flex items-center gap-2 font-semibold text-white">
-                    {downloadFormat === 'pdf' ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" /> : <FileText className="h-4 w-4 text-cyan-200" />}
-                    Download PDF
-                  </p>
-                  <p className="mt-2 text-sm text-slate-400">{project.downloads?.pdf || 0} downloads</p>
-                </button>
-              </div>
+              <ul className="divide-y divide-slate-800 rounded-md border border-slate-800">
+                {[['zip', 'Download ZIP', 'Every generated file, in its folder layout.', Download], ['pdf', 'Download PDF', 'The plan, architecture and steps as a document.', FileText]].map(([format, label, text, Icon]) => (
+                  <li key={format} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                    <div>
+                      <p className="font-semibold text-white">{label}</p>
+                      <p className="text-sm text-slate-400">{text} Downloaded {project.downloads?.[format] || 0} times.</p>
+                    </div>
+                    <Button variant="secondary" size="sm" icon={Icon} loading={downloadFormat === format} disabled={Boolean(downloadFormat)} onClick={() => download(format)}>
+                      {format.toUpperCase()}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
             ) : null}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </div>
     </div>
   )

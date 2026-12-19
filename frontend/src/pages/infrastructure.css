@@ -14,8 +14,9 @@
 
 .infrastructure-health {
   padding: 1rem 1.2rem;
-  background: var(--forge-text);
-  color: #f5f6fa;
+  --forge-highlight: #9cc6e4;
+  background: var(--forge-navy);
+  color: #eef3f8;
 }
 
 .infrastructure-health h2,
@@ -43,7 +44,7 @@
   margin: .8rem 0 .65rem;
   overflow: hidden;
   border-radius: 3px;
-  background: #637784;
+  background: #3a5d80;
 }
 
 .infrastructure-meter span {
@@ -54,7 +55,7 @@
 
 .infrastructure-compliance {
   margin-top: .2rem;
-  color: #c3d2de;
+  color: #a7bacd;
   font-size: .78rem;
 }
 
@@ -228,8 +229,8 @@
   margin: 0 1.1rem 1rem;
   padding: .8rem .85rem;
   border-radius: 6px;
-  background: #141e27;
-  color: #e1ebf4;
+  background: #061c33;
+  color: #eef3f8;
   font: .8125rem/1.65 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
