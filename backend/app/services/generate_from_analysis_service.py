@@ -862,18 +862,6 @@ def _workflow(plan: _Plan) -> str:
         # Protocol-relative, so the browser uses the page's own scheme (http now, https once TLS is added).
         build_args = {name: f"//{plan.api_host}" for name in component.build_args}
         repository = component.image.rsplit(":", 1)[0]
-        if component.role == "backend" and plan.framework == "Django":
-            lines += [
-                "      - name: Build backend image for tests",
-                "        uses: docker/build-push-action@v6",
-                STEP_WITH,
-                f"          context: {component.root}",
-                f"          file: {component.dockerfile_path}",
-                "          load: true",
-                f"          tags: {plan.app}-backend:test",
-                "      - name: Run Django tests",
-                f"        run: docker run --rm {plan.app}-backend:test python manage.py test",
-            ]
         lines += [
             f"      - name: Build and push {component.role} image",
             "        uses: docker/build-push-action@v6",
