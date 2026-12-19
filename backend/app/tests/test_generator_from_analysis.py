@@ -180,7 +180,8 @@ def test_django_app_at_repo_root_is_built_from_the_root(tmp_path):
     assert workflow.startswith(WORKFLOW_MARKER)
     assert "docker/build-push-action@v6" in workflow
     assert "ghcr.io/biraj49/url-shortner-backend:${{ github.sha }}" in workflow
-    assert "python manage.py test" in workflow
+    # The workflow only builds and ships images; it never runs the app's own test suite.
+    assert "manage.py test" not in workflow
     assert "BIRAJ49" not in workflow
 
     deployment = _yaml_documents(files["k8s/backend-deployment.yaml"])[0]
