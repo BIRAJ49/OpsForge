@@ -5,7 +5,7 @@ from pathlib import Path
 # Formats that are secrets wherever they appear, including tests and docs.
 HIGH_CONFIDENCE_PATTERNS = [
     re.compile(r"AKIA[0-9A-Z]{16}"),
-    re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}"),
+    re.compile(r"gh[pousr]_\w{20,}", re.ASCII),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 ]
 SECRET_ASSIGNMENT = re.compile(
@@ -43,6 +43,7 @@ LOCKFILE_NAMES = {
     "uv.lock",
     "Pipfile.lock",
 }
+MASK = "********"
 PLACEHOLDER_HINTS = (
     "replace",
     "your",
@@ -54,7 +55,7 @@ PLACEHOLDER_HINTS = (
     "xxx",
     "todo",
     "redacted",
-    "********",
+    MASK,
 )
 PLACEHOLDER_PREFIXES = ("$", "<", "{{", "%(", "*")
 NON_SECRET_VALUES = {"none", "null", "nil", "true", "false", "undefined", "required"}
@@ -64,11 +65,11 @@ MIN_SECRET_LENGTH = 6
 def mask_secret_value(line: str) -> str:
     if "=" in line:
         key, _value = line.split("=", 1)
-        return f"{key}=********"
+        return f"{key}={MASK}"
     if ":" in line:
         key, _value = line.split(":", 1)
-        return f"{key}: ********"
-    return "********"
+        return f"{key}: {MASK}"
+    return MASK
 
 
 def is_placeholder_value(value: str, min_length: int = MIN_SECRET_LENGTH) -> bool:
@@ -161,7 +162,7 @@ def masked_env_vars(text: str, file_path: str) -> tuple[dict[str, str], list[str
             continue
         key, _value = stripped.split("=", 1)
         # Values are never kept: env files are masked even when they only hold placeholders.
-        env[key.strip()] = "********"
+        env[key.strip()] = MASK
         if sensitive_file or line_has_secret(stripped, file_path):
             warnings.append(f"Secret detected and masked in {file_path}")
     return env, sorted(set(warnings))

@@ -43,6 +43,9 @@ NUMBER_DOT_RUN = re.compile(r"[0-9.]+")
 PRERELEASE_PART = re.compile(r"[0-9A-Za-z_-]+")
 NAMESPACE_MANIFEST_PATH = "k8s/namespace.yaml"
 GUIDE_PATHS = ("README.md", "DEPLOYMENT.md")
+COMPOSE_RESTART_POLICIES = ("no", "always", "on-failure", "unless-stopped")
+LEVEL_CHOICES = "low|medium|high"
+JSON_ONLY_INSTRUCTION = "Return compact valid JSON only."
 
 
 def _semver_tokens(text: str) -> set[str]:
@@ -50,26 +53,25 @@ def _semver_tokens(text: str) -> set[str]:
     for match in NUMBER_DOT_RUN.finditer(text):
         raw = match.group(0)
         core = raw.rstrip(".")
-        if core.startswith(".") or ".." in core:
+        if core.startswith(".") or ".." in core or len(core.split(".")) != 3:
             continue
-        parts = core.split(".")
-        if len(parts) != 3:
-            continue
-        token = core
-        pos = match.end()
-        if not raw.endswith(".") and pos < len(text) and text[pos] == "-":
-            prerelease: list[str] = []
-            cursor = pos + 1
-            while part := PRERELEASE_PART.match(text, cursor):
-                prerelease.append(part.group(0))
-                cursor = part.end()
-                if cursor >= len(text) or text[cursor] != ".":
-                    break
-                cursor += 1
-            if prerelease:
-                token = f"{core}-{'.'.join(prerelease)}"
-        tokens.add(token)
+        prerelease = "" if raw.endswith(".") else _semver_prerelease(text, match.end())
+        tokens.add(f"{core}-{prerelease}" if prerelease else core)
     return tokens
+
+
+def _semver_prerelease(text: str, pos: int) -> str:
+    if pos >= len(text) or text[pos] != "-":
+        return ""
+    parts: list[str] = []
+    cursor = pos + 1
+    while part := PRERELEASE_PART.match(text, cursor):
+        parts.append(part.group(0))
+        cursor = part.end()
+        if cursor >= len(text) or text[cursor] != ".":
+            break
+        cursor += 1
+    return ".".join(parts)
 
 
 def _rewrite_docker_copy_dot(content: str) -> str:
@@ -423,26 +425,30 @@ def _valid_compose(content: str, template: str) -> bool:
     if any(candidate[key] != expected[key] for key in expected if key != "services"):
         return False
     services = candidate["services"]
-    if not isinstance(services, dict) or services.keys() != expected["services"].keys():
+    expected_services = expected["services"]
+    if not isinstance(services, dict) or services.keys() != expected_services.keys():
         return False
-    for name, service in services.items():
-        if not isinstance(service, dict):
-            return False
-        normalized = dict(service)
-        if normalized.pop("restart", "no") not in (
-            "no",
-            "always",
-            "on-failure",
-            "unless-stopped",
-        ):
-            return False
-        build = normalized.get("build")
-        if isinstance(build, dict) and build.keys() <= {"context", "dockerfile"}:
-            if build.get("dockerfile", "Dockerfile") == "Dockerfile":
-                normalized["build"] = build.get("context")
-        if normalized != expected["services"][name]:
-            return False
-    return True
+    return all(
+        _compose_service_matches(service, expected_services[name])
+        for name, service in services.items()
+    )
+
+
+def _compose_service_matches(service: Any, expected: Any) -> bool:
+    if not isinstance(service, dict):
+        return False
+    normalized = dict(service)
+    if normalized.pop("restart", "no") not in COMPOSE_RESTART_POLICIES:
+        return False
+    build = normalized.get("build")
+    if (
+        isinstance(build, dict)
+        and build.keys() <= {"context", "dockerfile"}
+        and build.get("dockerfile", "Dockerfile") == "Dockerfile"
+    ):
+        # Only the default Dockerfile may be written in the short form.
+        normalized["build"] = build.get("context")
+    return normalized == expected
 
 
 def _only_namespace_name_changed(content: str, template: str) -> bool:
@@ -629,7 +635,7 @@ def suggest_kubernetes_fix(
             "suggested_fix": "string",
             "recommended_command": "string",
             "severity": "Low|Medium|High|Critical",
-            "confidence": "low|medium|high",
+            "confidence": LEVEL_CHOICES,
         },
     }
 
@@ -665,7 +671,7 @@ def suggest_detailed_kubernetes_fix(
     user_prompt = {
         "task": "Analyze this Kubernetes pod failure evidence and suggest a safe remediation.",
         "constraints": [
-            "Return compact valid JSON only.",
+            JSON_ONLY_INSTRUCTION,
             "Do not invent secrets or ask for secret values.",
             "Prefer read-only investigation commands unless evidence strongly supports a targeted restart, rollout undo, image fix, or config fix.",
             "If a YAML patch is risky or unclear, leave patch_preview empty and set safe_to_execute false.",
@@ -679,9 +685,9 @@ def suggest_detailed_kubernetes_fix(
             "recommended_command": "string",
             "patch_preview": "string",
             "evidence_used": ["string"],
-            "risk_level": "low|medium|high",
+            "risk_level": LEVEL_CHOICES,
             "safe_to_execute": "boolean",
-            "confidence": "low|medium|high",
+            "confidence": LEVEL_CHOICES,
         },
     }
 
@@ -736,7 +742,7 @@ def suggest_project_profile(
     user_prompt = {
         "task": "Refine this DevOps project profile for accurate Docker, Compose, CI/CD, Kubernetes, and Argo CD generation.",
         "constraints": [
-            "Return compact valid JSON only.",
+            JSON_ONLY_INSTRUCTION,
             "Do not invent secrets or secret values.",
             "Use empty strings for unknown commands instead of guessing risky commands.",
             "Prefer commands that work from the detected frontend/backend root directories.",
@@ -746,7 +752,7 @@ def suggest_project_profile(
         "fallback_profile": fallback_profile,
         "required_json_shape": {
             "project_type": "frontend|backend|fullstack|unknown",
-            "confidence": "low|medium|high",
+            "confidence": LEVEL_CHOICES,
             "frontend": {
                 "enabled": "boolean",
                 "framework": "string",
@@ -812,7 +818,7 @@ def suggest_generated_file_content(
     user_prompt = {
         "task": "Improve this generated DevOps file for the analyzed project.",
         "constraints": [
-            "Return compact valid JSON only.",
+            JSON_ONLY_INSTRUCTION,
             "Keep the same file_path, file_name, and file_type.",
             "Return only one file in the content field.",
             "Do not invent secret values.",

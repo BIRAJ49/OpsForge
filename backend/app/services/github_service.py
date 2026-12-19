@@ -77,7 +77,7 @@ async def _check_created_repo(
 
 
 async def create_repo(
-    db: Session, project: Project, token: str | None, github_username: str | None = None
+    project: Project, token: str | None, github_username: str | None = None
 ) -> dict:
     if not token:
         raise HTTPException(409, GITHUB_CONNECT_MESSAGE)

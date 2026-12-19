@@ -1,4 +1,4 @@
-def build_recommendations(analysis: dict, options: dict | None = None) -> dict:
+def build_recommendations(analysis: dict) -> dict:
     missing = analysis.get("missing_devops_files") or []
     warnings = []
     if "Dockerfile" in missing:
@@ -29,7 +29,7 @@ def build_recommendations(analysis: dict, options: dict | None = None) -> dict:
         "recommended_deployment_strategy": strategy,
         "risk_score": min(risk, 100),
         "security_warnings": sorted(
-            set([*analysis.get("security_warnings", []), *warnings])
+            {*analysis.get("security_warnings", []), *warnings}
         ),
         "recommended_next_steps": [
             "Review masked environment variables and create secure secret values",
