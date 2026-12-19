@@ -209,7 +209,7 @@ def test_django_app_at_repo_root_is_built_from_the_root(tmp_path):
         == "url-shortner-backend"
     )
 
-    application = yaml.safe_load(files["argocd/application.yaml"])
+    application = _yaml_documents(files["argocd/application.yaml"])[-1]
     assert (
         application["spec"]["source"]["repoURL"]
         == "https://github.com/BIRAJ49/URL_shortner.git"
