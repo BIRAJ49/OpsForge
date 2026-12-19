@@ -65,6 +65,14 @@ GITHUB_PUSH_ERRORS = {
         "GITHUB_BRANCH_UPDATE_REJECTED",
         "GitHub rejected the branch update. Check the branch permissions and try again.",
     ),
+    (400, "Image tag is invalid"): (
+        "IMAGE_TAG_INVALID",
+        "Enter an image tag such as a commit SHA.",
+    ),
+    (404, "No deployable manifests found"): (
+        "GITOPS_MANIFESTS_NOT_FOUND",
+        "Push the generated Kubernetes files to the repository first.",
+    ),
 }
 
 

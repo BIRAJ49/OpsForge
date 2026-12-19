@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { GitCommitHorizontal, RefreshCw, RotateCw } from 'lucide-react'
+import { GitCommitHorizontal, RefreshCw, Rocket, RotateCw } from 'lucide-react'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
@@ -16,6 +16,8 @@ export default function GitOps() {
   const [history, setHistory] = useState([])
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
+  const [imageTag, setImageTag] = useState('')
+  const [rollout, setRollout] = useState({ busy: false, message: '' })
 
   const loadGitOps = useCallback(async (selectedProjectId) => {
     setLoading(true)
@@ -79,6 +81,22 @@ export default function GitOps() {
       await loadGitOps(project.id)
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not refresh GitOps app'))
+    }
+  }
+
+  async function rollOutImage(event) {
+    event.preventDefault()
+    const tag = imageTag.trim()
+    if (!project || !tag) return
+    setRollout({ busy: true, message: '' })
+    try {
+      const result = unwrap(await api.post(`/projects/${project.id}/github/update-gitops-image`, null, { params: { image_tag: tag } }))
+      const message = result.status === 'unchanged'
+        ? `The manifests already use ${tag}.`
+        : `Committed ${tag} to ${result.branch}. Argo CD will roll it out on its next sync.`
+      setRollout({ busy: false, message })
+    } catch (error) {
+      setRollout({ busy: false, message: apiErrorMessage(error, 'Could not update the image tag') })
     }
   }
 
@@ -154,6 +172,27 @@ export default function GitOps() {
   revision: ${status?.current_revision || 'pending'}
   operation: ${status?.operation_phase || 'none'}`}</pre>
           </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader
+          title="Roll Out an Image"
+          description="Commit an image tag, such as a commit SHA built by the generated workflow, into the project's k8s/ and Helm values. Use an older tag to roll back."
+        />
+        <CardContent>
+          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={rollOutImage}>
+            <label className="sr-only" htmlFor="gitops-image-tag">Image tag</label>
+            <input
+              id="gitops-image-tag"
+              value={imageTag}
+              onChange={(event) => setImageTag(event.target.value)}
+              placeholder="Image tag, for example a commit SHA"
+              maxLength={128}
+              className="h-10 flex-1 rounded-md border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-slate-100 outline-none focus:border-cyan-400"
+            />
+            <Button type="submit" icon={Rocket} loading={rollout.busy} disabled={!project || !imageTag.trim()}>Roll Out</Button>
+          </form>
+          {rollout.message ? <p className="mt-3 text-sm text-cyan-100" role="status">{rollout.message}</p> : null}
         </CardContent>
       </Card>
       <Card>
