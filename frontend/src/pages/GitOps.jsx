@@ -98,8 +98,7 @@ export default function GitOps() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <p className="text-xs uppercase tracking-[0.28em] text-cyan-300">Argo CD GitOps</p>
-          <h1 className="page-title">Application Status</h1>
+          <h1 className="page-title">GitOps</h1>
           <p className="page-description">Source: {mode}. Showing real Argo CD Application sync and health state.</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -131,11 +130,11 @@ export default function GitOps() {
       </div>
       <Card>
         <CardHeader
-          title="Desired State vs Live State"
+          title="Desired state and live state"
           description={'Argo CD desired/live state for the selected project.'}
           action={
             <div className="flex gap-2">
-              <Button variant="secondary" icon={RotateCw} onClick={refreshApp}>Refresh App</Button>
+              <Button variant="secondary" icon={RotateCw} onClick={refreshApp}>Refresh app</Button>
               <Button icon={RefreshCw} onClick={syncApp}>Sync</Button>
             </div>
           }
@@ -174,7 +173,7 @@ export default function GitOps() {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader title="Deployment History" description="Recent GitOps reconciliation history." />
+        <CardHeader title="Deployment history" description="Recent GitOps reconciliation history." />
         <CardContent>
           <Table
             columns={[

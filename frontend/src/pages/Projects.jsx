@@ -91,7 +91,7 @@ export default function Projects({ user, onLoginClick }) {
           <h1 className="page-title">Projects</h1>
           <p className="page-description">{user ? 'Your projects loaded from OpsForge API.' : 'Public preview. Login or register to create, deploy, or generate files.'}</p>
         </div>
-        <ButtonLink to="/generate" onClick={requireAuth} icon={Plus}>Create Project</ButtonLink>
+        <ButtonLink to="/generate" onClick={requireAuth} icon={Plus}>Create project</ButtonLink>
       </header>
 
       {message && <div role="status" className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div>}

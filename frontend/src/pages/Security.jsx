@@ -110,7 +110,7 @@ export default function Security() {
       </div>
       <Card>
         <CardHeader
-          title="Security Issues"
+          title="Security issues"
           description="Container image vulnerability scans powered by Trivy."
           action={
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -123,7 +123,7 @@ export default function Security() {
                   <option key={project.id} value={project.id}>{project.name}</option>
                 )) : <option value="">No projects</option>}
               </select>
-              <Button icon={Play} loading={scanLoading} onClick={runScan}>Run Trivy Scan</Button>
+              <Button icon={Play} loading={scanLoading} onClick={runScan}>Run Trivy scan</Button>
             </div>
           }
         />

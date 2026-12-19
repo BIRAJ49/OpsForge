@@ -16,7 +16,7 @@ export default function AIAssistant() {
           <h1 className="page-title">AI Assistant</h1>
           <p className="page-description">Review incident evidence, possible causes, and suggested fixes.</p>
         </div>
-        <ButtonLink to="/app/incidents" variant="secondary" icon={ShieldAlert}>Open Incidents</ButtonLink>
+        <ButtonLink to="/app/incidents" variant="secondary" icon={ShieldAlert}>Open incidents</ButtonLink>
       </header>
 
       <article className="assistant-report" aria-labelledby="assistant-review-title">

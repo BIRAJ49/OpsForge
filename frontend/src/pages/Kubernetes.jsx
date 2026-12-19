@@ -5,6 +5,7 @@ import { Modal } from '../components/ui/Modal'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
 import { Button } from '../components/ui/Button'
+import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { k8sResources, pods } from '../data/mockData'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 
@@ -206,31 +207,23 @@ export default function Kubernetes() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="grid gap-6">
+      <div className="page-intro mb-0">
         <div>
           <h1 className="page-title">Kubernetes</h1>
           <p className="page-description">Live cluster resources, pod diagnostics, and rule-based incident detection.</p>
         </div>
         <Button icon={ShieldAlert} onClick={analyzeClusterIncidents}>
-          Analyze Cluster Incidents
+          Analyze cluster incidents
         </Button>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {resources.map((resource) => (
-          <Card key={resource.label} hover>
-            <CardContent>
-              <p className="text-sm text-slate-400">{resource.label}</p>
-              <p className="mt-2 text-3xl font-bold text-white">{resource.value}</p>
-              <p className="mt-2 text-xs text-slate-500">{resource.status}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <StatStrip label="Cluster resources">
+        {resources.map((resource) => <DashboardMetric key={resource.label} label={resource.label} value={resource.value} detail={resource.status} />)}
+      </StatStrip>
       {(incidentScan || incidentError) ? (
         <Card>
           <CardHeader
-            title="Cluster Incident Analysis"
+            title="Cluster incident analysis"
             description="Rule-based analysis from live pod status, restart counts, readiness, and Kubernetes events."
           />
           <CardContent>
@@ -263,15 +256,15 @@ export default function Kubernetes() {
               <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Pods checked</p>
+                    <p className="text-xs text-slate-500">Pods checked</p>
                     <p className="mt-2 text-2xl font-bold text-white">{incidentScan.summary?.pods_checked ?? 0}</p>
                   </div>
                   <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Incidents found</p>
+                    <p className="text-xs text-slate-500">Incidents found</p>
                     <p className="mt-2 text-2xl font-bold text-white">{incidentScan.summary?.incidents_found ?? 0}</p>
                   </div>
                   <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Healthy pods</p>
+                    <p className="text-xs text-slate-500">Healthy pods</p>
                     <p className="mt-2 text-2xl font-bold text-white">{incidentScan.summary?.healthy_pods ?? 0}</p>
                   </div>
                 </div>
@@ -301,7 +294,7 @@ export default function Kubernetes() {
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="font-mono text-sm font-semibold text-slate-100">{incident.pod_name}</p>
                               {incident.ai_assisted ? (
-                                <span className="rounded-full border border-cyan-400/40 bg-cyan-400/10 px-2 py-0.5 text-xs text-cyan-100">
+                                <span className="rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-0.5 text-xs text-cyan-100">
                                   AI-assisted
                                 </span>
                               ) : null}
@@ -325,7 +318,7 @@ export default function Kubernetes() {
                           <pre className="custom-scrollbar overflow-auto rounded-md border border-slate-800 bg-slate-900 p-3 text-xs text-cyan-100">{incident.recommended_command}</pre>
                           {incident.events?.length ? (
                             <div>
-                              <p className="mb-2 text-xs uppercase tracking-wide text-slate-500">Recent events</p>
+                              <p className="mb-2 text-xs text-slate-500">Recent events</p>
                               <ul className="space-y-1">
                                 {incident.events.map((event) => (
                                   <li key={event} className="rounded-md border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-400">{event}</li>
@@ -344,7 +337,7 @@ export default function Kubernetes() {
                                     Evidence: logs, previous logs, events, container image status, and deployment YAML
                                   </p>
                                 </div>
-                                <span className="rounded-full border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300">
+                                <span className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300">
                                   risk {aiFixes[incident.id].fix?.risk_level || 'medium'}
                                 </span>
                               </div>
@@ -353,7 +346,7 @@ export default function Kubernetes() {
                                 <p><span className="text-cyan-100">Fix:</span> {aiFixes[incident.id].fix?.suggested_fix}</p>
                                 <div>
                                   <div className="mb-2 flex items-center justify-between gap-3">
-                                    <p className="text-xs uppercase tracking-wide text-cyan-100/70">Recommended command</p>
+                                    <p className="text-xs text-cyan-100/70">Recommended command</p>
                                     <button
                                       type="button"
                                       onClick={() => copyText(aiFixes[incident.id].fix?.recommended_command, 'Command')}
@@ -368,7 +361,7 @@ export default function Kubernetes() {
                                 {aiFixes[incident.id].fix?.patch_preview ? (
                                   <div>
                                     <div className="mb-2 flex items-center justify-between gap-3">
-                                      <p className="text-xs uppercase tracking-wide text-cyan-100/70">Patch preview</p>
+                                      <p className="text-xs text-cyan-100/70">Patch preview</p>
                                       <button
                                         type="button"
                                         onClick={() => copyText(aiFixes[incident.id].fix?.patch_preview, 'Patch')}
@@ -383,10 +376,10 @@ export default function Kubernetes() {
                                 ) : null}
                                 {aiFixes[incident.id].fix?.evidence_used?.length ? (
                                   <div>
-                                    <p className="mb-2 text-xs uppercase tracking-wide text-cyan-100/70">Evidence used</p>
+                                    <p className="mb-2 text-xs text-cyan-100/70">Evidence used</p>
                                     <div className="flex flex-wrap gap-2">
                                       {aiFixes[incident.id].fix.evidence_used.map((item) => (
-                                        <span key={item} className="rounded-full border border-cyan-400/20 bg-slate-950 px-2 py-1 text-xs text-slate-300">{item}</span>
+                                        <span key={item} className="rounded border border-cyan-400/20 bg-slate-950 px-2 py-1 text-xs text-slate-300">{item}</span>
                                       ))}
                                     </div>
                                   </div>
@@ -493,7 +486,7 @@ export default function Kubernetes() {
               {!panelLoading && podPanel?.type === 'events' ? (
                 <div className="custom-scrollbar max-h-[420px] overflow-auto rounded-lg border border-slate-800">
                   <table className="min-w-full text-left text-sm">
-                    <thead className="bg-slate-950/80 text-xs uppercase tracking-wide text-slate-500">
+                    <thead className="bg-slate-950/80 text-xs text-slate-500">
                       <tr>
                         <th className="px-4 py-3">Type</th>
                         <th className="px-4 py-3">Reason</th>
@@ -594,7 +587,7 @@ export default function Kubernetes() {
         {!panelLoading && podPanel?.type === 'events' ? (
           <div className="custom-scrollbar overflow-auto rounded-lg border border-slate-800">
             <table className="min-w-full text-left text-sm">
-              <thead className="bg-slate-900/90 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-slate-900/90 text-xs text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Type</th>
                   <th className="px-4 py-3">Reason</th>

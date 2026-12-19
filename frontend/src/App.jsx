@@ -6,7 +6,7 @@ import { WorkspaceLayout } from './components/layout/Sidebar'
 import { ButtonLink } from './components/ui/Button'
 import { Card, CardContent } from './components/ui/Card'
 import { api, unwrap } from './services/api'
-import { navigationPath } from './config/navigation'
+import { adminNavItems, navigationPath, userNavGroups } from './config/navigation'
 
 const LandingPage = lazy(() => import('./pages/saas/LandingPage'))
 const AuthPage = lazy(() => import('./pages/saas/AuthPage'))
@@ -41,12 +41,47 @@ const ConnectGitHub = lazy(() => import('./pages/ConnectGitHub'))
 
 function LoadingState() {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {Array.from({ length: 8 }).map((_, index) => (
-        <div key={index} className="h-32 animate-pulse rounded-lg border border-slate-800 bg-slate-900/70" />
-      ))}
+    <div className="grid gap-6" role="status" aria-label="Loading page">
+      <div className="grid gap-2">
+        <div className="h-7 w-56 max-w-full animate-pulse rounded bg-slate-800" />
+        <div className="h-4 w-96 max-w-full animate-pulse rounded bg-slate-800/70" />
+      </div>
+      <div className="h-24 animate-pulse rounded-lg border border-slate-800 bg-slate-900" />
+      <div className="h-64 animate-pulse rounded-lg border border-slate-800 bg-slate-900" />
     </div>
   )
+}
+
+const staticTitles = {
+  '/': 'OpsForge: turn a repository into a running Kubernetes deployment',
+  '/login': 'Log in',
+  '/signup': 'Create an account',
+  '/forgot-password': 'Reset your password',
+  '/reset-password': 'Choose a new password',
+  '/generate': 'Generate a project',
+  '/profile': 'Profile',
+  '/app/upload-project': 'Upload a project',
+  '/app/connect-github': 'Connect GitHub',
+}
+const navTitles = Object.fromEntries(
+  [...userNavGroups.flatMap(([, items]) => items), ...adminNavItems].map(({ name, path }) => [path, name]),
+)
+
+function routeTitle(pathname) {
+  if (staticTitles[pathname]) return staticTitles[pathname]
+  if (navTitles[pathname]) return navTitles[pathname]
+  if (pathname.startsWith('/result/')) return 'Project result'
+  if (/^\/app\/projects\/[^/]+\/analysis$/.test(pathname)) return 'Project analysis'
+  if (/^\/app\/projects\/[^/]+\/github\/push$/.test(pathname)) return 'Push to GitHub'
+  if (pathname.startsWith('/app/generated-files/')) return 'Generated file'
+  return null
+}
+
+function useDocumentTitle(pathname) {
+  useEffect(() => {
+    const title = routeTitle(pathname)
+    document.title = pathname === '/' ? title : `${title || 'Page not found'} – OpsForge`
+  }, [pathname])
 }
 
 function GlobalActivityIndicator() {
@@ -65,9 +100,9 @@ function GlobalActivityIndicator() {
 
   if (!activeRequests) return null
   return (
-    <div className="pointer-events-none fixed left-0 right-0 top-0 z-[100]">
-      <div className="h-1 w-full overflow-hidden bg-slate-900">
-        <div className="h-full w-1/3 animate-pulse rounded-r-full bg-cyan-400 shadow-lg shadow-cyan-400/40" />
+    <div className="pointer-events-none fixed left-0 right-0 top-0 z-[100]" role="progressbar" aria-label="Loading data">
+      <div className="h-0.5 w-full overflow-hidden bg-cyan-900">
+        <div className="h-full w-1/3 animate-pulse bg-cyan-400" />
       </div>
     </div>
   )
@@ -75,14 +110,16 @@ function GlobalActivityIndicator() {
 
 function AuthRequired() {
   return (
-    <Card className="mx-auto max-w-2xl">
-      <CardContent>
-        <p className="text-sm text-cyan-300">Login required</p>
-        <h1 className="page-title mt-2">Sign in to continue</h1>
-        <p className="mt-3 text-sm leading-6 text-slate-400">
-          Projects, deployments, Kubernetes resources, logs, incidents, security scans, and self-healing actions require an authenticated OpsForge account.
+    <Card className="mx-auto max-w-xl">
+      <CardContent className="p-6 sm:p-8">
+        <h1 className="page-title">Sign in to continue</h1>
+        <p className="mt-3 text-[0.9375rem] leading-relaxed text-slate-400">
+          Projects, deployments, Kubernetes resources, logs, incidents, security scans and healing actions belong to an account. Log in to open them.
         </p>
-        <ButtonLink to="/login" className="mt-6">Log in</ButtonLink>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <ButtonLink to="/login">Log in</ButtonLink>
+          <ButtonLink to="/signup" variant="secondary">Create an account</ButtonLink>
+        </div>
       </CardContent>
     </Card>
   )
@@ -90,24 +127,29 @@ function AuthRequired() {
 
 function AdminRequired({ user }) {
   return (
-    <Card className="mx-auto max-w-2xl">
-      <CardContent>
-        <p className="text-sm text-purple-300">Admin only</p>
-        <h1 className="page-title mt-2">Platform admin access required</h1>
-        <p className="mt-3 text-sm leading-6 text-slate-400">
-          Current role: {user?.role || 'Guest'}. Admin accounts are seeded from backend environment variables.
+    <Card className="mx-auto max-w-xl">
+      <CardContent className="p-6 sm:p-8">
+        <h1 className="page-title">Platform admin access required</h1>
+        <p className="mt-3 text-[0.9375rem] leading-relaxed text-slate-400">
+          You are signed in with the {user?.role || 'guest'} role. Admin accounts are seeded from backend environment variables.
         </p>
+        <ButtonLink to="/dashboard" variant="secondary" className="mt-6">Back to your dashboard</ButtonLink>
       </CardContent>
     </Card>
   )
 }
 
-function ErrorScreen({ title }) {
+function ErrorScreen({ title, description = 'The address may be mistyped, or the page has moved.' }) {
   return (
-    <main className="mx-auto max-w-xl px-6 py-16">
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      <a className="mt-4 inline-block underline" href="/">Go to OpsForge</a>
-    </main>
+    <section className="mx-auto max-w-xl py-[clamp(2rem,8vh,5rem)]">
+      <p className="font-mono text-sm text-slate-400">{title === 'Page not found' ? '404' : 'Error'}</p>
+      <h1 className="page-title mt-2">{title}</h1>
+      <p className="mt-3 text-[0.9375rem] leading-relaxed text-slate-400">{description}</p>
+      <div className="mt-6 flex flex-wrap gap-2">
+        <a className="forge-button forge-button--primary forge-button--md" href="/">Go to the home page</a>
+        <a className="forge-button forge-button--secondary forge-button--md" href="/generate">Open the generator</a>
+      </div>
+    </section>
   )
 }
 
@@ -119,7 +161,9 @@ class RenderErrorBoundary extends Component {
   }
 
   render() {
-    return this.state.failed ? <ErrorScreen title="Something went wrong" /> : this.props.children
+    return this.state.failed
+      ? <main className="px-4"><ErrorScreen title="Something went wrong" description="This page hit an unexpected error. Reload to try again; your saved projects are not affected." /></main>
+      : this.props.children
   }
 }
 
@@ -132,6 +176,7 @@ function ProtectedRoute({ user, admin = false, userOnly = false, children }) {
 
 function RouteTransitions({ user, onAuthenticated, onLogout }) {
   const location = useLocation()
+  useDocumentTitle(navigationPath(location.pathname))
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
@@ -140,9 +185,9 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
   return (
     <motion.div
       key={location.pathname}
-      initial={{ opacity: 0.7, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: 'easeOut' }}
+      initial={{ opacity: 0.6 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.16, ease: 'easeOut' }}
     >
       <Suspense fallback={<LoadingState />}>
         <Routes location={location}>
@@ -245,8 +290,8 @@ function AppShell() {
 
   if (checkingAuth) {
     return (
-      <div className="grid min-h-screen place-items-center bg-slate-950 text-slate-300">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" />
+      <div className="grid min-h-svh place-items-center bg-slate-950" role="status" aria-label="Checking your session">
+        <span className="forge-button-spinner h-6! w-6! text-cyan-400" />
       </div>
     )
   }
@@ -259,8 +304,8 @@ function AppShell() {
   const content = <RouteTransitions user={user} onAuthenticated={handleAuthenticated} onLogout={logout} />
 
   return (
-    <div className={workspace ? 'min-h-screen' : 'public-shell'}>
-      <a className="skip-link" href="#main-content" data-lenis-prevent>Skip to content</a>
+    <div className={workspace ? 'min-h-svh' : 'public-shell'}>
+      <a className="skip-link" href="#main-content">Skip to content</a>
       <GlobalActivityIndicator />
       {workspace ? (
         <WorkspaceLayout user={user} onLogout={logout}>{content}</WorkspaceLayout>

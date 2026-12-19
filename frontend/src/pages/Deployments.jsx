@@ -75,13 +75,13 @@ export default function Deployments() {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader title="Deployment Timeline" description="Latest rollout events for production services." />
+        <CardHeader title="Deployment timeline" description="Latest rollout events for production services." />
         <CardContent>
           <div className="space-y-5">
             {timeline.map((event, index) => (
               <div key={event.title} className="flex gap-4">
                 <div className="flex flex-col items-center">
-                  <div className="h-3 w-3 rounded-full bg-cyan-300 shadow-lg shadow-cyan-500/50" />
+                  <div className="h-3 w-3 rounded-full bg-cyan-300" />
                   {index < timeline.length - 1 ? <div className="mt-2 h-12 w-px bg-slate-700" /> : null}
                 </div>
                 <div>
