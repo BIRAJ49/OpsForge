@@ -410,9 +410,17 @@ def _repo_url(project: Project, owner: str, app: str) -> str:
     return f"https://github.com/{owner}/{app}.git"
 
 
+# Configuration files come from tested templates that a model rewrite can only break,
+# so the AI only rewords the documentation.
+AI_REFINED_FILE_TYPES = {"docs"}
+
+
 def _ai_refine_specs(
     project: Project, analysis: ProjectAnalysis, specs: list[dict[str, str]]
 ) -> list[dict[str, str]]:
+    documents = [spec for spec in specs if spec["file_type"] in AI_REFINED_FILE_TYPES]
+    if not documents:
+        return specs
     project_profile = (analysis.analysis_json or {}).get("project_profile") or {}
     project_context = {
         "name": project.name,
@@ -439,15 +447,15 @@ def _ai_refine_specs(
         "risk_score": analysis.risk_score,
         "security_warnings": (analysis.security_warnings or [])[:12],
     }
-    refined_specs, diagnostics = _refine_within_budget(
-        specs, project_context, analysis_context
+    refined, diagnostics = _refine_within_budget(
+        documents, project_context, analysis_context
     )
-    if diagnostics:
-        analysis.analysis_json = {
-            **(analysis.analysis_json or {}),
-            "generated_files_ai": diagnostics,
-        }
-    return refined_specs
+    analysis.analysis_json = {
+        **(analysis.analysis_json or {}),
+        "generated_files_ai": diagnostics,
+    }
+    by_path = {spec["file_path"]: spec for spec in refined}
+    return [by_path.get(spec["file_path"], spec) for spec in specs]
 
 
 def _refine_within_budget(
