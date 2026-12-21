@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, Plus, Search, UploadCloud } from 'lucide-react'
+import { ChevronRight, Download, Files, FolderSearch, GitBranch, GitFork, Plus, Rocket, Search, UploadCloud, UserRound } from 'lucide-react'
 import { Button, ButtonLink } from '../../components/ui/Button'
 import { DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
 import { absoluteTime, projectTypeLabel, relativeTime } from '../../utils/format'
@@ -9,10 +9,10 @@ import { api, unwrap } from '../../services/api'
 import './user-dashboard.css'
 
 const nextSteps = [
-  ['Analyze a repository', 'Upload a ZIP or import from GitHub so OpsForge can detect the stack.', '/app/project-analysis'],
-  ['Review the generated files', 'Preview, edit and download the Dockerfile, manifests and workflow.', '/app/generated-files'],
-  ['Connect GitHub', 'Authorize access so files can be pushed to a branch of your repository.', '/app/connect-github'],
-  ['Follow the rollout', 'Watch Argo CD sync the commit into your cluster.', '/app/gitops'],
+  ['Analyze a repository', 'Detect its stack and runtime.', '/app/project-analysis', FolderSearch],
+  ['Review generated files', 'Preview and download configurations.', '/app/generated-files', Files],
+  ['Connect GitHub', 'Choose a destination repository and branch.', '/app/connect-github', GitFork],
+  ['Follow the rollout', 'Review Argo CD sync and health.', '/app/gitops', Rocket],
 ]
 
 function projectLink(project) {
@@ -87,13 +87,19 @@ export default function UserDashboard({ user }) {
       </header>
 
       <StatStrip label="Account summary">
-        <DashboardMetric label="Projects" value={totalProjects} detail="Saved under your account" />
-        <DashboardMetric label="Downloads" value={downloads} detail="ZIP and PDF exports" />
-        <DashboardMetric label="Last generated" value={latest?.createdAt ? relativeTime(latest.createdAt) : 'None yet'} detail={latest ? latest.title : 'Start with a new project'} />
-        <DashboardMetric label="Account" value={dashboard?.account_type === 'ADMIN' ? 'Admin' : 'User'} detail={user?.email} />
+        <DashboardMetric label="Projects" icon={Files} value={totalProjects} detail="Saved under your account" />
+        <DashboardMetric label="Downloads" icon={Download} value={downloads} detail="ZIP and PDF exports" />
+        <DashboardMetric label="Last generated" icon={GitBranch} value={latest?.createdAt ? relativeTime(latest.createdAt) : 'None yet'} detail={latest ? latest.title : 'Start with a new project'} />
+        <DashboardMetric label="Account" icon={UserRound} value={dashboard?.account_type === 'ADMIN' ? 'Admin' : 'User'} detail={user?.email} />
       </StatStrip>
 
-      <div className="dashboard-columns">
+      <section className="dashboard-section" aria-labelledby="next-steps-title">
+        <div className="dashboard-section-head"><h2 id="next-steps-title" className="page-section-title">From repository to rollout</h2></div>
+        <nav className="dashboard-hero-flow" aria-label="Project delivery steps">
+          {nextSteps.map(([title, text, to, Icon]) => <Link key={to} to={to}><Icon size={24} strokeWidth={1.8} aria-hidden="true" /><strong>{title}</strong><small>{text}</small></Link>)}
+        </nav>
+      </section>
+      <div>
         <section className="dashboard-section" aria-labelledby="recent-projects-title">
           <div className="dashboard-section-head">
             <h2 id="recent-projects-title" className="page-section-title">Recent projects</h2>
@@ -152,21 +158,6 @@ export default function UserDashboard({ user }) {
           </div>
         </section>
 
-        <section className="dashboard-section" aria-labelledby="next-steps-title">
-          <div className="dashboard-section-head">
-            <h2 id="next-steps-title" className="page-section-title">From repository to rollout</h2>
-          </div>
-          <ol className="ruled-panel user-dashboard-steps">
-            {nextSteps.map(([title, text, to]) => (
-              <li key={to}>
-                <Link to={to}>
-                  <strong>{title}</strong>
-                  <span>{text}</span>
-                </Link>
-              </li>
-            ))}
-          </ol>
-        </section>
       </div>
     </div>
   )

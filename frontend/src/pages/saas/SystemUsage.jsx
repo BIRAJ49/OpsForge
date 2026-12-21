@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
-import { DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
+import { Breakdown, DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
 import { Table } from '../../components/ui/Table'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { getGuestCount } from '../../utils/generator'
@@ -39,6 +39,10 @@ export default function SystemUsage() {
         <DashboardMetric label="Registered generations" value={registeredGenerations} detail="By signed-in users" />
         <DashboardMetric label="Downloads" value={totalDownloads} detail="ZIP and PDF exports" />
       </StatStrip>
+      <section className="dashboard-section" aria-labelledby="generation-mix-title">
+        <div className="dashboard-section-head"><h2 id="generation-mix-title" className="page-section-title">Generation mix</h2></div>
+        <div className="ruled-panel"><Breakdown label="Generation mix" items={[{ label: 'Guest', value: guestGenerations, tone: 'muted' }, { label: 'Registered', value: registeredGenerations }]} /></div>
+      </section>
       <section aria-labelledby="usage-projects-title" className="grid gap-3">
         <div>
           <h2 id="usage-projects-title" className="page-section-title">Most downloaded projects</h2>

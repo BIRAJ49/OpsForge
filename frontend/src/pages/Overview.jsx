@@ -13,23 +13,13 @@ import {
   YAxis,
 } from 'recharts'
 import { useEffect, useState } from 'react'
-import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
+import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { ChartCard } from '../components/ui/ChartCard'
-import { resourceUsageData } from '../data/mockData'
+import { mergeMetricSeries } from '../utils/metricSeries'
 import { api, unwrap } from '../services/api'
 
 const tooltipStyle = { background: 'var(--forge-surface)', border: '1px solid var(--forge-rule)', borderRadius: 6 }
 const legendStyle = { fontSize: 13, color: 'var(--forge-muted)' }
-
-function normalizeMetricSeries(cpuData = [], memoryData = [], requestData = []) {
-  if (!cpuData.length) return resourceUsageData
-  return cpuData.map((point, index) => ({
-    time: new Date(point.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    cpu: point.value,
-    memory: memoryData[index]?.value || 0,
-    requests: requestData[index]?.value || 0,
-  }))
-}
 
 function deploymentChart(projects) {
   const grouped = projects.reduce((acc, project) => {
@@ -72,7 +62,7 @@ function securityChart(scans) {
 
 export default function Overview() {
   const [overview, setOverview] = useState(null)
-  const [metricData, setMetricData] = useState(resourceUsageData)
+  const [metricData, setMetricData] = useState([])
   const [projects, setProjects] = useState([])
   const [incidents, setIncidents] = useState([])
   const [scans, setScans] = useState([])
@@ -92,14 +82,15 @@ export default function Overview() {
         ])
         const nextOverview = unwrap(overviewResponse)
         setOverview(nextOverview)
-        setMetricData(normalizeMetricSeries(unwrap(cpuResponse).data || [], unwrap(memoryResponse).data || [], unwrap(requestResponse).data || []))
+        const series = [cpuResponse, memoryResponse, requestResponse].map(unwrap)
+        setMetricData(mergeMetricSeries({ cpu: series[0]?.data, memory: series[1]?.data }))
         setProjects(unwrap(projectResponse) || [])
         setIncidents(unwrap(incidentResponse) || [])
         setScans(unwrap(scanResponse) || [])
-        setSource(nextOverview?.mode || 'api')
+        setSource(series.find((item) => /mock|sample|fallback/i.test(item?.mode || ''))?.mode || nextOverview?.mode || 'api')
       } catch {
-        setMetricData(resourceUsageData)
-        setSource('fallback')
+        setMetricData([])
+        setSource('unavailable')
       }
     }
     void loadOverview()
@@ -109,15 +100,16 @@ export default function Overview() {
   const failedScans = scans.filter((scan) => scan.status !== 'completed')
   const securityIssues = scans.reduce((total, scan) => total + (scan.critical_count || 0) + (scan.high_count || 0) + (scan.medium_count || 0) + (scan.low_count || 0), 0)
   const latestProject = projects[0]
+  const loaded = source !== 'loading' && source !== 'unavailable'
   const summaryCards = [
-    { label: 'Projects', value: projects.length, delta: latestProject ? `Latest: ${latestProject.name}` : 'No projects yet' },
-    { label: 'Deploy targets', value: new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size, delta: 'From saved projects' },
-    { label: 'Open incidents', value: openIncidents.length, delta: `${incidents.length} total incidents` },
-    { label: 'Active alerts', value: overview?.active_alerts ?? 0, delta: `Source: ${source}` },
-    { label: 'Security issues', value: securityIssues, delta: `${failedScans.length} incomplete scans` },
-    { label: 'CPU usage', value: `${overview?.cpu_usage ?? 0}%`, delta: 'Monitoring overview' },
-    { label: 'Memory usage', value: `${overview?.memory_usage ?? 0}%`, delta: 'Monitoring overview' },
-    { label: 'API latency', value: `${overview?.api_latency_ms ?? 0}ms`, delta: `${overview?.request_rate ?? 0} req/min` },
+    { label: 'Projects', value: loaded ? projects.length : '—', delta: latestProject ? `Latest: ${latestProject.name}` : loaded ? 'No projects yet' : undefined },
+    { label: 'Deploy targets', value: loaded ? new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size : '—', delta: 'From saved projects' },
+    { label: 'Open incidents', value: loaded ? openIncidents.length : '—', delta: loaded ? `${incidents.length} total incidents` : undefined },
+    { label: 'Active alerts', value: overview?.active_alerts ?? '—', delta: `Source: ${source}` },
+    { label: 'Security issues', value: loaded ? securityIssues : '—', delta: loaded ? `${failedScans.length} incomplete scans` : undefined },
+    { label: 'CPU usage', value: overview?.cpu_usage == null ? '—' : `${overview.cpu_usage}%`, delta: 'Monitoring overview' },
+    { label: 'Memory usage', value: overview?.memory_usage == null ? '—' : `${overview.memory_usage}%`, delta: 'Monitoring overview' },
+    { label: 'API latency', value: overview?.api_latency_ms == null ? '—' : `${overview.api_latency_ms}ms`, delta: overview?.request_rate == null ? undefined : `${overview.request_rate} req/min` },
   ]
 
   return (
@@ -127,7 +119,7 @@ export default function Overview() {
           <h1 className="page-title">Overview</h1>
           <p className="page-description">Projects, monitoring, incidents and security scans in one summary.</p>
         </div>
-        <p className="text-sm text-slate-400">Data source: <span className="font-semibold text-white">{source}</span></p>
+        <DataSource source={source} />
       </header>
 
       <StatStrip label="Workspace summary">
@@ -140,7 +132,7 @@ export default function Overview() {
       <div className="grid gap-6 xl:grid-cols-2">
         <ChartCard title="Projects by deployment target" description="Saved project deployment types by environment">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={deploymentChart(projects)}>
+            <BarChart data={loaded ? deploymentChart(projects) : []}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="group" />
               <YAxis />
@@ -153,7 +145,7 @@ export default function Overview() {
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="CPU and memory usage" description="Cluster averages across production workloads">
+        <ChartCard title="CPU and memory usage" description="Reported cluster averages">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={metricData}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
@@ -168,7 +160,7 @@ export default function Overview() {
         </ChartCard>
         <ChartCard title="Incidents by severity" description="Open versus resolved incidents">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={incidentChart(incidents)}>
+            <BarChart data={loaded ? incidentChart(incidents) : []}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="severity" />
               <YAxis />
@@ -181,7 +173,7 @@ export default function Overview() {
         </ChartCard>
         <ChartCard title="Security findings" description="Findings from recorded security scans">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={securityChart(scans)}>
+            <LineChart data={loaded ? securityChart(scans) : []}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="severity" />
               <YAxis />

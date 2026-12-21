@@ -5,13 +5,15 @@ import { Modal } from '../components/ui/Modal'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
 import { Button } from '../components/ui/Button'
+import { WorkloadMap } from '../components/ui/WorkloadMap'
 import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { k8sResources, pods } from '../data/mockData'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 
 export default function Kubernetes() {
-  const [resources, setResources] = useState(k8sResources)
-  const [podRows, setPodRows] = useState(pods)
+  const [resources, setResources] = useState([])
+  const [podRows, setPodRows] = useState([])
+  const [source, setSource] = useState("loading")
   const [selectedPod, setSelectedPod] = useState(null)
   const [podPanel, setPodPanel] = useState(null)
   const [panelLoading, setPanelLoading] = useState(false)
@@ -36,16 +38,21 @@ export default function Kubernetes() {
         }))
         setResources(loaded)
         const podData = unwrap(await api.get('/kubernetes/pods'))
+        setSource(podData.status || 'api')
         setPodRows((podData.items || []).map((pod) => ({
+          id: `${pod.namespace}/${pod.name}`,
           name: pod.name,
           namespace: pod.namespace,
-          status: pod.status || 'Running',
+          status: pod.status || 'Unknown',
+          node: pod.node,
+          ready: pod.ready,
           restarts: pod.restarts ?? 0,
-          cpu: pod.cpu || 'mock',
-          memory: pod.memory || 'mock',
-          age: pod.age || 'mock',
+          cpu: pod.cpu || '—',
+          memory: pod.memory || '—',
+          age: pod.age || '—',
         })))
       } catch {
+        setSource("sample")
         setResources(k8sResources)
         setPodRows(pods)
       }
@@ -68,12 +75,17 @@ export default function Kubernetes() {
   }, [])
 
   async function loadPodLogs(row) {
+    if (source !== 'live') return
     setSelectedPod(row)
     setPodPanel({ type: 'logs', pod: row, data: null })
     setPanelLoading(true)
     setPanelError('')
     try {
       const data = unwrap(await api.get(`/kubernetes/pods/${encodeURIComponent(row.name)}/logs`))
+      if (data?.namespace && data.namespace !== row.namespace) {
+        setPanelError('The pod name resolved to a different namespace. No logs were displayed.')
+        return
+      }
       setPodPanel({ type: 'logs', pod: row, data })
     } catch (error) {
       setPanelError(apiErrorMessage(error, 'Could not load pod logs'))
@@ -83,12 +95,17 @@ export default function Kubernetes() {
   }
 
   async function loadPodEvents(row) {
+    if (source !== 'live') return
     setSelectedPod(row)
     setPodPanel({ type: 'events', pod: row, data: null })
     setPanelLoading(true)
     setPanelError('')
     try {
       const data = unwrap(await api.get(`/kubernetes/pods/${encodeURIComponent(row.name)}/events`))
+      if (data?.namespace && data.namespace !== row.namespace) {
+        setPanelError('The pod name resolved to a different namespace. No events were displayed.')
+        return
+      }
       setPodPanel({ type: 'events', pod: row, data })
     } catch (error) {
       setPanelError(apiErrorMessage(error, 'Could not load pod events'))
@@ -220,6 +237,7 @@ export default function Kubernetes() {
       <StatStrip label="Cluster resources">
         {resources.map((resource) => <DashboardMetric key={resource.label} label={resource.label} value={resource.value} detail={resource.status} />)}
       </StatStrip>
+      <WorkloadMap pods={podRows} source={source} onInspect={loadPodLogs} />
       {(incidentScan || incidentError) ? (
         <Card>
           <CardHeader
@@ -519,9 +537,10 @@ export default function Kubernetes() {
                 key: 'actions',
                 header: 'Actions',
                 render: (row) => (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       className="inline-flex h-8 items-center justify-center gap-2 rounded-md border border-slate-700 bg-slate-800/80 px-3 text-xs font-medium text-slate-100 transition hover:border-cyan-500/60 hover:bg-slate-800"
+                      disabled={source !== 'live'}
                       onClick={() => loadPodLogs(row)}
                       type="button"
                     >
@@ -530,6 +549,7 @@ export default function Kubernetes() {
                     </button>
                     <button
                       className="inline-flex h-8 items-center justify-center gap-2 rounded-md border border-transparent bg-transparent px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800/80 hover:text-white"
+                      disabled={source !== 'live'}
                       onClick={() => loadPodEvents(row)}
                       type="button"
                     >

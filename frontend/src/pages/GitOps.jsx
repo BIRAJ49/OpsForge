@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { GitCommitHorizontal, RefreshCw, Rocket, RotateCw } from 'lucide-react'
-import { Badge } from '../components/ui/Badge'
+import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { Button } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
@@ -50,6 +50,7 @@ export default function GitOps() {
       })))
       if (appPayload.error) setMessage('Showing fallback GitOps data.')
     } catch (error) {
+      setMode('unavailable')
       setMessage(apiErrorMessage(error, 'Could not load GitOps status'))
     } finally {
       setLoading(false)
@@ -106,20 +107,21 @@ export default function GitOps() {
     ['GitOps app', status.app_name, 'cyan'],
     ['Current revision', status.current_revision ? status.current_revision.slice(0, 12) : 'pending', 'purple'],
   ] : [
-    ['Argo CD sync status', 'OutOfSync', 'amber'],
-    ['Health status', 'unknown', 'amber'],
-    ['GitOps app', 'pending', 'cyan'],
-    ['Current commit', '9f42c18', 'purple'],
+    ['Argo CD sync status', 'Not available', 'amber'],
+    ['Health status', 'Unknown', 'amber'],
+    ['GitOps app', 'Not selected'],
+    ['Current revision', 'Not available'],
   ]
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4 md:flex-row md:items-center md:justify-between">
+      <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">GitOps</h1>
-          <p className="page-description">Source: {mode}. Showing real Argo CD Application sync and health state.</p>
+          <p className="page-description">Review Argo CD Application sync, health, and the deployed revision.</p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="page-actions">
+          <DataSource source={mode} />
           <select
             value={project?.id || ''}
             onChange={(event) => loadGitOps(event.target.value)}
@@ -131,21 +133,11 @@ export default function GitOps() {
           </select>
           <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => loadGitOps(project?.id)}>Reload</Button>
         </div>
-      </div>
+      </header>
 
-      <div className="grid gap-4 lg:grid-cols-4">
-        {cards.map(([label, value, tone]) => (
-          <Card key={label} hover>
-            <CardContent>
-              <p className="text-sm text-slate-400">{label}</p>
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <p className="truncate text-lg font-semibold text-white">{value}</p>
-                <Badge tone={tone}>{label.includes('status') ? 'state' : 'tracked'}</Badge>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <StatStrip label="GitOps status">
+        {cards.map(([label, value, tone]) => <DashboardMetric key={label} label={label} value={value || 'Not available'} tone={tone} />)}
+      </StatStrip>
       <Card>
         <CardHeader
           title="Desired state and live state"
@@ -161,13 +153,13 @@ export default function GitOps() {
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
           <div className="grid gap-4 md:grid-cols-2">
             <pre className="overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm text-cyan-100 custom-scrollbar">{`desired:
-  app: ${status?.app_name || 'billing-api-prod'}
-  targetRevision: ${status?.target_revision || 'main'}
+  app: ${status?.app_name || 'not available'}
+  targetRevision: ${status?.target_revision || 'not available'}
   repo: ${status?.repo_url || 'not configured'}
   path: ${status?.path || 'not configured'}
-  namespace: ${status?.destination_namespace || status?.namespace || 'opsforge'}`}</pre>
+  namespace: ${status?.destination_namespace || status?.namespace || 'not available'}`}</pre>
             <pre className="overflow-auto rounded-lg border border-amber-500/30 bg-amber-950/20 p-4 text-sm text-amber-100 custom-scrollbar">{`live:
-  sync: ${status?.sync_status || 'OutOfSync'}
+  sync: ${status?.sync_status || 'unknown'}
   health: ${status?.health_status || 'unknown'}
   revision: ${status?.current_revision || 'pending'}
   operation: ${status?.operation_phase || 'none'}`}</pre>

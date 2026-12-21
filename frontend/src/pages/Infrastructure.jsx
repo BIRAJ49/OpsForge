@@ -57,18 +57,18 @@ export default function Infrastructure() {
       <header className="page-intro">
         <div>
           <h1 className="page-title">Infrastructure</h1>
-          <p className="page-description">Review Terraform modules, plan previews, and AWS resources.</p>
+          <p className="page-description">Review Terraform templates and example AWS resources. Inventory and plan previews are illustrative.</p>
         </div>
       </header>
 
       <section className="infrastructure-overview" aria-labelledby="infrastructure-resource-title">
         <div className="infrastructure-health">
-          <h2 id="infrastructure-resource-title"><Cloud size={17} aria-hidden="true" /> AWS resources</h2>
+          <h2 id="infrastructure-resource-title"><Cloud size={17} aria-hidden="true" /> Example AWS inventory</h2>
           <p className="infrastructure-resource-total">{resourceCount}</p>
           <div className="infrastructure-meter" aria-hidden="true">
             <span style={{ width: `${(compliantCount / resourceCount) * 100}%` }} />
           </div>
-          <p className="infrastructure-health-state"><CheckCircle2 size={14} aria-hidden="true" /> Infrastructure healthy</p>
+          <p className="infrastructure-health-state"><CheckCircle2 size={14} aria-hidden="true" /> Example compliance</p>
           <p className="infrastructure-compliance">{compliantCount} of {resourceCount} resources compliant</p>
         </div>
         <div className="infrastructure-services">
