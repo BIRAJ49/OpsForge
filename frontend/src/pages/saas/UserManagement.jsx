@@ -8,13 +8,17 @@ import { absoluteTime } from '../../utils/format'
 export default function UserManagement() {
   const [users, setUsers] = useState([])
   const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(true)
   const active = users.filter((user) => user.is_active).length
 
   async function loadUsers() {
+    setLoading(true)
     try {
       setUsers(unwrap(await api.get('/admin/users')) || [])
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Users could not be loaded. Check that the API is running, then reload.'))
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -60,6 +64,8 @@ export default function UserManagement() {
           },
         ]}
         data={users}
+        loading={loading}
+        loadingLabel="Loading users…"
         emptyMessage="No users yet. Accounts appear here once people sign up."
       />
     </div>

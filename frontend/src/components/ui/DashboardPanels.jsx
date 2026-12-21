@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { absoluteTime, relativeTime } from '../../utils/format'
 
-export function StatStrip({ children, label }) {
-  return <dl className="stat-strip" aria-label={label}>{children}</dl>
+export function StatStrip({ children, label, loading = false }) {
+  return <dl className="stat-strip" aria-label={label} aria-busy={loading || undefined}>{children}</dl>
 }
 
 function MetricTrack({ percent }) {
@@ -12,15 +12,15 @@ function MetricTrack({ percent }) {
   return <motion.span className="dashboard-metric-meter" aria-hidden="true"><motion.span initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: percent / 100 }} transition={{ duration: reduced ? 0 : 0.55, ease: [0.22, 0.8, 0.3, 1] }} /></motion.span>
 }
 
-export function DashboardMetric({ label, value, detail, tone, icon: Icon }) {
+export function DashboardMetric({ label, value, detail, tone, icon: Icon, loading = false }) {
   const percentage = /^(\d+(?:\.\d+)?)%$/.exec(String(value))
   const percent = percentage ? Math.min(100, Number(percentage[1])) : null
   const figure = typeof value === 'number' || /^[\d,.]+(?:%|ms)?$/.test(String(value))
   return (
     <div className="dashboard-metric" data-tone={tone} data-kind={figure ? 'figure' : 'text'}>
       <dt>{label}{Icon && <Icon size={17} strokeWidth={1.8} aria-hidden="true" />}</dt>
-      <dd className="dashboard-metric-value">{value}{percent !== null && <MetricTrack percent={percent} />}</dd>
-      {detail && <dd className="dashboard-metric-detail">{detail}</dd>}
+      <dd className="dashboard-metric-value">{loading ? <><span className="sr-only">Loading</span><span className="forge-skeleton forge-skeleton-metric" aria-hidden="true" /></> : <>{value}{percent !== null && <MetricTrack percent={percent} />}</>}</dd>
+      {loading ? <dd className="dashboard-metric-detail"><span className="forge-skeleton forge-skeleton-detail" aria-hidden="true" /></dd> : detail && <dd className="dashboard-metric-detail">{detail}</dd>}
     </div>
   )
 }

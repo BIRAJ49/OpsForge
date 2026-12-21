@@ -125,3 +125,104 @@
 .monitoring-restart-summary strong { color: var(--forge-text); font-size: clamp(2.5rem, 5vw, 4.5rem); font-weight: 650; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
 .monitoring-restart-summary span { font-weight: 600; color: var(--forge-text); }
 .monitoring-restart-summary p { color: var(--forge-muted); font-size: .85rem; }
+
+/* The established steel palette and original card/section geometry stay intact.
+   Interaction states share a consistent contrast and short, eased transition. */
+.workspace-content {
+  --forge-hover-surface: #f4f8fb;
+  --forge-control-hover: #e7eff6;
+  --forge-shadow-sm: 0 1px 2px rgb(3 32 61 / .055), 0 3px 9px -5px rgb(3 32 61 / .15);
+}
+.workspace-content :is(.forge-card, .ruled-panel, .stat-strip) { box-shadow: var(--forge-shadow-sm); }
+.workspace-content .forge-card-header { background: linear-gradient(180deg, #fff, #fcfdfe); }
+.workspace-content .forge-card-header h2 { text-wrap: balance; }
+.workspace-content .dashboard-metric-detail { overflow-wrap: anywhere; }
+.workspace-content .dashboard-metric dt { text-wrap: pretty; }
+.workspace-content .dashboard-section-head a { text-decoration-thickness: 1px; }
+.workspace-user .workspace-nav-link:focus-visible,
+.workspace-admin .workspace-nav-link:focus-visible { outline-offset: -2px; }
+.workspace-content .dashboard-link-list a:is(:hover, :focus-visible) { background: var(--forge-hover-surface); color: var(--forge-accent); }
+.workspace-content .dashboard-link-list a:focus-visible { outline-offset: -3px; }
+.workspace-content .forge-card-interactive:focus-within { border-color: var(--forge-focus); }
+.workspace-content .forge-field:hover:not(:disabled, :read-only),
+.workspace-content :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"]):focus-visible {
+  border-color: var(--forge-primary);
+}
+.workspace-content .forge-field:disabled { background: var(--forge-surface-raised); cursor: not-allowed; }
+.workspace-content [aria-invalid="true"] { border-color: var(--forge-danger); }
+.workspace-content [aria-invalid="true"]:focus-visible { outline-color: var(--forge-danger); }
+
+/* Stable loading placeholders, no fabricated numbers or chart points. */
+.forge-skeleton { display: block; height: .75rem; border-radius: 4px; background: #e1e9f0; }
+.forge-skeleton-metric { width: min(4.5rem, 100%); height: 1.45rem; margin-block: .22rem; }
+.forge-skeleton-detail { width: min(7rem, 90%); height: .65rem; margin-top: .45rem; }
+.forge-panel-loading { padding: .25rem 1.25rem; }
+.admin-dashboard-list > li:has(> .forge-panel-loading) { display: block; padding: 0; }
+.forge-skeleton-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, .8fr) minmax(0, .5fr); gap: clamp(.75rem, 2vw, 1.5rem); align-items: center; min-height: 3.3rem; }
+.forge-skeleton-row + .forge-skeleton-row { border-top: 1px solid var(--forge-rule); }
+.forge-skeleton-row:nth-child(2) .forge-skeleton:first-child { width: 78%; }
+.forge-skeleton-row:nth-child(3) .forge-skeleton:first-child { width: 90%; }
+.forge-panel-empty { padding: 1.5rem 1.25rem; color: var(--forge-muted); font-size: .875rem; text-align: center; }
+.forge-chart-placeholder { display: grid; min-width: 0; height: 100%; align-content: center; }
+.forge-chart-placeholder .forge-panel-loading { padding-inline: 1rem; }
+.forge-chart-placeholder .forge-panel-empty { max-width: 28rem; margin-inline: auto; }
+
+/* Tables switch to the existing compact record presentation using the actual
+   panel width (rather than device width), including when navigation is expanded. */
+.forge-table { container: forge-table / inline-size; }
+.forge-table-cards { display: block; }
+.forge-table-scroll { display: none; min-width: 0; max-width: 100%; }
+.forge-table-cards article { padding: .85rem 1rem; }
+.forge-table-cards article > div { gap: .75rem; }
+.forge-table-cards article:nth-child(even) { background: #fbfcfd; }
+.forge-table-cards article:focus-within { background: var(--forge-hover-surface, #f4f8fb); }
+.forge-table-cards article p { color: var(--forge-muted); }
+.forge-table-scroll table { table-layout: auto; max-width: 100%; }
+.forge-table-scroll :is(th, td) { white-space: normal; min-width: 0; }
+.forge-table-scroll th { overflow-wrap: normal; word-break: normal; }
+.forge-table-scroll td { overflow-wrap: anywhere; }
+.workspace-content .forge-table-scroll td.forge-table-environment { min-width: 7rem; }
+.forge-table-scroll[data-wide="true"] :is(th, td) { padding-inline: .65rem; }
+.forge-table-scroll tbody > tr:nth-child(even) { background: #fbfcfd; }
+.forge-table-scroll tbody > tr:is(:hover, :focus-within) { background: var(--forge-hover-surface, #f4f8fb); }
+.forge-table-scroll th { font-variant-numeric: tabular-nums; }
+.forge-table-scroll td:has(.tabular) { font-variant-numeric: tabular-nums slashed-zero; }
+.forge-table-scroll td > .forge-panel-loading { padding-inline: .25rem; }
+@container forge-table (min-width: 43rem) {
+  .forge-table-cards:not([data-wide="true"]) { display: none; }
+  .forge-table-scroll:not([data-wide="true"]) { display: block; }
+}
+@container forge-table (min-width: 56rem) {
+  .forge-table-cards { display: none; }
+  .forge-table-scroll { display: block; }
+}
+.forge-status-badge { gap: .35rem; max-width: 100%; }
+.forge-status-badge::before { content: ''; width: .4rem; height: .4rem; flex: none; border-radius: 50%; background: currentColor; }
+
+.forge-chart-tooltip {
+  min-width: 9.5rem; max-width: 15rem; padding: .6rem .75rem;
+  border: 1px solid var(--forge-rule); border-radius: var(--forge-control-radius);
+  background: var(--forge-surface); color: var(--forge-text); box-shadow: var(--forge-shadow);
+  font-size: .8125rem;
+}
+.forge-chart-tooltip > p { margin-bottom: .45rem; padding-bottom: .35rem; border-bottom: 1px solid var(--forge-rule); font-weight: 650; }
+.forge-chart-tooltip dl { display: grid; gap: .35rem; }
+.forge-chart-tooltip dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 1.1rem; }
+.forge-chart-tooltip dt { display: flex; align-items: center; gap: .4rem; min-width: 0; color: var(--forge-muted); }
+.forge-chart-tooltip dt span { width: .5rem; height: .5rem; flex: none; border-radius: 2px; }
+.forge-chart-tooltip dd { font-family: var(--font-mono); font-weight: 600; font-variant-numeric: tabular-nums slashed-zero; white-space: nowrap; }
+.forge-chart-card .recharts-cartesian-axis-tick-value { font-weight: 500; }
+.forge-chart-card .recharts-wrapper:focus-visible { outline-offset: -2px; }
+
+@keyframes forge-skeleton-pulse { 50% { opacity: .56; } }
+@media (prefers-reduced-motion: no-preference) {
+  .forge-skeleton { animation: forge-skeleton-pulse 1.4s var(--ease-out) infinite; }
+  .workspace-content .forge-button { transition-duration: 140ms; transition-timing-function: var(--ease-out); }
+  .workspace-content .forge-field { transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out); }
+  .workspace-content .dashboard-link-list svg { transition: color 140ms var(--ease-out), transform 140ms var(--ease-out); }
+  .workspace-content .dashboard-link-list a:is(:hover, :focus-visible) > svg { transform: translateX(2px); color: var(--forge-accent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-content :is(.forge-button, .forge-field, .forge-table tbody tr, .forge-card-interactive, .dashboard-link-list > a) { transition: none; }
+  .forge-skeleton { animation: none; }
+}

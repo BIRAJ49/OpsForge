@@ -14,6 +14,7 @@ function repoName(url) {
 export default function AdminProjects() {
   const [projects, setProjects] = useState([])
   const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function loadProjects() {
@@ -21,6 +22,8 @@ export default function AdminProjects() {
         setProjects(unwrap(await api.get('/admin/projects')) || [])
       } catch (error) {
         setMessage(apiErrorMessage(error, 'Projects could not be loaded. Check that the API is running, then reload.'))
+      } finally {
+        setLoading(false)
       }
     }
     void loadProjects()
@@ -52,6 +55,8 @@ export default function AdminProjects() {
           { key: 'created_at', header: 'Created', render: (row) => <span className="tabular">{absoluteTime(row.created_at) || 'Unknown'}</span> },
         ]}
         data={projects}
+        loading={loading}
+        loadingLabel="Loading projects…"
         emptyMessage="No projects yet. They appear here once users generate or upload one."
       />
     </div>

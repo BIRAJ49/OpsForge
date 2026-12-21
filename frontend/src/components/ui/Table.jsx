@@ -1,8 +1,10 @@
-export function Table({ columns, data, emptyMessage = 'No records found', tableClassName = '', label }) {
+import { PanelEmpty, PanelLoading } from './PanelState'
+
+export function Table({ columns, data, emptyMessage = 'No records found', tableClassName = '', label, loading = false, loadingLabel = 'Loading records…' }) {
   return (
-    <div className="forge-table">
-      <div className="divide-y divide-slate-800 md:hidden">
-        {data.length ? (
+    <div className="forge-table" aria-busy={loading || undefined}>
+      <div className="forge-table-cards divide-y divide-slate-800" data-wide={columns.length >= 6 ? "true" : undefined}>
+        {loading ? <PanelLoading label={loadingLabel} /> : data.length ? (
           data.map((row, rowIndex) => (
             <article key={row.id || row.name || rowIndex} className="grid gap-2.5 p-4">
               {columns.map((column) => (
@@ -16,27 +18,27 @@ export function Table({ columns, data, emptyMessage = 'No records found', tableC
             </article>
           ))
         ) : (
-          <p className="px-4 py-8 text-sm text-slate-400">{emptyMessage}</p>
+          <PanelEmpty>{emptyMessage}</PanelEmpty>
         )}
       </div>
 
-      <div className="hidden overflow-x-auto custom-scrollbar md:block" role={label ? 'region' : undefined} aria-label={label} tabIndex={label ? 0 : undefined}>
-        <table className={`w-max min-w-full text-left text-sm ${tableClassName}`}>
+      <div className="forge-table-scroll custom-scrollbar" data-wide={columns.length >= 6 ? "true" : undefined} role={label ? 'region' : undefined} aria-label={label} tabIndex={label ? 0 : undefined}>
+        <table className={`w-full text-left text-sm ${tableClassName}`}>
           <thead className="border-b border-slate-800">
             <tr>
               {columns.map((column) => (
-                <th scope="col" key={column.key} className={`px-4 py-2.5 ${column.headerClassName || 'whitespace-nowrap'}`}>
+                <th scope="col" key={column.key} className={`px-4 py-2.5 ${column.headerClassName || ''}`}>
                   {column.header}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800">
-            {data.length ? (
+            {loading ? <tr><td colSpan={columns.length}><PanelLoading label={loadingLabel} /></td></tr> : data.length ? (
               data.map((row, rowIndex) => (
                 <tr key={row.id || row.name || rowIndex}>
                   {columns.map((column) => (
-                    <td key={column.key} className={`px-4 py-3 align-top text-slate-300 ${column.className || 'whitespace-nowrap'}`}>
+                    <td key={column.key} className={`px-4 py-3 align-top text-slate-300 ${column.className || ''}`}>
                       {column.render ? column.render(row) : row[column.key]}
                     </td>
                   ))}
@@ -44,8 +46,8 @@ export function Table({ columns, data, emptyMessage = 'No records found', tableC
               ))
             ) : (
               <tr>
-                <td className="px-4 py-8 text-slate-400" colSpan={columns.length}>
-                  {emptyMessage}
+                <td colSpan={columns.length}>
+                  <PanelEmpty>{emptyMessage}</PanelEmpty>
                 </td>
               </tr>
             )}

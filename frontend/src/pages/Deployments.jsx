@@ -57,7 +57,7 @@ export default function Deployments() {
   const columns = [
     { key: 'name', header: 'Deployment name', render: (row) => <span className="font-medium text-slate-100">{row.name}</span> },
     { key: 'image', header: 'Current image tag' },
-    { key: 'environment', header: 'Environment' },
+    { key: 'environment', header: 'Environment', className: 'forge-table-environment' },
     { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
     { key: 'replicas', header: 'Replicas' },
     { key: 'lastDeployment', header: 'Last deployment' },
@@ -86,7 +86,7 @@ export default function Deployments() {
         <CardHeader title="Release inventory" />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
-          <Table columns={columns} data={rows} emptyMessage={emptyMessage} />
+          <Table columns={columns} data={rows} emptyMessage={emptyMessage} loading={source === 'loading'} loadingLabel="Loading deployments…" />
         </CardContent>
       </Card>
       <Card>

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { motion, useReducedMotion } from 'framer-motion'
 import { ChevronRight, Plus, Search, UploadCloud } from 'lucide-react'
 import { Button, ButtonLink } from '../../components/ui/Button'
 import { DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
+import { PanelLoading } from '../../components/ui/PanelState'
 import { absoluteTime, projectTypeLabel, relativeTime } from '../../utils/format'
 import { projectsForUser } from '../../utils/generator'
 import { api, unwrap } from '../../services/api'
@@ -21,6 +23,8 @@ function projectLink(project) {
 
 export default function UserDashboard({ user }) {
   const [dashboard, setDashboard] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const reducedMotion = useReducedMotion()
   const [searchQuery, setSearchQuery] = useState('')
   const localProjects = projectsForUser(user)
   const projects = dashboard?.recent_projects?.length
@@ -56,6 +60,7 @@ export default function UserDashboard({ user }) {
   const downloads = dashboard?.downloads ?? projects.reduce((sum, project) => sum + project.downloads, 0)
   const totalProjects = dashboard?.total_projects ?? projects.length
   const latest = projects[0]
+  const firstLoad = loading && !projects.length
   const firstName = (user?.name || '').split(' ')[0]
 
   useEffect(() => {
@@ -64,6 +69,8 @@ export default function UserDashboard({ user }) {
         setDashboard(unwrap(await api.get('/users/dashboard')))
       } catch {
         setDashboard(null)
+      } finally {
+        setLoading(false)
       }
     }
     void loadDashboard()
@@ -75,7 +82,7 @@ export default function UserDashboard({ user }) {
         <div>
           <h1 className="page-title">{firstName ? `${firstName}’s projects` : 'Your projects'}</h1>
           <p className="page-description">
-            {totalProjects
+            {firstLoad || totalProjects
               ? 'Open a project to review its files, push to GitHub or check the rollout.'
               : 'Generate files from a description, or upload a repository and let OpsForge work out what it needs.'}
           </p>
@@ -86,10 +93,10 @@ export default function UserDashboard({ user }) {
         </div>
       </header>
 
-      <StatStrip label="Account summary">
-        <DashboardMetric label="Projects" value={totalProjects} detail="Saved under your account" />
-        <DashboardMetric label="Downloads" value={downloads} detail="ZIP and PDF exports" />
-        <DashboardMetric label="Last generated" value={latest?.createdAt ? relativeTime(latest.createdAt) : 'None yet'} detail={latest ? latest.title : 'Start with a new project'} />
+      <StatStrip label="Account summary" loading={firstLoad}>
+        <DashboardMetric label="Projects" loading={firstLoad} value={totalProjects} detail="Saved under your account" />
+        <DashboardMetric label="Downloads" loading={firstLoad} value={downloads} detail="ZIP and PDF exports" />
+        <DashboardMetric label="Last generated" loading={firstLoad} value={latest?.createdAt ? relativeTime(latest.createdAt) : 'None yet'} detail={latest ? latest.title : 'Start with a new project'} />
         <DashboardMetric label="Account" value={dashboard?.account_type === 'ADMIN' ? 'Admin' : 'User'} detail={user?.email} />
       </StatStrip>
 
@@ -99,7 +106,7 @@ export default function UserDashboard({ user }) {
             <h2 id="recent-projects-title" className="page-section-title">Recent projects</h2>
             <Link to="/app/projects">All projects</Link>
           </div>
-          <div className="ruled-panel">
+          <div className="ruled-panel" aria-busy={firstLoad || undefined}>
             <div className="user-dashboard-toolbar">
               <label className="user-dashboard-search">
                 <Search size={16} aria-hidden="true" />
@@ -118,14 +125,14 @@ export default function UserDashboard({ user }) {
                 </p>
               )}
             </div>
-            {filteredProjects.length ? (
+            {firstLoad ? <PanelLoading label="Loading recent projects…" /> : filteredProjects.length ? (
               <ul className="user-dashboard-projects">
                 {filteredProjects.slice(0, 8).map((project) => (
-                  <li key={project.id}>
+                  <motion.li key={project.id} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reducedMotion ? 0 : 0.16 }}>
                     <Link to={projectLink(project)}>
                       <span className="user-dashboard-project-name">
-                        <strong>{project.title}</strong>
-                        {project.name && <code>{project.name}</code>}
+                        <strong title={project.title}>{project.title}</strong>
+                        {project.name && <code title={project.name}>{project.name}</code>}
                       </span>
                       <span className="user-dashboard-project-type">{projectTypeLabel(project.projectType)}</span>
                       <span className="user-dashboard-project-meta">
@@ -134,13 +141,13 @@ export default function UserDashboard({ user }) {
                       </span>
                       <ChevronRight size={16} aria-hidden="true" />
                     </Link>
-                  </li>
+                  </motion.li>
                 ))}
               </ul>
             ) : (
               <div className="ruled-panel-empty">
                 {normalizedSearch && <p>No projects match “{searchQuery.trim()}”. Try a project name or a type such as Kubernetes.</p>}
-                {!normalizedSearch && <p>No projects yet. Your first one takes about a minute.</p>}
+                {!normalizedSearch && <p>No projects yet.</p>}
                 {!normalizedSearch && (
                   <div className="flex flex-wrap gap-2">
                     <ButtonLink to="/generate" size="sm" icon={Plus}>New project</ButtonLink>
