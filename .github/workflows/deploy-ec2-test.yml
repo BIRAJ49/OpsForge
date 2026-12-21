@@ -1,10 +1,10 @@
-name: Deploy to EC2 test
+name: Redeploy verified release to EC2 staging
 
 on:
   workflow_dispatch:
     inputs:
       release_sha:
-        description: Full commit SHA published by Build and stage release on main
+        description: Full staging commit SHA with a successful verified deployment
         required: true
         type: string
 
@@ -16,20 +16,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
+      contents: read
       attestations: read
       packages: read
     outputs:
       backend_digest: ${{ steps.verify.outputs.backend_digest }}
       frontend_digest: ${{ steps.verify.outputs.frontend_digest }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Validate dispatch branch and release SHA
         env:
           RELEASE_SHA: ${{ inputs.release_sha }}
         run: |
-          if [[ "$GITHUB_REF" != refs/heads/dev || ! "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Run from dev and supply a full lowercase commit SHA." >&2
+          if [[ "$GITHUB_REF" != refs/heads/staging || ! "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ || "$RELEASE_SHA" != "$GITHUB_SHA" ]]; then
+            echo "Run from staging and supply a full lowercase commit SHA." >&2
             exit 1
           fi
+      - name: Resolve successful staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: .github/scripts/staging-release.sh "$RELEASE_SHA" "$RUNNER_TEMP/staged"
       - name: Log in to GHCR
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
         with:
@@ -44,12 +55,12 @@ jobs:
         run: |
           for component in backend frontend; do
             image="ghcr.io/biraj49/opsforge-$component"
-            digest=$(docker buildx imagetools inspect "$image:$RELEASE_SHA" --format '{{.Manifest.Digest}}')
+            digest=$(jq -er --arg key "${component}_digest" ' .[$key] ' "$RUNNER_TEMP/staged/release.json")
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             gh attestation verify "oci://$image@$digest" \
               --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
-              --source-ref refs/heads/main \
+              --source-ref refs/heads/staging \
               --source-digest "$RELEASE_SHA"
             echo "${component}_digest=$digest" >> "$GITHUB_OUTPUT"
           done
@@ -59,29 +70,30 @@ jobs:
     needs: release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: ec2-test
+    environment: staging
     concurrency:
-      group: opsforge-ec2-test
+      group: opsforge-ec2-staging
       cancel-in-progress: false
     permissions:
       id-token: write
     env:
-      INSTANCE_ID: ${{ vars.EC2_TEST_INSTANCE_ID }}
-      AWS_REGION: ${{ vars.EC2_TEST_AWS_REGION }}
+      INSTANCE_ID: ${{ vars.EC2_STAGING_INSTANCE_ID }}
+      AWS_REGION: ${{ vars.EC2_STAGING_AWS_REGION }}
+      PUBLIC_URL: ${{ vars.OPSFORGE_STAGING_URL }}
     steps:
       - name: Verify target configuration
         env:
-          ROLE_ARN: ${{ vars.EC2_TEST_ROLE_ARN }}
+          ROLE_ARN: ${{ vars.EC2_STAGING_ROLE_ARN }}
         run: |
           if [[ ! "$INSTANCE_ID" =~ ^i-[0-9a-f]{17}$ || -z "$AWS_REGION" || -z "$ROLE_ARN" ]]; then
-            echo "Set the instance ID, AWS region, and deploy role ARN in the ec2-test environment." >&2
+            echo "Set the instance ID, AWS region, and deploy role ARN in the staging environment." >&2
             exit 1
           fi
       - name: Authenticate to AWS
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
         with:
           aws-region: ${{ env.AWS_REGION }}
-          role-to-assume: ${{ vars.EC2_TEST_ROLE_ARN }}
+          role-to-assume: ${{ vars.EC2_STAGING_ROLE_ARN }}
       - name: Run deployment and wait for readiness
         env:
           RELEASE_SHA: ${{ inputs.release_sha }}
@@ -93,7 +105,7 @@ jobs:
             '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend]}')
           command_id=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
-            --document-name OpsForge-DeployEc2Test \
+            --document-name OpsForge-DeployEc2Staging \
             --timeout-seconds 120 \
             --parameters "$parameters" \
             --query Command.CommandId --output text)
@@ -104,6 +116,7 @@ jobs:
               --query 'CommandInvocations[0].Status' --output text)
             case "$status" in
               Success)
+                curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 15 "$PUBLIC_URL/api/health/ready" | jq -e '.data.status == "ready"' >/dev/null
                 printf 'Deployed %s\n\n- Backend %s\n- Frontend %s\n' \
                   "$RELEASE_SHA" "$BACKEND_DIGEST" "$FRONTEND_DIGEST" >> "$GITHUB_STEP_SUMMARY"
                 exit 0

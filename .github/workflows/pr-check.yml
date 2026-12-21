@@ -2,7 +2,7 @@ name: Pull request CI
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev, staging, main]
 
 permissions:
   contents: read
@@ -17,6 +17,38 @@ env:
   TRIVY_VERSION: v0.73.0
 
 jobs:
+  promotion_policy:
+    name: Branch promotion policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Enforce source branch and tested staging tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          case "$BASE" in
+            staging)
+              [[ "$HEAD" == dev && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]
+              ;;
+            main)
+              [[ "$HEAD" == staging && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]
+              # The synthetic PR merge must contain exactly the tested staging tree.
+              [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "$HEAD_SHA^{tree}")" ]]
+              .github/scripts/staging-release.sh "$HEAD_SHA" "$RUNNER_TEMP/staged"
+              ;;
+          esac
+
   backend:
     name: Backend quality
     runs-on: ubuntu-24.04
@@ -180,6 +212,10 @@ jobs:
             --workdir /repo \
             docker.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -color .github/workflows/*.yml deploy/gitops-workflow-template.yml
+      - name: Test the immutable staging promotion gate
+        run: |
+          shellcheck .github/scripts/staging-release.sh .github/scripts/test-staging-release.sh
+          .github/scripts/test-staging-release.sh
       - name: Validate EC2 deployment configuration
         shell: bash
         env:
@@ -202,6 +238,8 @@ jobs:
                   [["127.0.0.1", "8080", 8080]]
               ' >/dev/null
           yq -er '.mainSteps[0].inputs.runCommand[0]' deploy/ec2-test/run-command.yml |
+            shellcheck --shell=bash -
+          yq -er '.mainSteps[0].inputs.runCommand[0]' deploy/ec2-staging/run-command.yml |
             shellcheck --shell=bash -
       - name: Validate production deployment configuration
         shell: bash
@@ -352,6 +390,7 @@ jobs:
     name: CI and security gate
     if: always()
     needs:
+      - promotion_policy
       - backend
       - frontend
       - dependency_security
@@ -363,6 +402,7 @@ jobs:
     steps:
       - name: Require every CI and security control
         env:
+          PROMOTION_RESULT: ${{ needs.promotion_policy.result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
           CONTAINER_RESULT: ${{ needs.container_security.result }}
           DEPENDENCY_RESULT: ${{ needs.dependency_security.result }}
@@ -383,6 +423,7 @@ jobs:
           }
 
           echo "### Required pull request gate" >> "$GITHUB_STEP_SUMMARY"
+          require_success "Branch promotion policy" "$PROMOTION_RESULT"
           require_success "Backend quality" "$BACKEND_RESULT"
           require_success "Frontend quality" "$FRONTEND_RESULT"
           require_success "Dependency security" "$DEPENDENCY_RESULT"
