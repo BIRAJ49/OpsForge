@@ -64,7 +64,7 @@ Users choose a category, difficulty level, and requirements before generating fi
 
 ### AI Project Analyzer
 
-Uploaded projects are analyzed as metadata. OpsForge detects stack details, ports, package managers, existing DevOps files, missing files, security warnings, and next steps.
+Uploaded projects are analyzed as metadata. OpsForge detects stack details, ports, package managers, existing DevOps files, missing files, security warnings, and next steps. Neither upload nor generation executes project code or invokes CI. GitHub Actions generation is optional for uploaded projects; the generated workflow runs in the destination repository, and publishing is restricted to that repository’s default branch.
 
 ![OpsForge project analysis result](screenshoot/05-project-analysis.png)
 
@@ -99,7 +99,7 @@ User previews, copies, downloads, or regenerates files
         ↓
 User pushes files to GitHub through GitHub OAuth
         ↓
-GitHub Actions builds and publishes container images
+GitHub Actions in the user’s repository builds and publishes container images (if a workflow is selected)
         ↓
 Argo CD syncs Kubernetes manifests from Git
         ↓

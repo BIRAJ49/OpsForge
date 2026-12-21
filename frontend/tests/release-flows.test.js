@@ -353,6 +353,8 @@ describe('release workspace flows', () => {
     await changeField('target_branch', 'branch:release/candidate')
     await submitForm()
     expect(container.textContent).toContain('Pushed 2 files to org/source-repo on release/candidate.')
+    expect(container.textContent).toContain('File push status is not CI status.')
+    expect(container.querySelector(`a[href="${repository}/actions"]`)).toBeTruthy()
     expect(post.mock.calls).toEqual([[pushEndpoint, { github_repo_url: repository, branch_name: 'release/candidate' }]])
   })
 

@@ -20,6 +20,7 @@ import UserManagement from '../src/pages/saas/UserManagement'
 import Kubernetes from '../src/pages/Kubernetes'
 import Monitoring from '../src/pages/Monitoring'
 import Overview from '../src/pages/Overview'
+import ProjectAnalysis from '../src/pages/ProjectAnalysis'
 
 const enveloped = (data) => ({ data: { data } })
 const hoursAgo = (hours) => new Date(Date.now() - hours * 3600 * 1000).toISOString()
@@ -96,6 +97,40 @@ describe('redesigned pages', () => {
     localStorage.setItem('opsforge_generated_projects', JSON.stringify([seeded]))
     return seeded
   }
+
+  it('offers generated delivery workflows without selecting or running them on analysis', async () => {
+    const base = '/projects/7/analysis'
+    const options = [
+      { file_name: 'Dockerfile', file_path: 'Dockerfile', file_type: 'docker' },
+      { file_name: 'ci-cd.yml', file_path: '.github/workflows/ci-cd.yml', file_type: 'github_actions' },
+    ]
+    vi.spyOn(api, 'get').mockImplementation(async (path) => {
+      if (path === base) return enveloped({ detected_stack: ['FastAPI'], analysis_json: {} })
+      if (path === `${base}/files`) return enveloped([])
+      if (path === `${base}/generate/options`) return enveloped(options)
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(enveloped([]))
+    await render(createElement(Routes, null,
+      createElement(Route, { path: '/projects/:projectId/analysis', element: createElement(ProjectAnalysis) }),
+      createElement(Route, { path: '/app/generated-files', element: createElement('div', null, 'Generated output') }),
+    ), '/projects/7/analysis')
+    await settle()
+    const docker = container.querySelector('label[aria-label="Dockerfile"] input')
+    const workflow = container.querySelector('label[aria-label="ci-cd.yml"] input')
+    expect(docker.checked).toBe(true)
+    expect(workflow.checked).toBe(false)
+    expect(post).not.toHaveBeenCalled()
+    await click(workflow)
+    expect(workflow.checked).toBe(true)
+    await click(buttonStarting('Refresh options'))
+    await settle()
+    expect(container.querySelector('label[aria-label="ci-cd.yml"] input').checked).toBe(false)
+    await click(buttonStarting('Generate Selected Files'))
+    expect(post).toHaveBeenCalledWith('/projects/7/generate-from-analysis', {
+      selected_file_paths: ['Dockerfile'], project_profile: null,
+    })
+  })
 
   it('formats relative times, absolute times and deployment types', () => {
     const now = Date.parse('2026-12-19T12:00:00Z')

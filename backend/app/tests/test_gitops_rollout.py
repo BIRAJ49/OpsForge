@@ -49,11 +49,29 @@ def test_workflow_commits_the_built_image_tag_for_argo_cd():
     deploy = workflow["jobs"]["deploy"]
     assert deploy["needs"] == "build"
     assert deploy["permissions"] == {"contents": "write"}
-    assert "refs/heads/main" in deploy["if"]
+    assert "github.event.repository.default_branch" in deploy["if"]
+    assert "github.event_name == 'push'" in deploy["if"]
+    assert (
+        deploy["env"]["DEPLOY_BRANCH"]
+        == "${{ github.event.repository.default_branch }}"
+    )
+    assert deploy["steps"][0]["with"]["ref"] == "${{ env.DEPLOY_BRANCH }}"
+    assert workflow["name"] == "shop delivery"
+    assert workflow["jobs"]["build"]["if"] == (
+        "github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+    )
+    assert workflow[True] == {
+        "push": {"branches": ["**"]},
+        "pull_request": None,
+        "workflow_dispatch": None,
+    }
+    assert "refs/heads/main" not in str(workflow)
     script = "\n".join(step.get("run", "") for step in deploy["steps"])
     assert "ghcr\\.io/organization/shop-(backend|frontend)" in script
     assert "k8s/*.yaml helm/values.yaml" in script
     assert "[skip ci]" in script
+    assert 'git push origin "HEAD:refs/heads/$DEPLOY_BRANCH"' in script
+    assert 'git pull --rebase origin "$DEPLOY_BRANCH"' in script
     # The rest of the workflow stays read-only.
     assert workflow["permissions"] == {"contents": "read"}
 

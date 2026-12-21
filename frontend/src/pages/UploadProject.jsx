@@ -107,7 +107,7 @@ export default function UploadProject() {
               {['monitoring_enabled', 'security_scan_enabled', 'gitops_enabled', 'auto_healing_enabled'].map((name, index) => (
                 <label key={name} className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-200">
                   <input name={name} type="checkbox" defaultChecked={index < 3} className="h-4 w-4 accent-cyan-400" />
-                  {['Enable monitoring', 'Enable security scan', 'Enable GitOps', 'Enable auto-healing config'][index]}
+                  {['Enable monitoring', 'Include Trivy in generated workflow', 'Enable GitOps', 'Enable auto-healing config'][index]}
                 </label>
               ))}
             </div>
