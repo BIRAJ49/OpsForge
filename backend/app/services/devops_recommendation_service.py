@@ -1,4 +1,4 @@
-def build_recommendations(analysis: dict, options: dict | None = None) -> dict:
+def build_recommendations(analysis: dict) -> dict:
     missing = analysis.get("missing_devops_files") or []
     warnings = []
     if "Dockerfile" in missing:
@@ -23,18 +23,20 @@ def build_recommendations(analysis: dict, options: dict | None = None) -> dict:
     else:
         strategy = "Start with Docker Compose, then add Kubernetes and GitOps once the runtime is confirmed"
 
-    risk = 25 + min(len(missing) * 6, 45) + min(len(warnings) * 8, 30)
+    # Workflow presence is inventory, not evidence that a project needs GitHub Actions.
+    recommended = [item for item in missing if item != "GitHub Actions workflow"]
+    risk = 25 + min(len(recommended) * 6, 45) + min(len(warnings) * 8, 30)
     return {
-        "recommended_files": missing,
+        "recommended_files": recommended,
         "recommended_deployment_strategy": strategy,
         "risk_score": min(risk, 100),
         "security_warnings": sorted(
-            set([*analysis.get("security_warnings", []), *warnings])
+            {*analysis.get("security_warnings", []), *warnings}
         ),
         "recommended_next_steps": [
             "Review masked environment variables and create secure secret values",
             "Generate DevOps files from the analysis",
             "Preview generated files before pushing to GitHub",
-            "Run Trivy and CI checks before deployment",
+            "If needed, generate a workflow for your repository; GitHub Actions runs it after you push the file, not during upload",
         ],
     }

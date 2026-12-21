@@ -1,0 +1,47 @@
+# User applications that OpsForge registers in Argo CD. They may deploy only
+# namespaced workload resources into the user-app namespaces, never
+# cluster-scoped resources such as Namespaces, ClusterRoles or CRDs.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: opsforge-tenants
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+spec:
+  description: User applications registered by OpsForge
+  sourceRepos:
+    - https://github.com/*/*
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: opsforge
+    - server: https://kubernetes.default.svc
+      namespace: opsforge-prod
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: Secret
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: ""
+      kind: Pod
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+    - group: apps
+      kind: ReplicaSet
+    - group: batch
+      kind: Job
+    - group: batch
+      kind: CronJob
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: policy
+      kind: PodDisruptionBudget

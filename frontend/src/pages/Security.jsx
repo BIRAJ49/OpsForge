@@ -1,6 +1,7 @@
-import { Play, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { Play } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '../components/ui/Button'
+import { Breakdown, DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
@@ -13,6 +14,7 @@ export default function Security() {
   const [selectedProjectId, setSelectedProjectId] = useState('')
   const [message, setMessage] = useState('')
   const [scanLoading, setScanLoading] = useState(false)
+  const [loaded, setLoaded] = useState(false)
 
   const applyScans = useCallback((scanData, projectData = []) => {
     setScans(scanData)
@@ -49,6 +51,7 @@ export default function Security() {
         setProjects(projectData)
         if (projectData.length) setSelectedProjectId((value) => value || String(projectData[0].id))
         applyScans(scanData, projectData)
+        setLoaded(true)
       } catch (error) {
         setMessage(apiErrorMessage(error, 'Could not load security scans'))
       }
@@ -67,6 +70,7 @@ export default function Security() {
       const created = unwrap(await api.post(`/security/scan/project/${selectedProjectId}?scan_type=image`))
       const nextScans = [created, ...scans.filter((scan) => scan.id !== created.id)]
       applyScans(nextScans, projects)
+      setLoaded(true)
       setMessage(created.status === 'completed' ? 'Trivy scan completed.' : 'Trivy scan failed. Review the result details below.')
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not run Trivy scan'))
@@ -76,10 +80,10 @@ export default function Security() {
   }
 
   const totals = scans.reduce((acc, scan) => ({
-    critical: acc.critical + scan.critical_count,
-    high: acc.high + scan.high_count,
-    medium: acc.medium + scan.medium_count,
-    low: acc.low + scan.low_count,
+    critical: acc.critical + (scan.critical_count || 0),
+    high: acc.high + (scan.high_count || 0),
+    medium: acc.medium + (scan.medium_count || 0),
+    low: acc.low + (scan.low_count || 0),
   }), { critical: 0, high: 0, medium: 0, low: 0 })
 
   return (
@@ -88,29 +92,19 @@ export default function Security() {
         <h1 className="page-title">Security</h1>
         <p className="page-description">Scan container images and review findings for your projects.</p>
       </header>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        {[
-          ['Security score', scans.length ? 'Live' : '82/100'],
-          ['Vulnerability count', scans.length ? String(totals.critical + totals.high + totals.medium + totals.low) : '31'],
-          ['Trivy scan results', scans.length ? `${totals.high} high` : '8 high'],
-          ['Critical findings', scans.length ? String(totals.critical) : '5 open'],
-          ['Policy violations', scans.length ? 'API-backed' : '3 blocked'],
-        ].map(([label, value]) => (
-          <Card key={label} hover>
-            <CardContent>
-              <div className="flex items-center justify-between">
-                <ShieldCheck className="h-5 w-5 text-cyan-300" />
-                <TriangleAlert className="h-4 w-4 text-amber-300" />
-              </div>
-              <p className="mt-4 text-sm text-slate-400">{label}</p>
-              <p className="mt-2 text-2xl font-bold text-white">{value}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <StatStrip label="Security summary">
+        <DashboardMetric label="Recorded scans" value={loaded ? scans.length : '—'} />
+        <DashboardMetric label="Total findings" value={loaded ? totals.critical + totals.high + totals.medium + totals.low : '—'} />
+        <DashboardMetric label="Critical" value={loaded ? totals.critical : '—'} tone={totals.critical ? 'rose' : undefined} />
+        <DashboardMetric label="High" value={loaded ? totals.high : '—'} tone={totals.high ? 'amber' : undefined} />
+      </StatStrip>
+      <Card>
+        <CardHeader title="Findings by severity" description="Counts across recorded scans; not a score or a claim of compliance." />
+        {loaded ? <Breakdown label="Security findings" items={[{ label: 'Critical', value: totals.critical, tone: 'rose' }, { label: 'High', value: totals.high, tone: 'amber' }, { label: 'Medium', value: totals.medium }, { label: 'Low', value: totals.low, tone: 'muted' }]} /> : <p className="ruled-panel-empty">Scan results are not available.</p>}
+      </Card>
       <Card>
         <CardHeader
-          title="Security Issues"
+          title="Security issues"
           description="Container image vulnerability scans powered by Trivy."
           action={
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -123,7 +117,7 @@ export default function Security() {
                   <option key={project.id} value={project.id}>{project.name}</option>
                 )) : <option value="">No projects</option>}
               </select>
-              <Button icon={Play} loading={scanLoading} onClick={runScan}>Run Trivy Scan</Button>
+              <Button icon={Play} loading={scanLoading} onClick={runScan}>Run Trivy scan</Button>
             </div>
           }
         />

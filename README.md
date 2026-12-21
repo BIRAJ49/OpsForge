@@ -36,6 +36,13 @@ this working tree and in the separate `BIRAJ49/OpsForge-GitOps` repository, but
 it is not active until the documented repository settings, secrets, first new
 release, and Argo CD cutover have been completed.
 
+## Dashboard interaction system
+
+- User and admin workspaces share the same navigation, typography, metrics, responsive tables and dashboard surface styles. Use Ctrl/Cmd+K to navigate to permitted pages; the desktop sidebar can also be collapsed.
+- Motion (Framer Motion) animates small metric transitions and respects the reduced-motion preference. Existing Recharts charts still present the actual operational series.
+- Kubernetes includes a namespace-filtered 2D workload inventory and optional, lazy-loaded Three.js / React Three Fiber 3D status grid. The 3D view renders on demand and the 2D inventory remains usable without WebGL. It is not a network topology.
+- Operational views distinguish samples, loading states, unavailable results, and connected data. Deployment events are drawn from saved deployments instead of a hard-coded timeline.
+
 ## Screenshots
 
 ### Landing Page
@@ -64,7 +71,7 @@ Users choose a category, difficulty level, and requirements before generating fi
 
 ### AI Project Analyzer
 
-Uploaded projects are analyzed as metadata. OpsForge detects stack details, ports, package managers, existing DevOps files, missing files, security warnings, and next steps.
+Uploaded projects are analyzed as metadata. OpsForge detects stack details, ports, package managers, existing DevOps files, missing files, security warnings, and next steps. Neither upload nor generation executes project code or invokes CI. GitHub Actions generation is optional for uploaded projects; the generated workflow runs in the destination repository, and publishing is restricted to that repository’s default branch.
 
 ![OpsForge project analysis result](screenshoot/05-project-analysis.png)
 
@@ -99,7 +106,7 @@ User previews, copies, downloads, or regenerates files
         ↓
 User pushes files to GitHub through GitHub OAuth
         ↓
-GitHub Actions builds and publishes container images
+GitHub Actions in the user’s repository builds and publishes container images (if a workflow is selected)
         ↓
 Argo CD syncs Kubernetes manifests from Git
         ↓

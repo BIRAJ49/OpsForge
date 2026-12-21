@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -27,6 +28,8 @@ NODE_PACKAGE_MANAGERS = {"npm", "pnpm", "yarn"}
 SERVER_DATABASES = {"PostgreSQL", "MySQL", "MongoDB"}
 TRIVY_ACTION = "aquasecurity/trivy-action@0.28.0"
 FRONTEND_COMPOSE_PORT = 5173
+ENV_EXAMPLE = ".env.example"
+STEP_WITH = "        with:"
 TRIVY_CONFIG = "scan:\n  scanners:\n    - vuln\n    - secret\n    - misconfig\nseverity:\n  - HIGH\n  - CRITICAL\n"
 
 
@@ -37,7 +40,7 @@ def generate_from_analysis(
     options: dict | None = None,
     github_username: str | None = None,
 ) -> list[GeneratedFile]:
-    options = options or {}
+    options = {"generate_github_actions": False, **(options or {})}
     specs = build_analysis_files(project, analysis, options, github_username)
     specs = _ai_refine_specs(project, analysis, specs)
     db.execute(delete(GeneratedFile).where(GeneratedFile.project_id == project.id))
@@ -106,6 +109,7 @@ class _Plan:
     backend: _Component | None
     frontend: _Component | None
     framework: str
+    security_scan_enabled: bool
     postgres: bool
     redis: bool
     single_replica: bool
@@ -193,21 +197,55 @@ def _plan(
     options: dict,
     github_username: str | None,
 ) -> _Plan:
-    app = project.name
+    app = app_slug(project.name)
     env = project.environment.value
     analysis_json = analysis.analysis_json or {}
     profile = (
         options.get("project_profile") or analysis_json.get("project_profile") or {}
     )
-    frontend_profile = profile.get("frontend") or {}
     backend_profile = profile.get("backend") or {}
-    # Image and registry paths must be lowercase; GitHub logins are not.
-    owner = (github_username or settings.GHCR_USERNAME or "your-github-user").lower()
+    owner = _registry_owner(github_username)
     databases = set(profile.get("databases") or analysis.detected_databases or [])
     cache = set(profile.get("cache") or analysis.detected_cache or [])
     postgres = "PostgreSQL" in databases
     redis = "Redis" in cache
+    backend, frontend = _components(analysis, profile, owner, app)
+    host = f"{app}.local"
+    app_env_names = _app_env_names(profile, postgres, redis)
+    single_replica = "SQLite" in databases and not databases & SERVER_DATABASES
+    existing_paths = set(analysis_json.get("existing_paths") or [])
+    return _Plan(
+        app=app,
+        env=env,
+        namespace=user_app_namespace(env, project.namespace),
+        owner=owner,
+        project=project,
+        analysis=analysis,
+        backend=backend,
+        frontend=frontend,
+        framework=str(backend_profile.get("framework") or ""),
+        security_scan_enabled=project.security_scan_enabled is not False,
+        postgres=postgres,
+        redis=redis,
+        single_replica=single_replica,
+        db_name=app.replace("-", "_"),
+        db_scheme=backend_profile.get("database_url_scheme") or "postgresql",
+        app_env_names=app_env_names,
+        secret_keys=_secret_keys(app_env_names, postgres, single_replica),
+        host=host,
+        api_host=f"api.{app}.local" if frontend and backend else host,
+        repo_url=_repo_url(project, owner, app),
+        guide_path="DEPLOYMENT.md" if _has_readme(existing_paths) else "README.md",
+        existing_paths=existing_paths,
+        notes=_plan_notes(profile, databases),
+    )
 
+
+def _components(
+    analysis: ProjectAnalysis, profile: dict, owner: str, app: str
+) -> tuple[_Component | None, _Component | None]:
+    frontend_profile = profile.get("frontend") or {}
+    backend_profile = profile.get("backend") or {}
     frontend_enabled = bool(
         frontend_profile.get("enabled", analysis.frontend_path is not None)
     )
@@ -222,27 +260,11 @@ def _plan(
     backend_root = _clean_root(
         backend_profile.get("root") or analysis.backend_path or "."
     )
-    shared_root = frontend_enabled and backend_enabled and frontend_root == backend_root
-
-    backend = None
-    if backend_enabled:
-        backend = _Component(
-            role="backend",
-            root=backend_root,
-            port=int(
-                backend_profile.get("port")
-                or (analysis.detected_ports or {}).get("backend")
-                or 8000
-            ),
-            image=f"ghcr.io/{owner}/{app}-backend:latest",
-            dockerfile_name="Dockerfile",
-            profile=backend_profile,
-            start_command=backend_profile.get("start_command")
-            or (analysis.start_commands or {}).get("backend")
-            or "uvicorn main:app --host 0.0.0.0 --port 8000",
-        )
-    host = f"{app}.local"
-    api_host = f"api.{app}.local" if frontend_enabled and backend else host
+    backend = (
+        _backend_component(analysis, backend_profile, backend_root, owner, app)
+        if backend_enabled
+        else None
+    )
     frontend = None
     if frontend_enabled:
         frontend = _Component(
@@ -250,67 +272,91 @@ def _plan(
             root=frontend_root,
             port=80,
             image=f"ghcr.io/{owner}/{app}-frontend:latest",
-            dockerfile_name="Dockerfile.frontend" if shared_root else "Dockerfile",
+            dockerfile_name=(
+                "Dockerfile.frontend"
+                if backend and frontend_root == backend_root
+                else "Dockerfile"
+            ),
             profile=frontend_profile,
-            build_args={
-                name: f"http://localhost:{backend.port}"
-                for name in frontend_profile.get("build_env") or []
-                if backend and _is_api_url_variable(name)
-            },
+            build_args=_frontend_build_args(frontend_profile, backend),
         )
+    return backend, frontend
 
-    managed = {"DATABASE_URL"} if postgres else set()
+
+def _backend_component(
+    analysis: ProjectAnalysis, backend_profile: dict, root: str, owner: str, app: str
+) -> _Component:
+    return _Component(
+        role="backend",
+        root=root,
+        port=int(
+            backend_profile.get("port")
+            or (analysis.detected_ports or {}).get("backend")
+            or 8000
+        ),
+        image=f"ghcr.io/{owner}/{app}-backend:latest",
+        dockerfile_name="Dockerfile",
+        profile=backend_profile,
+        start_command=backend_profile.get("start_command")
+        or (analysis.start_commands or {}).get("backend")
+        or "uvicorn main:app --host 0.0.0.0 --port 8000",
+    )
+
+
+def _frontend_build_args(
+    frontend_profile: dict, backend: _Component | None
+) -> dict[str, str]:
+    if not backend:
+        return {}
+    return {
+        name: f"http://localhost:{backend.port}"
+        for name in frontend_profile.get("build_env") or []
+        if _is_api_url_variable(name)
+    }
+
+
+def _app_env_names(profile: dict, postgres: bool, redis: bool) -> list[str]:
+    managed = {POSTGRES_PASSWORD_VAR}
+    if postgres:
+        managed.add("DATABASE_URL")
     if redis:
         managed.add("REDIS_URL")
-    app_env_names = [
+    return [
         name
         for name in profile.get("environment_variables") or []
-        if name not in managed and name != POSTGRES_PASSWORD_VAR
+        if name not in managed
     ]
-    single_replica = "SQLite" in databases and not databases & SERVER_DATABASES
-    secret_keys = ([POSTGRES_PASSWORD_VAR] if postgres else []) + [
-        # A SQLite app falls back to its own local database URL; a placeholder would break it.
+
+
+def _secret_keys(
+    app_env_names: list[str], postgres: bool, single_replica: bool
+) -> list[str]:
+    # A SQLite app falls back to its own local database URL; a placeholder would break it.
+    app_secrets = [
         name
         for name in app_env_names
         if not (single_replica and name == "DATABASE_URL")
     ]
-    existing_paths = set(analysis_json.get("existing_paths") or [])
-    has_readme = any(
+    return ([POSTGRES_PASSWORD_VAR] if postgres else []) + app_secrets
+
+
+def _has_readme(existing_paths: set[str]) -> bool:
+    return any(
         "/" not in path and path.lower().startswith("readme") for path in existing_paths
     )
+
+
+def _plan_notes(profile: dict, databases: set[str]) -> list[str]:
     notes = [
         note
         for note in (profile.get("notes") or [])
         if note not in _GENERIC_PROFILE_NOTES
     ]
-    for database in sorted(databases & (SERVER_DATABASES - {"PostgreSQL"})):
-        notes.append(
-            f"{database} was detected but is not provisioned; point the app at an external {database} server."
-        )
-    return _Plan(
-        app=app,
-        env=env,
-        namespace=user_app_namespace(env, project.namespace),
-        owner=owner,
-        project=project,
-        analysis=analysis,
-        backend=backend,
-        frontend=frontend,
-        framework=str(backend_profile.get("framework") or ""),
-        postgres=postgres,
-        redis=redis,
-        single_replica=single_replica,
-        db_name=app.replace("-", "_"),
-        db_scheme=backend_profile.get("database_url_scheme") or "postgresql",
-        app_env_names=app_env_names,
-        secret_keys=secret_keys,
-        host=host,
-        api_host=api_host,
-        repo_url=_repo_url(project, owner, app),
-        guide_path="DEPLOYMENT.md" if has_readme else "README.md",
-        existing_paths=existing_paths,
-        notes=list(dict.fromkeys(notes)),
-    )
+    notes += [
+        f"{database} was detected but is not provisioned; point the app at an external {database} server."
+        for database in sorted(databases & (SERVER_DATABASES - {"PostgreSQL"}))
+    ]
+    return list(dict.fromkeys(notes))
 
 
 _GENERIC_PROFILE_NOTES = {
@@ -320,6 +366,24 @@ _GENERIC_PROFILE_NOTES = {
     "Start command should be reviewed before generating deployment files.",
     "Runtime ports were inferred from framework defaults.",
 }
+
+
+def app_slug(name: str) -> str:
+    """Kubernetes names and image paths must be DNS labels; project names are free text."""
+    label = re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")
+    # Leave room for suffixes such as "-postgres-0" within the 63-character limit.
+    return label[:40].rstrip("-") or "app"
+
+
+def _registry_owner(github_username: str | None) -> str:
+    # Image and registry paths must be lowercase; GitHub logins are not.
+    return (github_username or settings.GHCR_USERNAME or "your-github-user").lower()
+
+
+def image_repositories(project: Project, github_username: str | None) -> list[str]:
+    """Registry paths of every image the generated manifests can reference."""
+    prefix = f"ghcr.io/{_registry_owner(github_username)}/{app_slug(project.name)}"
+    return [f"{prefix}-backend", f"{prefix}-frontend"]
 
 
 def _clean_root(value: str) -> str:
@@ -348,9 +412,17 @@ def _repo_url(project: Project, owner: str, app: str) -> str:
     return f"https://github.com/{owner}/{app}.git"
 
 
+# Configuration files come from tested templates that a model rewrite can only break,
+# so the AI only rewords the documentation.
+AI_REFINED_FILE_TYPES = {"docs"}
+
+
 def _ai_refine_specs(
     project: Project, analysis: ProjectAnalysis, specs: list[dict[str, str]]
 ) -> list[dict[str, str]]:
+    documents = [spec for spec in specs if spec["file_type"] in AI_REFINED_FILE_TYPES]
+    if not documents:
+        return specs
     project_profile = (analysis.analysis_json or {}).get("project_profile") or {}
     project_context = {
         "name": project.name,
@@ -377,15 +449,15 @@ def _ai_refine_specs(
         "risk_score": analysis.risk_score,
         "security_warnings": (analysis.security_warnings or [])[:12],
     }
-    refined_specs, diagnostics = _refine_within_budget(
-        specs, project_context, analysis_context
+    refined, diagnostics = _refine_within_budget(
+        documents, project_context, analysis_context
     )
-    if diagnostics:
-        analysis.analysis_json = {
-            **(analysis.analysis_json or {}),
-            "generated_files_ai": diagnostics,
-        }
-    return refined_specs
+    analysis.analysis_json = {
+        **(analysis.analysis_json or {}),
+        "generated_files_ai": diagnostics,
+    }
+    by_path = {spec["file_path"]: spec for spec in refined}
+    return [by_path.get(spec["file_path"], spec) for spec in specs]
 
 
 def _refine_within_budget(
@@ -515,15 +587,14 @@ def _frontend_dockerfile(component: _Component) -> str:
     manager = str(profile.get("package_manager") or "npm").lower()
     lockfile = profile.get("lockfile")
     install = profile.get("install_command") or "npm ci"
-    copy = (
-        "package*.json"
-        if manager == "npm"
-        else " ".join(["package.json", *([lockfile] if lockfile else [])])
-    )
     lines = ["FROM node:22-alpine AS build", "WORKDIR /app"]
     if manager in {"pnpm", "yarn"}:
         lines.append("RUN corepack enable")
-    lines += [f"COPY {copy} ./", f"RUN {install}", "COPY . ."]
+    lines += [
+        f"COPY {_node_package_files(manager, lockfile)} ./",
+        f"RUN {install}",
+        "COPY . .",
+    ]
     lines += [f"ARG {name}" for name in component.build_args]
     lines += [
         f"RUN {profile.get('build_command') or 'npm run build'}",
@@ -544,12 +615,7 @@ def _backend_dockerfile(component: _Component) -> str:
     framework = str(profile.get("framework") or "").lower()
     install = profile.get("install_command")
     if manager in NODE_PACKAGE_MANAGERS or framework in {"express", "nestjs"}:
-        lockfile = profile.get("lockfile")
-        copy = (
-            "package*.json"
-            if manager in {"", "npm"}
-            else " ".join(["package.json", *([lockfile] if lockfile else [])])
-        )
+        copy = _node_package_files(manager, profile.get("lockfile"))
         corepack = "RUN corepack enable\n" if manager in {"pnpm", "yarn"} else ""
         return f"FROM node:22-alpine\nWORKDIR /app\n{corepack}COPY {copy} ./\nRUN {install or 'npm ci'}\nCOPY --chown=node:node . .\nUSER node\nEXPOSE {port}\nCMD {start}\n"
     if manager == "go" or framework == "go":
@@ -560,15 +626,32 @@ def _backend_dockerfile(component: _Component) -> str:
     return _python_dockerfile(component, manager, install, start)
 
 
+def _node_package_files(manager: str, lockfile: str | None) -> str:
+    if manager in {"", "npm"}:
+        return "package*.json"
+    files = ["package.json"]
+    if lockfile:
+        files.append(lockfile)
+    return " ".join(files)
+
+
+def _python_dependencies(
+    profile: dict, install: str | None
+) -> tuple[str | None, list[str]]:
+    dependency_files = profile.get("dependency_files")
+    if dependency_files is not None:
+        return install, dependency_files
+    # Profiles saved before dependency detection only knew requirements.txt.
+    if install is None:
+        install = "pip install -r requirements.txt"
+    return install, ["requirements.txt"] if "requirements.txt" in install else []
+
+
 def _python_dockerfile(
     component: _Component, manager: str, install: str | None, start: str
 ) -> str:
     profile = component.profile
-    dependency_files = profile.get("dependency_files")
-    if dependency_files is None:
-        # Profiles saved before dependency detection only knew requirements.txt.
-        install = install if install is not None else "pip install -r requirements.txt"
-        dependency_files = ["requirements.txt"] if "requirements.txt" in install else []
+    install, dependency_files = _python_dependencies(profile, install)
     lines = [
         f"FROM python:{profile.get('python_version') or DEFAULT_PYTHON_VERSION}-slim",
         "ENV PYTHONDONTWRITEBYTECODE=1",
@@ -662,25 +745,7 @@ def _compose_database_url(plan: _Plan) -> str:
 def _compose_file(plan: _Plan) -> str:
     services: dict = {}
     if plan.backend:
-        backend: dict = {"build": _compose_build(plan.backend)}
-        if plan.app_env_names:
-            backend["env_file"] = [{"path": ".env", "required": False}]
-        environment = {}
-        if plan.postgres:
-            environment["DATABASE_URL"] = _compose_database_url(plan)
-        if plan.redis:
-            environment["REDIS_URL"] = "redis://redis:6379/0"
-        if environment:
-            backend["environment"] = environment
-        backend["ports"] = [f"{plan.backend.port}:{plan.backend.port}"]
-        dependencies = {}
-        if plan.postgres:
-            dependencies["postgres"] = {"condition": "service_healthy"}
-        if plan.redis:
-            dependencies["redis"] = {"condition": "service_started"}
-        if dependencies:
-            backend["depends_on"] = dependencies
-        services["backend"] = backend
+        services["backend"] = _compose_backend(plan, plan.backend)
     if plan.frontend:
         frontend: dict = {
             "build": _compose_build(plan.frontend),
@@ -691,29 +756,53 @@ def _compose_file(plan: _Plan) -> str:
         services["frontend"] = frontend
     compose: dict = {"services": services}
     if plan.postgres:
-        services["postgres"] = {
-            "image": "postgres:16-alpine",
-            "environment": {
-                "POSTGRES_DB": plan.db_name,
-                "POSTGRES_USER": "postgres",
-                POSTGRES_PASSWORD_VAR: f"${{{POSTGRES_PASSWORD_VAR}:?Set {POSTGRES_PASSWORD_VAR} in .env}}",
-            },
-            "volumes": ["postgres-data:/var/lib/postgresql/data"],
-            "healthcheck": {
-                "test": ["CMD-SHELL", f"pg_isready -U postgres -d {plan.db_name}"],
-                "interval": "10s",
-                "timeout": "5s",
-                "retries": 5,
-            },
-        }
+        services["postgres"] = _compose_postgres(plan)
         compose["volumes"] = {"postgres-data": None}
     if plan.redis:
         services["redis"] = {"image": "redis:7-alpine"}
     return yaml.safe_dump(compose, sort_keys=False, width=1000)
 
 
+def _compose_backend(plan: _Plan, component: _Component) -> dict:
+    backend: dict = {"build": _compose_build(component)}
+    if plan.app_env_names:
+        backend["env_file"] = [{"path": ".env", "required": False}]
+    environment = {}
+    dependencies = {}
+    if plan.postgres:
+        environment["DATABASE_URL"] = _compose_database_url(plan)
+        dependencies["postgres"] = {"condition": "service_healthy"}
+    if plan.redis:
+        environment["REDIS_URL"] = "redis://redis:6379/0"
+        dependencies["redis"] = {"condition": "service_started"}
+    if environment:
+        backend["environment"] = environment
+    backend["ports"] = [f"{component.port}:{component.port}"]
+    if dependencies:
+        backend["depends_on"] = dependencies
+    return backend
+
+
+def _compose_postgres(plan: _Plan) -> dict:
+    return {
+        "image": "postgres:16-alpine",
+        "environment": {
+            "POSTGRES_DB": plan.db_name,
+            "POSTGRES_USER": "postgres",
+            POSTGRES_PASSWORD_VAR: f"${{{POSTGRES_PASSWORD_VAR}:?Set {POSTGRES_PASSWORD_VAR} in .env}}",
+        },
+        "volumes": ["postgres-data:/var/lib/postgresql/data"],
+        "healthcheck": {
+            "test": ["CMD-SHELL", f"pg_isready -U postgres -d {plan.db_name}"],
+            "interval": "10s",
+            "timeout": "5s",
+            "retries": 5,
+        },
+    }
+
+
 def _env_specs(plan: _Plan) -> list[dict[str, str]]:
-    if ".env.example" in plan.existing_paths:
+    if ENV_EXAMPLE in plan.existing_paths:
         return []
     if not plan.app_env_names and not plan.postgres:
         return []
@@ -729,7 +818,7 @@ def _env_specs(plan: _Plan) -> list[dict[str, str]]:
             "# REDIS_URL is set by docker-compose.yml and the Kubernetes ConfigMap."
         )
     lines += [f"{name}=replace-with-secure-value" for name in plan.app_env_names]
-    return [_file(".env.example", ".env.example", "env", "\n".join(lines) + "\n")]
+    return [_file(ENV_EXAMPLE, ENV_EXAMPLE, "env", "\n".join(lines) + "\n")]
 
 
 # --- GitHub Actions -------------------------------------------------------
@@ -738,35 +827,43 @@ def _env_specs(plan: _Plan) -> list[dict[str, str]]:
 def _workflow(plan: _Plan) -> str:
     lines = [
         WORKFLOW_MARKER,
-        "name: OpsForge CI/CD",
+        f"name: {plan.app} delivery",
         "on:",
         "  push:",
-        "    branches: [main]",
+        "    branches: ['**']",
         "  pull_request:",
         "  workflow_dispatch:",
         "permissions:",
         "  contents: read",
         "jobs:",
         "  build:",
+        "    if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
         "    runs-on: ubuntu-latest",
         "    permissions:",
         "      contents: read",
         "      packages: write",
         "    steps:",
         "      - uses: actions/checkout@v4",
-        "      - name: Scan repository with Trivy",
-        f"        uses: {TRIVY_ACTION}",
         "        with:",
-        "          scan-type: fs",
-        "          scan-ref: .",
-        "          scanners: vuln,secret,misconfig",
-        "          severity: HIGH,CRITICAL",
-        "          ignore-unfixed: true",
+        "          persist-credentials: false",
+    ]
+    if plan.security_scan_enabled:
+        lines += [
+            "      - name: Scan repository with Trivy",
+            f"        uses: {TRIVY_ACTION}",
+            STEP_WITH,
+            "          scan-type: fs",
+            "          scan-ref: .",
+            "          scanners: vuln,secret,misconfig",
+            "          severity: HIGH,CRITICAL",
+            "          ignore-unfixed: true",
+        ]
+    lines += [
         "      - uses: docker/setup-buildx-action@v3",
         "      - name: Log in to GHCR",
         "        if: github.event_name != 'pull_request'",
         "        uses: docker/login-action@v3",
-        "        with:",
+        STEP_WITH,
         "          registry: ghcr.io",
         "          username: ${{ github.actor }}",
         "          password: ${{ secrets.GITHUB_TOKEN }}",
@@ -775,22 +872,10 @@ def _workflow(plan: _Plan) -> str:
         # Protocol-relative, so the browser uses the page's own scheme (http now, https once TLS is added).
         build_args = {name: f"//{plan.api_host}" for name in component.build_args}
         repository = component.image.rsplit(":", 1)[0]
-        if component.role == "backend" and plan.framework == "Django":
-            lines += [
-                "      - name: Build backend image for tests",
-                "        uses: docker/build-push-action@v6",
-                "        with:",
-                f"          context: {component.root}",
-                f"          file: {component.dockerfile_path}",
-                "          load: true",
-                f"          tags: {plan.app}-backend:test",
-                "      - name: Run Django tests",
-                f"        run: docker run --rm {plan.app}-backend:test python manage.py test",
-            ]
         lines += [
             f"      - name: Build and push {component.role} image",
             "        uses: docker/build-push-action@v6",
-            "        with:",
+            STEP_WITH,
             f"          context: {component.root}",
             f"          file: {component.dockerfile_path}",
             "          push: ${{ github.event_name != 'pull_request' }}",
@@ -803,7 +888,64 @@ def _workflow(plan: _Plan) -> str:
             lines += [
                 f"            {name}={value}" for name, value in build_args.items()
             ]
+    lines += _deploy_job(plan)
     return "\n".join(lines) + "\n"
+
+
+def _deploy_job(plan: _Plan) -> list[str]:
+    # Argo CD only rolls out what is in Git, so commit this build's image tag into the manifests.
+    images = f"ghcr\\.io/{plan.owner}/{plan.app}-(backend|frontend)"
+    return [
+        "  deploy:",
+        "    name: Roll out this commit through Git",
+        "    needs: build",
+        "    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+        "    runs-on: ubuntu-latest",
+        "    permissions:",
+        "      contents: write",
+        "    concurrency:",
+        "      group: deploy-default-branch",
+        "      cancel-in-progress: false",
+        "    env:",
+        "      DEPLOY_BRANCH: ${{ github.event.repository.default_branch }}",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        STEP_WITH,
+        "          ref: ${{ env.DEPLOY_BRANCH }}",
+        "          fetch-depth: 0",
+        "      - name: Skip if the default branch already has newer code",
+        "        id: latest",
+        "        run: |",
+        "          # A later push deploys itself; do not roll back to this older build.",
+        "          newer=$(git log --format=%s \"${GITHUB_SHA}..HEAD\" | grep -cv '^Deploy [0-9a-f]* \\[skip ci\\]$' || true)",
+        '          echo "newer=${newer}" >> "$GITHUB_OUTPUT"',
+        "      - name: Point the manifests at this commit's images",
+        "        if: steps.latest.outputs.newer == '0'",
+        "        run: |",
+        "          for file in k8s/*.yaml helm/values.yaml; do",
+        '            if [ -f "$file" ]; then',
+        # -i.bak works with both GNU and BSD sed.
+        f'              sed -E -i.bak "s#({images}):[A-Za-z0-9_.-]+#\\1:${{GITHUB_SHA}}#g" "$file"',
+        '              rm -f "$file.bak"',
+        "            fi",
+        "          done",
+        "      - name: Commit the new image tags",
+        "        if: steps.latest.outputs.newer == '0'",
+        "        run: |",
+        '          git config user.name "github-actions[bot]"',
+        '          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"',
+        "          git add -u",
+        "          if git diff --cached --quiet; then",
+        '            echo "The manifests already use ${GITHUB_SHA}"',
+        "            exit 0",
+        "          fi",
+        '          git commit -m "Deploy ${GITHUB_SHA::7} [skip ci]"',
+        "          for _ in 1 2 3; do",
+        '            git push origin "HEAD:refs/heads/$DEPLOY_BRANCH" && exit 0',
+        '            git pull --rebase origin "$DEPLOY_BRANCH"',
+        "          done",
+        "          exit 1",
+    ]
 
 
 # --- Kubernetes -------------------------------------------------------------
@@ -1024,13 +1166,67 @@ def _helm_specs(plan: _Plan) -> list[dict[str, str]]:
 # --- Argo CD and Terraform ----------------------------------------------------
 
 
+# Namespaced kinds an app may deploy. RBAC, NetworkPolicy and quota objects are left out
+# so the repository cannot widen its own access; Pod and ReplicaSet keep the Argo CD tree visible.
+ARGOCD_ALLOWED_KINDS = (
+    ("", "ConfigMap"),
+    ("", "Secret"),
+    ("", "Service"),
+    ("", "PersistentVolumeClaim"),
+    ("", "Pod"),
+    ("apps", "Deployment"),
+    ("apps", "StatefulSet"),
+    ("apps", "ReplicaSet"),
+    ("batch", "Job"),
+    ("batch", "CronJob"),
+    ("networking.k8s.io", "Ingress"),
+    ("autoscaling", "HorizontalPodAutoscaler"),
+    ("policy", "PodDisruptionBudget"),
+)
+
+
 def _argocd_application(plan: _Plan) -> str:
-    return (
-        f"apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: {plan.app}-{plan.env}\n  namespace: {settings.ARGOCD_NAMESPACE}\n"
-        f"spec:\n  project: default\n  source:\n    repoURL: {plan.repo_url}\n    targetRevision: HEAD\n    path: k8s\n"
-        f"  destination:\n    server: https://kubernetes.default.svc\n    namespace: {plan.namespace}\n"
-        "  syncPolicy:\n    automated:\n      prune: true\n      selfHeal: true\n    syncOptions:\n      - CreateNamespace=true\n"
-    )
+    name = f"{plan.app}-{plan.env}"
+    destination = {
+        "server": "https://kubernetes.default.svc",
+        "namespace": plan.namespace,
+    }
+    project = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "AppProject",
+        "metadata": {"name": name, "namespace": settings.ARGOCD_NAMESPACE},
+        "spec": {
+            "description": f"Limits {plan.app} to its own repository and namespace.",
+            "sourceRepos": [plan.repo_url],
+            "destinations": [destination],
+            # No cluster-scoped resources. CreateNamespace=true creates the namespace itself.
+            "clusterResourceWhitelist": [],
+            "namespaceResourceWhitelist": [
+                {"group": group, "kind": kind} for group, kind in ARGOCD_ALLOWED_KINDS
+            ],
+        },
+    }
+    application = {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {"name": name, "namespace": settings.ARGOCD_NAMESPACE},
+        "spec": {
+            "project": name,
+            "source": {
+                "repoURL": plan.repo_url,
+                "targetRevision": "HEAD",
+                "path": "k8s",
+                # A Namespace is cluster-scoped, so the project would reject it.
+                "directory": {"exclude": "namespace.yaml"},
+            },
+            "destination": destination,
+            "syncPolicy": {
+                "automated": {"prune": True, "selfHeal": True},
+                "syncOptions": ["CreateNamespace=true"],
+            },
+        },
+    }
+    return yaml.safe_dump_all([project, application], sort_keys=False, width=1000)
 
 
 def _terraform_specs(plan: _Plan) -> list[dict[str, str]]:
@@ -1234,6 +1430,13 @@ def _secret_command(plan: _Plan) -> str:
     )
 
 
+def _env_step(plan: _Plan) -> str:
+    if not plan.app_env_names and not plan.postgres:
+        return ""
+    required = " (`POSTGRES_PASSWORD` is required)" if plan.postgres else ""
+    return f"Copy `.env.example` to `.env` and fill in the values{required}.\n\n"
+
+
 def _guide(plan: _Plan) -> str:
     analysis = plan.analysis
     components = []
@@ -1256,13 +1459,7 @@ def _guide(plan: _Plan) -> str:
         if plan.notes
         else ""
     )
-    env_step = (
-        "Copy `.env.example` to `.env` and fill in the values"
-        + (" (`POSTGRES_PASSWORD` is required)" if plan.postgres else "")
-        + ".\n\n"
-        if plan.app_env_names or plan.postgres
-        else ""
-    )
+    env_step = _env_step(plan)
     urls = []
     if plan.frontend:
         urls.append(f"- Frontend: http://localhost:{FRONTEND_COMPOSE_PORT}")
@@ -1281,26 +1478,39 @@ def _guide(plan: _Plan) -> str:
         + notes
         + f"## Local Docker Compose\n\n{env_step}```bash\ndocker compose up --build\n```\n\n"
         + "\n".join(urls)
-        + "\n\n## GitHub Actions and GHCR\n\n"
-        "The workflow scans the repository with Trivy, then builds every image. On pushes to `main` it also pushes them to GHCR with the `GITHUB_TOKEN`, tagged `latest` and with the commit SHA:\n\n"
+        + "\n\n## GitHub Actions, GHCR and rollouts\n\n"
+        "If you selected the optional GitHub Actions workflow, it runs in your repository, not in OpsForge. "
+        "Pull requests build images without publishing. Pushes to your repository's default branch publish images to GHCR with the `GITHUB_TOKEN`, tagged `latest` and with the commit SHA. "
+        "Manual runs on that branch publish images without updating deployment manifests. "
+        + (
+            "The workflow includes a Trivy repository scan. "
+            if plan.security_scan_enabled
+            else "The workflow does not include a Trivy scan. "
+        )
+        + "Application test suites are not run by this generated workflow.\n\n"
         f"{images}\n\n"
         "GHCR packages start private. Make them public, or give the cluster an image pull secret.\n\n"
+        "After the images are pushed, the `deploy` job commits the new SHA tag into `k8s/` and `helm/values.yaml` "
+        "(as `Deploy <sha> [skip ci]`), and Argo CD rolls it out. To roll back, revert that commit. "
+        "The deploy job runs only on pushes to the default branch. If branch protection blocks its manifest commit, use a reviewed GitOps promotion instead.\n\n"
         "## Kubernetes\n\n"
         + _secret_command(plan)
-        + f"```bash\nkubectl apply -f k8s/\n```\n\n"
+        + "```bash\nkubectl apply -f k8s/namespace.yaml\nkubectl apply -f k8s/\n```\n\n"
         f"The Ingress uses the `nginx` class and the host `{plan.host}`"
         + (f", with the API on `{plan.api_host}`" if plan.api_host != plan.host else "")
         + f". For local testing, map the host(s) to your ingress IP in `/etc/hosts`: `127.0.0.1 {hosts}`.\n"
         "k3d and k3s ship Traefik instead of ingress-nginx: install ingress-nginx, or change `ingressClassName` to `traefik`.\n\n"
         "## Argo CD\n\n"
         f"`argocd/application.yaml` syncs the `k8s/` folder of `{plan.repo_url}` into the `{plan.namespace}` namespace. If the repository is private, add it to Argo CD first.\n\n"
+        f"It also creates the `{plan.app}-{plan.env}` AppProject, which limits the app to this repository, the `{plan.namespace}` namespace and ordinary app resources. "
+        "It cannot create cluster-wide objects, RBAC rules or NetworkPolicies; add those through your platform setup instead.\n\n"
         "```bash\nkubectl apply -f argocd/application.yaml\n```\n\n"
         "## Helm\n\n"
         f"```bash\nhelm install {plan.app} ./helm --namespace {plan.namespace} --create-namespace\n```\n\n"
         "## Terraform\n\n"
         "```bash\ncd terraform\ncp terraform.tfvars.example terraform.tfvars  # then edit it\nterraform init\nterraform plan\n```\n\n"
         "## Security\n\n"
-        "Run `trivy fs --config security/trivy.yaml .` before deploying.\n\n"
+        "If you generated a Trivy configuration, you can run `trivy fs --config security/trivy.yaml .` before deployment.\n\n"
         f"## Deployment Plan\n\nStrategy: {analysis.recommended_deployment_strategy}\nRisk score: {analysis.risk_score}\n"
     )
 
@@ -1309,13 +1519,13 @@ def _deployment_plan(plan: _Plan) -> str:
     steps = [
         "Review the generated files and the notes in the deployment guide.",
         "Run the stack locally with Docker Compose.",
-        "Push to `main` so GitHub Actions builds and publishes the images to GHCR.",
+        "If you selected the optional workflow, push it to your repository and merge to its default branch to publish images and update the deployment manifests. Otherwise, build and publish images with your own pipeline.",
     ]
     if plan.secret_keys:
         steps.append(f"Create the `{plan.name('secret')}` Secret in the cluster.")
     steps += [
         "Apply the Argo CD application, or `kubectl apply -f k8s/`.",
-        "Check pod status, logs, and the Trivy results.",
+        "Check pod status, logs, and any security scan results.",
     ]
     numbered = "\n".join(f"{index}. {step}" for index, step in enumerate(steps, 1))
     return (

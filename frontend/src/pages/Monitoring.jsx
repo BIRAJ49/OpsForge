@@ -1,8 +1,6 @@
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
   Line,
   LineChart,
@@ -13,8 +11,8 @@ import {
 } from 'recharts'
 import { useEffect, useState } from 'react'
 import { ChartCard } from '../components/ui/ChartCard'
-import { Card, CardContent } from '../components/ui/Card'
-import { resourceUsageData } from '../data/mockData'
+import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
+import { mergeMetricSeries } from '../utils/metricSeries'
 import { api, unwrap } from '../services/api'
 
 function axisChart(children) {
@@ -30,8 +28,9 @@ function axisChart(children) {
 }
 
 export default function Monitoring() {
-  const [data, setData] = useState(resourceUsageData)
+  const [data, setData] = useState([])
   const [overview, setOverview] = useState(null)
+  const [source, setSource] = useState('loading')
 
   useEffect(() => {
     async function loadMonitoring() {
@@ -44,82 +43,64 @@ export default function Monitoring() {
           api.get('/monitoring/error-rate'),
           api.get('/monitoring/latency'),
         ])
-        setOverview(unwrap(overviewResult))
-        const cpuData = unwrap(cpu).data || []
-        const memoryData = unwrap(memory).data || []
-        const requestData = unwrap(requests).data || []
-        const errorData = unwrap(errors).data || []
-        const latencyData = unwrap(latency).data || []
-        setData(cpuData.map((point, index) => ({
-          time: new Date(point.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          cpu: point.value,
-          memory: memoryData[index]?.value || 0,
-          requests: requestData[index]?.value || 0,
-          errors: errorData[index]?.value || 0,
-          latency: latencyData[index]?.value || 0,
-          restarts: index % 3,
-        })))
+        const summary = unwrap(overviewResult)
+        const series = [cpu, memory, requests, errors, latency].map(unwrap)
+        setOverview(summary)
+        setSource(series.find((item) => /mock|sample|fallback/i.test(item?.mode || ''))?.mode || summary?.mode || 'api')
+        setData(mergeMetricSeries(Object.fromEntries(['cpu', 'memory', 'requests', 'errors', 'latency'].map((key, index) => [key, series[index]?.data]))))
       } catch {
-        setData(resourceUsageData)
+        setData([])
+        setSource('unavailable')
       }
     }
     void loadMonitoring()
   }, [])
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="page-title">Monitoring</h1>
-        <p className="page-description">Cluster metrics from Prometheus with mock fallback for local development.</p>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-6">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">Monitoring</h1>
+          <p className="page-description">Cluster metrics from Prometheus. Local development falls back to sample data.</p>
+        </div>
+        <DataSource source={source} />
+      </header>
+      <StatStrip label="Cluster summary">
         {[
-          ['CPU', `${overview?.cpu_usage ?? 0}%`],
-          ['Memory', `${overview?.memory_usage ?? 0}%`],
-          ['API requests/min', overview?.request_rate ?? 0],
-          ['Active alerts', overview?.active_alerts ?? 0],
-        ].map(([label, value]) => (
-          <Card key={label}>
-            <CardContent>
-              <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
-              <p className="mt-2 text-2xl font-bold text-white">{value}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-      <div className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">
-        Data source: {overview?.mode || 'loading'}
-      </div>
+          ['CPU', overview?.cpu_usage == null ? '—' : `${overview.cpu_usage}%`],
+          ['Memory', overview?.memory_usage == null ? '—' : `${overview.memory_usage}%`],
+          ['API requests per minute', overview?.request_rate ?? '—'],
+          ['Active alerts', overview?.active_alerts ?? '—'],
+        ].map(([label, value]) => <DashboardMetric key={label} label={label} value={value} />)}
+      </StatStrip>
       <div className="grid gap-6 xl:grid-cols-2">
-        <ChartCard title="CPU Usage" description="Average cluster CPU utilization">
+        <ChartCard title="CPU usage" description="Average cluster CPU utilization">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data}>{axisChart(<Area dataKey="cpu" stroke="var(--forge-accent)" fill="#639cc533" />)}</AreaChart>
+            <AreaChart data={data}>{axisChart(<Area dataKey="cpu" stroke="var(--series-1)" strokeWidth={2} fill="var(--series-1)" fillOpacity={0.12} />)}</AreaChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Memory Usage" description="Average cluster memory utilization">
+        <ChartCard title="Memory usage" description="Average cluster memory utilization">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data}>{axisChart(<Area dataKey="memory" stroke="#b5a1ea" fill="#b5a1ea33" />)}</AreaChart>
+            <AreaChart data={data}>{axisChart(<Area dataKey="memory" stroke="var(--series-1)" strokeWidth={2} fill="var(--series-1)" fillOpacity={0.12} />)}</AreaChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="API Request Rate" description="Kubernetes API requests per minute">
+        <ChartCard title="API request rate" description="Kubernetes API requests per minute">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>{axisChart(<Line dataKey="requests" stroke="#7ec5e5" strokeWidth={2} />)}</LineChart>
+            <LineChart data={data}>{axisChart(<Line dataKey="requests" stroke="var(--series-1)" strokeWidth={2} />)}</LineChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="API Error Rate" description="Kubernetes API 5xx percentage">
+        <ChartCard title="API error rate" description="Kubernetes API 5xx percentage">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data}>{axisChart(<Line dataKey="errors" stroke="var(--forge-danger)" strokeWidth={2} />)}</LineChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="API Latency" description="Kubernetes API p95 latency in milliseconds">
+        <ChartCard title="API latency" description="Kubernetes API p95 latency in milliseconds">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data}>{axisChart(<Line dataKey="latency" stroke="#f59e0b" strokeWidth={2} />)}</LineChart>
+            <LineChart data={data}>{axisChart(<Line dataKey="latency" stroke="var(--series-1)" strokeWidth={2} />)}</LineChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Pod Restarts" description="Container restarts over time">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data}>{axisChart(<Bar dataKey="restarts" fill="#818cf8" radius={[4, 4, 0, 0]} />)}</BarChart>
-          </ResponsiveContainer>
+        <ChartCard title="Pod restarts" description="Recent container restarts reported by monitoring">
+          <div className="monitoring-restart-summary"><strong>{overview?.pod_restarts ?? '—'}</strong><span>Container restarts</span><p>Restart history is not provided by the monitoring API.</p></div>
         </ChartCard>
       </div>
     </div>

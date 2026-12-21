@@ -1,29 +1,31 @@
 import { useEffect, useState } from 'react'
-import { Database, Download, FolderGit2, Gauge, HeartPulse, MonitorDot, Users } from 'lucide-react'
-import { Badge } from '../../components/ui/Badge'
+import { Link } from 'react-router-dom'
+import { Download, Files, UserCheck, Users } from 'lucide-react'
 import { ButtonLink } from '../../components/ui/Button'
-import { Card, CardContent, CardHeader } from '../../components/ui/Card'
-import { DashboardActivity, DashboardBars, DashboardLinks, DashboardMetric } from '../../components/ui/DashboardPanels'
+import { BarList, Breakdown, DashboardActivity, DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
+import { absoluteTime, projectTypeLabel, relativeTime } from '../../utils/format'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 
-const healthBars = [42, 78, 64, 96, 96, 86, 96]
-const clusterBars = [36, 66, 55, 82, 82, 74, 82]
+function SectionHead({ id, title, link }) {
+  return (
+    <div className="dashboard-section-head">
+      <h2 id={id} className="page-section-title">{title}</h2>
+      {link && <Link to={link[1]}>{link[0]}</Link>}
+    </div>
+  )
+}
 
 export default function AdminDashboard() {
   const [users, setUsers] = useState([])
   const [stats, setStats] = useState(null)
   const [apiNotice, setApiNotice] = useState('')
-  const activeTypes = stats?.most_used_project_types?.length || 0
-  const activeUsers = users.filter((user) => user.is_active).length
-  const recentActivity = stats?.activity?.length
-    ? stats.activity.map((item, index) => [item.label, `${index + 2} min ago`])
-    : [
-        ['Generated Helm chart', '2 min ago'],
-        ['Pushed code to GitHub', '3 min ago'],
-        ['Published image to GHCR', '4 min ago'],
-        ['Argo CD synced prod', '5 min ago'],
-        ['Trivy scan completed', '6 min ago'],
-      ]
+  const totalUsers = stats?.total_users ?? users.length
+  const activeUsers = stats?.active_users ?? users.filter((user) => user.is_active).length
+  const inactiveUsers = Math.max(0, totalUsers - activeUsers)
+  const projectTypes = (stats?.most_used_project_types || []).map(({ type, count }) => [projectTypeLabel(type), count])
+  const activity = (stats?.activity || []).map((item, index) => ({ id: `${item.project_id ?? 'event'}-${index}`, label: item.label, time: item.time }))
+  const newestUsers = (stats?.recent_users || users).slice(0, 5)
+  const newestProjects = (stats?.recent_projects || []).slice(0, 5)
 
   useEffect(() => {
     async function loadAdminData() {
@@ -35,97 +37,91 @@ export default function AdminDashboard() {
         setUsers(unwrap(userRows) || [])
         setStats(unwrap(statData))
       } catch (error) {
-        setApiNotice(apiErrorMessage(error, 'Admin API data is unavailable. Showing local generation telemetry.'))
+        setApiNotice(apiErrorMessage(error, 'Platform statistics could not be loaded. Check that the API is running, then reload.'))
       }
     }
     void loadAdminData()
   }, [])
 
   return (
-    <div className="dashboard-grid">
-      <header className="dashboard-hero">
+    <div className="dashboard">
+      <header className="page-intro mb-0">
         <div>
-          <p className="page-kicker">Platform management</p>
-          <h1 className="page-title">Platform Overview</h1>
-          <p className="page-description">View user projects, manage accounts, review usage, and audit platform activity.</p>
+          <h1 className="page-title">Platform overview</h1>
+          <p className="page-description">Accounts, projects and activity across every workspace.</p>
         </div>
-        <div className="dashboard-actions">
-          <ButtonLink to="/admin/audit-logs" variant="secondary">View audit logs</ButtonLink>
+        <div className="page-actions">
+          <ButtonLink to="/admin/audit-logs" variant="secondary">Audit logs</ButtonLink>
           <ButtonLink to="/admin/user-management" icon={Users}>Manage users</ButtonLink>
         </div>
       </header>
 
-      {apiNotice && <p role="status" className="rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">{apiNotice}</p>}
+      {apiNotice && <p role="status" className="rounded-md border border-amber-400/40 bg-amber-400/8 p-3 text-sm text-amber-200">{apiNotice}</p>}
 
-      <div className="dashboard-stats">
-        <DashboardMetric icon={FolderGit2} label="Total projects" value={stats?.total_projects ?? 0} detail={`${activeTypes} active project types`} />
-        <DashboardMetric icon={Users} label="Active users" value={stats?.active_users ?? activeUsers} detail={`${stats?.total_users ?? users.length} total registered users`} tone="green" />
-        <DashboardMetric icon={Gauge} label="System usage" value={stats?.total_projects ?? 0} detail="Tracked generated projects" tone="amber" />
-        <DashboardMetric icon={Download} label="Downloads" value={stats?.total_downloads ?? 0} detail="ZIP and PDF exports" tone="rose" />
-      </div>
+      <StatStrip label="Platform totals">
+        <DashboardMetric label="Registered users" icon={Users} value={totalUsers} detail={`${activeUsers} active`} />
+        <DashboardMetric label="Projects" icon={Files} value={stats?.total_projects ?? 0} detail={`${projectTypes.length} deployment ${projectTypes.length === 1 ? 'type' : 'types'} in use`} />
+        <DashboardMetric label="Downloads" icon={Download} value={stats?.total_downloads ?? 0} detail="ZIP and PDF exports" />
+        <DashboardMetric label="Inactive accounts" icon={UserCheck} value={inactiveUsers} detail={inactiveUsers ? 'Review in user management' : 'Every account is active'} tone={inactiveUsers ? 'amber' : undefined} />
+      </StatStrip>
 
       <div className="dashboard-columns">
-        <Card>
-          <CardHeader title="Deployment health" description="Example success trend over seven days" action={<Badge>Sample data</Badge>} />
-          <CardContent><DashboardBars values={healthBars} label="Sample deployment health" /></CardContent>
-        </Card>
-        <Card>
-          <CardHeader title="Recent activity" action={<Badge>{stats?.activity?.length ? 'Example timing' : 'Sample data'}</Badge>} />
-          <CardContent><DashboardActivity items={recentActivity} /></CardContent>
-        </Card>
+        <section className="dashboard-section" aria-labelledby="admin-activity-title">
+          <SectionHead id="admin-activity-title" title="Recent activity" link={['Audit logs', '/admin/audit-logs']} />
+          <div className="ruled-panel">
+            {activity.length
+              ? <DashboardActivity items={activity} />
+              : <p className="ruled-panel-empty">No activity yet. Project generations and downloads appear here as they happen.</p>}
+          </div>
+        </section>
+        <section className="dashboard-section" aria-labelledby="admin-types-title">
+          <SectionHead id="admin-types-title" title="Projects by deployment type" />
+          <div className="ruled-panel">
+            {projectTypes.length
+              ? <BarList items={projectTypes} label="Projects by deployment type" />
+              : <p className="ruled-panel-empty">No projects have been generated yet.</p>}
+          </div>
+        </section>
       </div>
 
-      <div className="dashboard-columns dashboard-columns--equal">
-        <Card>
-          <CardHeader title="Cluster health" action={<Badge>Sample data</Badge>} />
-          <CardContent className="space-y-4">
-            {[
-              ['CPU usage', 51],
-              ['Memory usage', 58],
-              ['Running services', 95],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <div className="mb-2 flex items-center justify-between gap-3 text-sm text-slate-300">
-                  <span>{label}</span><span>{value}%</span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-                  <div className="h-full rounded-full bg-[var(--forge-accent)]" style={{ width: `${value}%` }} />
-                </div>
-              </div>
-            ))}
-            <DashboardBars values={clusterBars} label="Sample cluster health trend" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader title="Quick actions" />
-          <CardContent>
-            <DashboardLinks links={[
-              ['View generated projects', '/admin/generated-projects'],
-              ['Manage users', '/admin/user-management'],
-              ['Review audit logs', '/admin/audit-logs'],
-              ['Review system usage', '/admin/system-usage'],
-              ['Open profile settings', '/profile'],
-            ]} />
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="dashboard-info-grid">
-        <Card>
-          <Database className="h-5 w-5 text-[var(--forge-accent)]" aria-hidden="true" />
-          <h2>Database</h2>
-          <p>Neon PostgreSQL</p>
-        </Card>
-        <Card>
-          <MonitorDot className="h-5 w-5 text-emerald-300" aria-hidden="true" />
-          <h2>Monitoring</h2>
-          <p>Review platform usage and request activity.</p>
-        </Card>
-        <Card>
-          <HeartPulse className="h-5 w-5 text-amber-300" aria-hidden="true" />
-          <h2>Self-healing</h2>
-          <p>Operate with healing workflow rules.</p>
-        </Card>
+      <section className="dashboard-section" aria-labelledby="accounts-breakdown-title">
+        <SectionHead id="accounts-breakdown-title" title="Account status" link={['Manage accounts', '/admin/user-management']} />
+        <div className="ruled-panel"><Breakdown label="Account status distribution" items={[{ label: 'Active', value: activeUsers, tone: 'green' }, { label: 'Inactive', value: inactiveUsers, tone: 'amber' }]} /></div>
+      </section>
+      <div className="dashboard-columns admin-dashboard-lists">
+        <section className="dashboard-section" aria-labelledby="admin-users-title">
+          <SectionHead id="admin-users-title" title="Newest accounts" link={['All users', '/admin/user-management']} />
+          <ul className="ruled-panel admin-dashboard-list">
+            {newestUsers.length ? newestUsers.map((user) => (
+              <li key={user.id}>
+                <span className="min-w-0">
+                  <strong>{user.name}</strong>
+                  <span>{user.email}</span>
+                </span>
+                <span className="admin-dashboard-list-meta">
+                  <span>{user.role === 'ADMIN' ? 'Admin' : 'User'}{user.is_active === false ? ', inactive' : ''}</span>
+                  {user.created_at && <time dateTime={user.created_at} title={absoluteTime(user.created_at)}>Joined {relativeTime(user.created_at)}</time>}
+                </span>
+              </li>
+            )) : <li className="ruled-panel-empty">No accounts yet.</li>}
+          </ul>
+        </section>
+        <section className="dashboard-section" aria-labelledby="admin-projects-title">
+          <SectionHead id="admin-projects-title" title="Latest projects" link={['All projects', '/admin/generated-projects']} />
+          <ul className="ruled-panel admin-dashboard-list">
+            {newestProjects.length ? newestProjects.map((project) => (
+              <li key={project.id}>
+                <span className="min-w-0">
+                  <strong className="font-mono text-[0.8125rem]">{project.name}</strong>
+                  <span>{projectTypeLabel(project.deployment_type)}{project.environment ? ` to ${project.environment}` : ''}</span>
+                </span>
+                <span className="admin-dashboard-list-meta">
+                  {project.created_at && <time dateTime={project.created_at} title={absoluteTime(project.created_at)}>{relativeTime(project.created_at)}</time>}
+                </span>
+              </li>
+            )) : <li className="ruled-panel-empty">No projects yet.</li>}
+          </ul>
+        </section>
       </div>
     </div>
   )

@@ -9,7 +9,10 @@ from app.models.generated_file import GeneratedFile
 from app.schemas.project import GitHubPushRequest
 from app.services import github_service
 from app.services.audit_service import record_audit
-from app.services.generate_from_analysis_service import WORKFLOW_MARKER
+from app.services.generate_from_analysis_service import (
+    WORKFLOW_MARKER,
+    image_repositories,
+)
 from app.services.generator_service import build_files
 from app.services.ghcr_service import project_images
 from app.services.integration_service import get_user_config_value, get_user_secret
@@ -59,7 +62,7 @@ async def create_repo(
     project.github_repo_url, _ = github_service.project_repository(db, project)
     github_username = get_user_config_value(db, "github", current_user, "login")
     result = await github_service.create_repo(
-        db, project, get_user_secret(db, "github", current_user), github_username
+        project, get_user_secret(db, "github", current_user), github_username
     )
     ip, ua = request_meta(request)
     record_audit(
@@ -220,20 +223,44 @@ async def create_gitops_repo(
     return success_response("GitOps repository creation requested", result)
 
 
-@router.post("/projects/{project_id}/github/update-gitops-image")
-def update_gitops_image(
+@router.post(
+    "/projects/{project_id}/github/update-gitops-image",
+    responses={
+        400: {"description": "Invalid image tag"},
+        404: {"description": "GitHub branch or generated manifests not found"},
+        409: {"description": "GitHub connection, repository, or branch conflict"},
+    },
+)
+async def update_gitops_image(
     project_id: int,
-    image_tag: str = "latest",
-    request: Request = None,
+    request: Request,
+    image_tag: str = Query(min_length=1, max_length=128),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
-    result = github_service.update_gitops_image(
-        project, image_tag, get_user_secret(db, "github", current_user)
+    repo_url, _ = github_service.project_repository(db, project)
+    result = await github_service.update_gitops_image(
+        repo_url,
+        image_repositories(
+            project, get_user_config_value(db, "github", current_user, "login")
+        ),
+        image_tag,
+        get_user_secret(db, "github", current_user),
+    )
+    ip, ua = request_meta(request)
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="GitOps image update",
+        resource_type="project",
+        resource_id=project.id,
+        ip_address=ip,
+        user_agent=ua,
+        status=result["status"],
     )
     db.commit()
-    return success_response("GitOps image update requested", result)
+    return success_response("GitOps image tag updated", result)
 
 
 @router.get("/projects/{project_id}/images")

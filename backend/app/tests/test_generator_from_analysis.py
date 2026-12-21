@@ -11,7 +11,7 @@ import httpx
 import yaml
 
 from app.api.routes.github import _upgrade_legacy_workflow
-from app.models.project import Environment, Project
+from app.models.project import DeploymentType, Environment, Project
 from app.models.project_analysis import ProjectAnalysis
 from app.services import generate_from_analysis_service as generator
 from app.services import github_service as github
@@ -180,7 +180,11 @@ def test_django_app_at_repo_root_is_built_from_the_root(tmp_path):
     assert workflow.startswith(WORKFLOW_MARKER)
     assert "docker/build-push-action@v6" in workflow
     assert "ghcr.io/biraj49/url-shortner-backend:${{ github.sha }}" in workflow
-    assert "python manage.py test" in workflow
+    # The workflow only builds and ships images; it never runs the app's own test suite.
+    assert "manage.py test" not in workflow
+    assert "name: url-shortner delivery" in workflow
+    assert "Scan repository with Trivy" in workflow
+    assert "opsforge" not in workflow.lower().replace(WORKFLOW_MARKER.lower(), "")
     assert "BIRAJ49" not in workflow
 
     deployment = _yaml_documents(files["k8s/backend-deployment.yaml"])[0]
@@ -209,7 +213,7 @@ def test_django_app_at_repo_root_is_built_from_the_root(tmp_path):
         == "url-shortner-backend"
     )
 
-    application = yaml.safe_load(files["argocd/application.yaml"])
+    application = _yaml_documents(files["argocd/application.yaml"])[-1]
     assert (
         application["spec"]["source"]["repoURL"]
         == "https://github.com/BIRAJ49/URL_shortner.git"
@@ -407,3 +411,41 @@ def test_ai_refinement_keeps_templates_when_the_time_budget_runs_out(monkeypatch
     assert diagnostics[0]["last_error"] == generator.AI_TIME_BUDGET_EXCEEDED
     assert diagnostics[1]["selected_model"] == "fast-model"
     assert diagnostics[2]["last_error"] == generator.AI_UNAVAILABLE
+
+
+def test_ai_only_rewrites_documentation(monkeypatch):
+    requested = []
+
+    def refine(spec, _project, _analysis, diagnostics, _deadline):
+        requested.append(spec["file_path"])
+        return {**spec, "content": "reworded"}
+
+    monkeypatch.setattr(generator, "suggest_generated_file_content", refine)
+    project = Project(
+        name="shop", environment=Environment.dev, deployment_type=DeploymentType.gitops
+    )
+    analysis = ProjectAnalysis(analysis_json={})
+    specs = [
+        {
+            "file_name": "Dockerfile",
+            "file_path": "Dockerfile",
+            "file_type": "docker",
+            "content": "FROM x",
+        },
+        {
+            "file_name": "README.md",
+            "file_path": "README.md",
+            "file_type": "docs",
+            "content": "# shop",
+        },
+    ]
+    refined = generator._ai_refine_specs(project, analysis, specs)
+    assert requested == ["README.md"]
+    assert [spec["content"] for spec in refined] == ["FROM x", "reworded"]
+    assert [
+        item["file_path"] for item in analysis.analysis_json["generated_files_ai"]
+    ] == ["README.md"]
+
+    requested.clear()
+    assert generator._ai_refine_specs(project, analysis, specs[:1]) == specs[:1]
+    assert requested == []

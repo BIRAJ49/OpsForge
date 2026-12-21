@@ -32,7 +32,7 @@ function StatusMessage({ tone, message, onClose }) {
   const Icon = config.icon
 
   return (
-    <div className={`mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm shadow-lg shadow-slate-950/20 ${config.className}`}>
+    <div className={`mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${config.className}`}>
       <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${config.iconClassName}`} />
       <p className="min-w-0 flex-1 leading-5">{message}</p>
       <button type="button" onClick={onClose} className="rounded p-1 text-current opacity-70 transition hover:bg-white/10 hover:opacity-100" aria-label="Dismiss message">
@@ -240,12 +240,12 @@ export default function GeneratedFiles() {
                     <ArrowLeft className="h-4 w-4" />
                     Projects
                   </button>
-                  <p className="text-xs uppercase tracking-wide text-slate-500">Selected project</p>
+                  <p className="text-xs text-slate-500">Selected project</p>
                   <h2 className="mt-1 truncate text-lg font-semibold text-slate-100">{selectedProject?.name || 'Project'}</h2>
                   <p className="mt-1 text-sm text-slate-400">{files.length} generated file{files.length === 1 ? '' : 's'} loaded for this project.</p>
                 </div>
                 <fieldset className="file-actions md:justify-end" aria-label="Project file actions">
-                  <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action" variant="secondary" icon={FileCode2}>Open Analysis</ButtonLink>
+                  <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action" variant="secondary" icon={FileCode2}>Open analysis</ButtonLink>
                   <Button className="file-action" variant="secondary" icon={Download} onClick={downloadAllFiles} disabled={!files.length}>Download ZIP</Button>
                   <GitHubPushButton key={projectId} projectId={projectId} onMessage={showMessage} disabled={!files.length} className="file-action file-actions-wide" />
                 </fieldset>
@@ -270,7 +270,7 @@ export default function GeneratedFiles() {
                     <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
                       Open the analysis page, choose the files for this project, and generate them there.
                     </p>
-                    <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action mt-5" icon={FileCode2}>Open Analysis</ButtonLink>
+                    <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action mt-5" icon={FileCode2}>Open analysis</ButtonLink>
                   </div>
                 ) : null}
 

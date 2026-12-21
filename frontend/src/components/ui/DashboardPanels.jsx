@@ -1,39 +1,87 @@
-import { ChevronRight, CircleDot } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { Card } from './Card'
+import { motion, useReducedMotion } from 'framer-motion'
+import { absoluteTime, relativeTime } from '../../utils/format'
 
-const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-
-export function DashboardMetric({ icon: Icon, label, value, detail, tone }) {
-  return (
-    <Card className="dashboard-metric">
-      <div className="dashboard-metric-heading">
-        <span className="dashboard-metric-icon" data-tone={tone}><Icon size={17} aria-hidden="true" /></span>
-        <h2>{label}</h2>
-      </div>
-      <p className="dashboard-metric-value">{value}</p>
-      {detail && <p className="dashboard-metric-detail">{detail}</p>}
-    </Card>
-  )
+export function StatStrip({ children, label }) {
+  return <dl className="stat-strip" aria-label={label}>{children}</dl>
 }
 
-export function DashboardBars({ values, label }) {
+function MetricTrack({ percent }) {
+  const reduced = useReducedMotion()
+  return <motion.span className="dashboard-metric-meter" aria-hidden="true"><motion.span initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: percent / 100 }} transition={{ duration: reduced ? 0 : 0.55, ease: [0.22, 0.8, 0.3, 1] }} /></motion.span>
+}
+
+export function DashboardMetric({ label, value, detail, tone, icon: Icon }) {
+  const percentage = /^(\d+(?:\.\d+)?)%$/.exec(String(value))
+  const percent = percentage ? Math.min(100, Number(percentage[1])) : null
+  const figure = typeof value === 'number' || /^[\d,.]+(?:%|ms)?$/.test(String(value))
   return (
-    <div className="dashboard-bars" role="img" aria-label={`${label}. ${days.map((day, index) => `${day}: ${values[index]}`).join(', ')}`}>
-      {values.map((value, index) => (
-        <div className="dashboard-bar" key={days[index]} aria-hidden="true" title={`${days[index]}: ${value}`}>
-          <div className="dashboard-bar-track"><span className="dashboard-bar-fill" style={{ height: `${value}%` }} /></div>
-          <span className="dashboard-bar-label">{days[index].slice(0, 3)}</span>
-        </div>
-      ))}
+    <div className="dashboard-metric" data-tone={tone} data-kind={figure ? 'figure' : 'text'}>
+      <dt>{label}{Icon && <Icon size={17} strokeWidth={1.8} aria-hidden="true" />}</dt>
+      <dd className="dashboard-metric-value">{value}{percent !== null && <MetricTrack percent={percent} />}</dd>
+      {detail && <dd className="dashboard-metric-detail">{detail}</dd>}
     </div>
   )
 }
 
-export function DashboardLinks({ links }) {
+export function BarList({ items, label }) {
+  const reduced = useReducedMotion()
+  const max = Math.max(1, ...items.map(([, value]) => value))
   return (
-    <nav className="dashboard-link-list" aria-label="Quick actions">
-      {links.map(([label, to]) => <Link key={label} to={to}>{label}<ChevronRight size={16} aria-hidden="true" /></Link>)}
+    <dl className="bar-list" aria-label={label}>
+      {items.map(([name, value]) => (
+        <div key={name}>
+          <dt title={name}>{name}</dt>
+          <span className="bar-list-track" aria-hidden="true"><motion.span className="bar-list-fill" initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: Math.max(0, value) / max }} transition={{ duration: reduced ? 0 : 0.45, ease: [0.22, 0.8, 0.3, 1] }} /></span>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function Breakdown({ items, label }) {
+  const reduced = useReducedMotion()
+  const total = items.reduce((sum, item) => sum + Math.max(0, item.value), 0)
+  return (
+    <section className="dashboard-breakdown" aria-label={label}>
+      <div className="dashboard-breakdown-meter" aria-hidden="true">
+        {items.filter((item) => item.value > 0).map((item) => <motion.span key={item.label} data-tone={item.tone || 'primary'} style={{ flexGrow: item.value }} initial={reduced ? false : { opacity: 0.2 }} animate={{ opacity: 1 }} transition={{ duration: reduced ? 0 : 0.35 }} />)}
+      </div>
+      <dl className="dashboard-breakdown-legend">
+        {items.map((item) => <div key={item.label}><dt><i data-tone={item.tone || 'primary'} aria-hidden="true" />{item.label}</dt><dd>{item.value}<small>{total ? Math.round(item.value / total * 100) : 0}%</small></dd></div>)}
+      </dl>
+    </section>
+  )
+}
+
+const connectedSources = {
+  live: 'Connected',
+  prometheus: 'Prometheus',
+  api: 'Connected',
+  connected: 'Connected',
+}
+
+function describeSource(source) {
+  const value = String(source || 'loading').toLowerCase()
+  if (Object.hasOwn(connectedSources, value)) return { kind: 'live', label: connectedSources[value] }
+  if (value === 'fallback') return { kind: 'sample', label: 'Fallback data' }
+  if (/mock|sample|fallback|demo/.test(value)) return { kind: 'sample', label: 'Sample data' }
+  if (value === 'unavailable') return { kind: 'other', label: 'Unavailable' }
+  if (value === 'loading') return { kind: 'other', label: 'Loading' }
+  return { kind: 'other', label: source }
+}
+
+export function DataSource({ source }) {
+  const { kind, label } = describeSource(source)
+  return <output className="dashboard-source" data-source={kind}><i aria-hidden="true" />{label}</output>
+}
+
+export function DashboardLinks({ links, label = 'Quick actions' }) {
+  return (
+    <nav className="dashboard-link-list" aria-label={label}>
+      {links.map(([text, to]) => <Link key={text} to={to}>{text}<ChevronRight size={16} aria-hidden="true" /></Link>)}
     </nav>
   )
 }
@@ -41,11 +89,10 @@ export function DashboardLinks({ links }) {
 export function DashboardActivity({ items }) {
   return (
     <ul className="dashboard-activity">
-      {items.map(([label, time, id]) => (
-        <li key={id || `${label}-${time}`}>
-          <CircleDot size={15} aria-hidden="true" />
-          <span>{label}</span>
-          {time && <span className="dashboard-activity-time">{time}</span>}
+      {items.map(({ id, label, time }) => (
+        <li key={id || (label + '-' + time)}>
+          <span className="dashboard-activity-label">{label}</span>
+          {relativeTime(time) && <time className="dashboard-activity-time" dateTime={new Date(time).toISOString()} title={absoluteTime(time)}>{relativeTime(time)}</time>}
         </li>
       ))}
     </ul>

@@ -96,16 +96,16 @@
 .assistant-command {
   margin-top: .65rem;
   padding: .7rem .85rem;
-  border: 1px solid #293744;
+  border: 1px solid #1b3d5f;
   border-radius: 6px;
-  background: #101820;
-  color: #e4eef6;
+  background: #061c33;
+  color: #eef3f8;
 }
 
 .assistant-evidence {
   min-width: 0;
-  background: #101820;
-  color: #e4eef6;
+  background: #061c33;
+  color: #eef3f8;
 }
 
 .assistant-evidence h3 {
@@ -113,13 +113,13 @@
   align-items: center;
   gap: .55rem;
   padding: .95rem 1rem;
-  border-bottom: 1px solid #2b3946;
-  background: #192430;
+  border-bottom: 1px solid #1b3d5f;
+  background: #082a4b;
 }
 
 .assistant-evidence h3 svg {
   flex: none;
-  color: #85e0ea;
+  color: #9cc6e4;
 }
 
 .assistant-evidence dl > div {
@@ -127,11 +127,11 @@
 }
 
 .assistant-evidence dl > div + div {
-  border-top: 1px solid #2b3946;
+  border-top: 1px solid #1b3d5f;
 }
 
 .assistant-evidence dt {
-  color: #85e0ea;
+  color: #9cc6e4;
   font-size: .8125rem;
   font-weight: 620;
 }
@@ -147,6 +147,6 @@
   }
 
   .assistant-evidence {
-    border-inline-start: 1px solid #293744;
+    border-inline-start: 1px solid #1b3d5f;
   }
 }

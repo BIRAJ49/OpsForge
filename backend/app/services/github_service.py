@@ -1,4 +1,7 @@
+import base64
 import logging
+import re
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import httpx
@@ -17,6 +20,11 @@ from app.services.github_repo_analyzer_service import (
 
 
 GITHUB_CONNECT_MESSAGE = "Connect GitHub to continue"
+IMAGE_TAG_INVALID = "Image tag is invalid"
+GITOPS_MANIFESTS_NOT_FOUND = "No deployable manifests found"
+# Docker tag grammar: up to 128 word characters, dots and dashes, not starting with either.
+IMAGE_TAG_PATTERN = re.compile(r"\w[\w.-]{0,127}")
+GITOPS_MANIFEST_PATH = re.compile(r"k8s/[^/]+\.ya?ml|helm/values\.yaml")
 
 
 def repo_name(project: Project) -> str:
@@ -69,7 +77,7 @@ async def _check_created_repo(
 
 
 async def create_repo(
-    db: Session, project: Project, token: str | None, github_username: str | None = None
+    project: Project, token: str | None, github_username: str | None = None
 ) -> dict:
     if not token:
         raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
@@ -135,6 +143,7 @@ async def _commit_generated_files(
     headers: dict[str, str],
     parent_sha: str,
     files: list[GeneratedFile],
+    message: str = "OpsForge: add generated DevOps files",
 ) -> str:
     commit = await client.get(f"{base_url}/git/commits/{parent_sha}", headers=headers)
     if commit.status_code != 200:
@@ -174,7 +183,7 @@ async def _commit_generated_files(
         f"{base_url}/git/commits",
         headers=headers,
         json={
-            "message": "OpsForge: add generated DevOps files",
+            "message": message,
             "tree": tree.json()["sha"],
             "parents": [parent_sha],
         },
@@ -356,13 +365,107 @@ def resolve_push_repository(linked_url: str | None, requested_url: str | None) -
     return linked_url or requested_url
 
 
-def update_gitops_image(
-    project: Project, image_tag: str, token: str | None = None
+async def _retagged_manifests(
+    client: httpx.AsyncClient,
+    base_url: str,
+    headers: dict[str, str],
+    commit_sha: str,
+    image: re.Pattern,
+    image_tag: str,
+) -> tuple[list[SimpleNamespace], bool]:
+    commit = await client.get(f"{base_url}/git/commits/{commit_sha}", headers=headers)
+    if commit.status_code != 200:
+        raise _upstream_failure("commit", commit.status_code)
+    tree = await client.get(
+        f"{base_url}/git/trees/{commit.json()['tree']['sha']}",
+        headers=headers,
+        params={"recursive": "1"},
+    )
+    if tree.status_code != 200:
+        raise _upstream_failure("tree", tree.status_code)
+    files = []
+    referenced = False
+    for entry in tree.json().get("tree", []):
+        path = entry.get("path", "")
+        if entry.get("type") != "blob" or not GITOPS_MANIFEST_PATH.fullmatch(path):
+            continue
+        blob = await client.get(f"{base_url}/git/blobs/{entry['sha']}", headers=headers)
+        if blob.status_code != 200:
+            raise _upstream_failure("blob", blob.status_code)
+        content = base64.b64decode(blob.json()["content"]).decode("utf-8")
+        updated, count = image.subn(rf"\g<1>:{image_tag}", content)
+        referenced = referenced or count > 0
+        if updated != content:
+            files.append(SimpleNamespace(file_path=path, content=updated))
+    return files, referenced
+
+
+async def update_gitops_image(
+    repo_url: str | None,
+    image_repositories: list[str],
+    image_tag: str,
+    token: str | None,
 ) -> dict:
+    """Point the generated manifests at another image tag; Argo CD then rolls it out."""
     if not token:
         raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
-    return {
-        "status": "pending",
-        "message": "GitOps image update endpoint prepared; commit adapter can be enabled with repo layout details",
-        "image": image_name(project, image_tag),
-    }
+    if not repo_url:
+        raise HTTPException(409, "GitHub repository is required")
+    if not IMAGE_TAG_PATTERN.fullmatch(image_tag or ""):
+        raise HTTPException(400, IMAGE_TAG_INVALID)
+    branch = validate_github_branch(settings.GITHUB_DEFAULT_BRANCH)
+    if not branch:
+        raise HTTPException(400, "GitHub branch name is invalid")
+    owner, repo = github_repo_parts(repo_url)
+    base_url = f"https://api.github.com/repos/{owner}/{repo}"
+    branch_path = quote(branch, safe="/")
+    image = re.compile(
+        "(" + "|".join(re.escape(name) for name in image_repositories) + r"):[\w.-]+"
+    )
+    headers = github_headers(token)
+    result = {"repo_url": f"https://github.com/{owner}/{repo}", "branch": branch}
+    async with httpx.AsyncClient(timeout=30) as client:
+        for _ in range(3):
+            parent_sha = await _branch_sha(
+                client, f"{base_url}/git/ref/heads/{branch_path}", headers
+            )
+            if not parent_sha:
+                raise HTTPException(404, "GitHub branch not found")
+            files, referenced = await _retagged_manifests(
+                client, base_url, headers, parent_sha, image, image_tag
+            )
+            if not referenced:
+                raise HTTPException(404, GITOPS_MANIFESTS_NOT_FOUND)
+            if not files:
+                return {
+                    **result,
+                    "status": "unchanged",
+                    "image_tag": image_tag,
+                    "files": [],
+                }
+            commit_sha = await _commit_generated_files(
+                client,
+                base_url,
+                headers,
+                parent_sha,
+                files,
+                message=f"OpsForge: deploy image tag {image_tag}",
+            )
+            response = await client.patch(
+                f"{base_url}/git/refs/heads/{branch_path}",
+                headers=headers,
+                json={"sha": commit_sha, "force": False},
+            )
+            if response.status_code == 200:
+                return {
+                    **result,
+                    "status": "updated",
+                    "image_tag": image_tag,
+                    "commit": commit_sha,
+                    "files": [file.file_path for file in files],
+                }
+            if response.status_code == 403:
+                break
+            if response.status_code not in (409, 422):
+                raise _upstream_failure("update branch", response.status_code)
+    raise HTTPException(409, "GitHub branch update rejected")

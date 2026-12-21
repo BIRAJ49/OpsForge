@@ -54,12 +54,12 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
         }
         const email = form.get('email')
         await api.post('/auth/register', { name: form.get('name'), email, password })
-        showVerification(email, 'Verification code sent. Enter the 6-digit code from your email.', 30)
+        showVerification(email, 'We sent a 6-digit code to your email. Enter it below to finish.', 30)
       } else if (view === 'verify') {
         await api.post('/auth/verify-email', { email: form.get('email'), code: form.get('code') })
         setVerificationCooldown(0)
         switchView('login')
-        setMessage('Email verified. You can login now.')
+        setMessage('Email verified. You can log in now.')
       } else if (view === 'forgot') {
         await api.post('/auth/forgot-password', { email: form.get('email') })
         setPendingEmail(form.get('email'))
@@ -85,7 +85,7 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
         setResetCode('')
         setResetCodeVerified(false)
         setView('login')
-        setMessage('Password reset successful. Login with the new password.')
+        setMessage('Password updated. Log in with your new password.')
       } else {
         const email = form.get('email')
         const data = unwrap(await api.post('/auth/login', { email, password: form.get('password') }))
@@ -127,138 +127,123 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
   }
 
   const titles = {
-    login: ['Welcome back', 'Login to manage your generated DevOps projects.'],
-    signup: ['Create your workspace', 'Signup as a USER and start saving generated projects.'],
-    verify: ['Verify email', 'Enter the 6-digit code sent to your email or printed in backend logs.'],
-    forgot: ['Forgot password', 'Request a 6-digit reset code for your account.'],
-    reset: resetCodeVerified ? ['Create new password', 'Set a new password for your account.'] : ['Verify reset code', 'Enter the 6-digit code sent to your email.'],
+    login: ['Log in to OpsForge', 'Pick up your projects, deployments and incidents where you left them.'],
+    signup: ['Create your account', 'Save generated projects, connect GitHub and follow your deployments.'],
+    verify: ['Verify your email', 'Enter the 6-digit code from your email. In local development the code is printed in the backend logs.'],
+    forgot: ['Reset your password', 'We will email a 6-digit code to the address on your account.'],
+    reset: resetCodeVerified ? ['Choose a new password', 'Use at least 8 characters.'] : ['Enter your reset code', 'Enter the 6-digit code from your email.'],
   }
   const [title, subtitle] = titles[view]
-  const submitLabel = { login: 'Login', signup: 'Create account', verify: 'Verify email', forgot: 'Send reset code', reset: resetCodeVerified ? 'Update password' : 'Verify code' }[view]
+  const submitLabel = { login: 'Log in', signup: 'Create account', verify: 'Verify email', forgot: 'Send reset code', reset: resetCodeVerified ? 'Update password' : 'Verify code' }[view]
   const helperActions = {
-    login: [['Reset password', 'forgot']],
+    login: [['Forgot your password?', 'forgot']],
     signup: [],
-    verify: [['Back to login', 'login']],
+    verify: [['Back to log in', 'login']],
     forgot: [
-      ['Back to login', 'login'],
-      ['Create account', 'signup'],
+      ['Back to log in', 'login'],
+      ['Create an account', 'signup'],
     ],
-    reset: [['Back to login', 'login']],
+    reset: [['Back to log in', 'login']],
   }[view]
+  const linkButton = 'inline-flex min-h-6 items-center font-semibold text-cyan-300 underline decoration-cyan-300/40 underline-offset-4 transition hover:decoration-cyan-300 disabled:cursor-not-allowed disabled:text-slate-500 disabled:no-underline'
 
   return (
     <div className="auth-layout">
-      <aside className="auth-story">
-        <p className="page-kicker">OpsForge workspace</p>
-        <p className="auth-story-title">Your projects, from plan to production.</p>
-        <p>Generate deployment files, monitor workloads, and revisit your projects in one place.</p>
+      <aside className="auth-story" aria-label="What you can do with an account">
+        <div>
+          <p className="auth-story-title">From repository to running service, in one workspace.</p>
+          <p className="auth-story-lede">Your account keeps every generated project, the files it produced and the deployments that followed.</p>
+        </div>
+        <ol className="auth-story-steps">
+          <li><p>Upload or import a repository<span>OpsForge detects the stack and what is missing.</span></p></li>
+          <li><p>Review the generated files<span>Dockerfile, CI workflow, manifests, Helm and Argo CD.</span></p></li>
+          <li><p>Push and follow the rollout<span>Argo CD syncs from Git; you watch it land.</span></p></li>
+        </ol>
       </aside>
-      <Card className="auth-form">
+      <Card className="auth-form rounded-none border-0 shadow-none">
         <CardContent className="auth-form-content">
           <header className="mb-6">
             <h1 className="page-title">{title}</h1>
             <p className="page-description">{subtitle}</p>
           </header>
-          {message ? <div className="mb-4 rounded-md border border-emerald-400/30 bg-emerald-400/10 p-3 text-sm text-emerald-100">{message}</div> : null}
-          {error ? <div className="mb-4 rounded-md border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-100">{error}</div> : null}
-          <form className="space-y-4" onSubmit={submit}>
+          {message ? <p role="status" className="mb-4 rounded-md border border-emerald-400/35 bg-emerald-400/8 p-3 text-sm text-emerald-200">{message}</p> : null}
+          {error ? <p role="alert" className="mb-4 rounded-md border border-rose-400/40 bg-rose-400/8 p-3 text-sm text-rose-200">{error}</p> : null}
+          <form className="grid gap-4" onSubmit={submit}>
             {view === 'signup' ? (
-              <label className="block space-y-2">
-                <span className="text-sm text-slate-300">Full name</span>
-                <input name="name" autoComplete="name" required className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
+              <label className="grid gap-1.5">
+                <span className="forge-label">Full name</span>
+                <input name="name" autoComplete="name" required className="forge-field h-11" />
               </label>
             ) : null}
-            <label className="block space-y-2">
-              <span className="text-sm text-slate-300">Email</span>
+            <label className="grid gap-1.5">
+              <span className="forge-label">Email</span>
               <input
                 key={view}
                 name="email"
                 type="email"
                 autoComplete="email"
+                spellCheck={false}
                 required
                 value={['verify'].includes(view) ? pendingEmail : undefined}
                 defaultValue={view === 'verify' ? undefined : pendingEmail}
                 onChange={view === 'verify' ? (event) => setPendingEmail(event.target.value) : undefined}
                 readOnly={view === 'reset' && resetCodeVerified}
-                className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition read-only:cursor-not-allowed read-only:opacity-70 focus:border-cyan-400 focus:bg-slate-950"
+                className="forge-field h-11 read-only:cursor-not-allowed read-only:bg-slate-950"
               />
             </label>
             {view === 'verify' || (view === 'reset' && !resetCodeVerified) ? (
-              <label className="block space-y-2">
-                <span className="text-sm text-slate-300">6-digit code</span>
-                <input name="code" inputMode="numeric" autoComplete="one-time-code" required minLength={6} maxLength={6} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
+              <label className="grid gap-1.5">
+                <span className="forge-label">6-digit code</span>
+                <input name="code" inputMode="numeric" autoComplete="one-time-code" required minLength={6} maxLength={6} className="forge-field h-11 font-mono tracking-[0.3em]" />
               </label>
             ) : null}
             {['login', 'signup'].includes(view) || (view === 'reset' && resetCodeVerified) ? (
-              <label className="block space-y-2">
-                <span className="text-sm text-slate-300">{view === 'reset' ? 'New password' : 'Password'}</span>
-                <input name="password" type="password" autoComplete={view === 'login' ? 'current-password' : 'new-password'} required minLength={8} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
+              <label className="grid gap-1.5">
+                <span className="forge-label">{view === 'reset' ? 'New password' : 'Password'}</span>
+                <input name="password" type="password" autoComplete={view === 'login' ? 'current-password' : 'new-password'} required minLength={8} className="forge-field h-11" />
+                {view !== 'login' && <span className="text-xs text-slate-400">At least 8 characters.</span>}
               </label>
             ) : null}
             {view === 'signup' || (view === 'reset' && resetCodeVerified) ? (
-              <label className="block space-y-2">
-                <span className="text-sm text-slate-300">Confirm password</span>
-                <input name="confirm_password" type="password" autoComplete="new-password" required minLength={8} className="h-12 w-full rounded-md border border-slate-700 bg-slate-900 px-3 text-slate-100 outline-none transition focus:border-cyan-400 focus:bg-slate-950" />
+              <label className="grid gap-1.5">
+                <span className="forge-label">Confirm password</span>
+                <input name="confirm_password" type="password" autoComplete="new-password" required minLength={8} className="forge-field h-11" />
               </label>
             ) : null}
-            <Button className="h-12 w-full text-sm shadow-lg shadow-cyan-950/30" loading={loading} disabled={loading}>
-              {loading ? 'Please wait...' : submitLabel}
+            <Button size="lg" className="mt-1 w-full" loading={loading} disabled={loading}>
+              {loading ? 'Please wait…' : submitLabel}
             </Button>
           </form>
-          <div className="mt-5 space-y-4">
+          <div className="mt-6 grid gap-3 border-t border-slate-800 pt-5 text-sm text-slate-400">
             {view === 'verify' ? (
-              <div className="flex flex-col items-center gap-2 text-center text-sm text-slate-400">
-                <span>Didn&apos;t receive the code?</span>
-                <button
-                  type="button"
-                  onClick={resendVerificationCode}
-                  disabled={resendLoading || loading || verificationCooldown > 0}
-                  className="font-semibold text-cyan-200 transition hover:text-cyan-100 disabled:cursor-not-allowed disabled:text-slate-500"
-                >
-                  {resendLoading ? 'Sending...' : verificationCooldown > 0 ? `Resend code in ${verificationCooldown}s` : 'Resend code'}
+              <p>
+                Didn&apos;t receive the code?{' '}
+                <button type="button" onClick={resendVerificationCode} disabled={resendLoading || loading || verificationCooldown > 0} className={linkButton}>
+                  {resendLoading ? 'Sending…' : verificationCooldown > 0 ? `Resend code in ${verificationCooldown}s` : 'Resend code'}
                 </button>
-              </div>
+              </p>
             ) : null}
             {view === 'login' ? (
-              <div className="text-center text-sm text-slate-400">
-                Don&apos;t have an account yet?{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    switchView('signup')
-                  }}
-                  className="font-semibold text-cyan-200 transition hover:text-cyan-100"
-                >
-                  Sign up
-                </button>
-              </div>
+              <p>
+                New to OpsForge?{' '}
+                <button type="button" onClick={() => switchView('signup')} className={linkButton}>Create an account</button>
+              </p>
             ) : null}
             {view === 'signup' ? (
-              <div className="text-center text-sm text-slate-400">
+              <p>
                 Already have an account?{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    switchView('login')
-                  }}
-                  className="font-semibold text-cyan-200 transition hover:text-cyan-100"
-                >
-                  Login
-                </button>
-              </div>
+                <button type="button" onClick={() => switchView('login')} className={linkButton}>Log in</button>
+              </p>
             ) : null}
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-              {helperActions.map(([label, nextView]) => (
-                <button
-                  key={nextView}
-                  type="button"
-                  onClick={() => switchView(nextView)}
-                  className="text-sm font-medium text-slate-400 transition hover:text-cyan-100"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {helperActions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                {helperActions.map(([label, nextView]) => (
+                  <button key={nextView} type="button" onClick={() => switchView(nextView)} className={linkButton}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

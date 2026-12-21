@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Wand2, BrainCircuit, Boxes, CheckCircle2, Cloud, FileCode2, Gauge, GitBranch, HeartPulse, Layers3, Sparkles } from 'lucide-react'
+import { Check, Wand2 } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
-import { Card, CardContent, CardHeader } from '../../components/ui/Card'
-import { Badge } from '../../components/ui/Badge'
 import { api, apiErrorMessage } from '../../services/api'
 import {
   DIFFICULTIES,
@@ -28,14 +26,19 @@ const deploymentMap = {
 }
 
 const templateDetails = {
-  Docker: [Boxes, 'Container runtime, compose, env examples'],
-  Kubernetes: [Cloud, 'Deployments, services, ingress, rollout steps'],
-  'CI/CD': [GitBranch, 'GitHub Actions, validation, release flow'],
-  Terraform: [FileCode2, 'Provider, variables, infrastructure plan'],
-  'AWS Deployment': [Cloud, 'EC2, IAM, networking, security placeholders'],
-  Monitoring: [Gauge, 'Metrics, dashboards, alerts, checks'],
-  'Self-Healing DevOps': [HeartPulse, 'Health checks, rollback, recovery notes'],
+  Docker: 'Dockerfile, compose file and environment examples',
+  Kubernetes: 'Deployments, services, ingress and rollout steps',
+  'CI/CD': 'GitHub Actions workflow, checks and release flow',
+  Terraform: 'Provider, variables and an infrastructure plan',
+  'AWS Deployment': 'EC2, IAM, networking and security placeholders',
+  Monitoring: 'Metrics, dashboards, alerts and health checks',
+  'Self-Healing DevOps': 'Health checks, rollback and recovery notes',
 }
+
+const modes = [
+  ['ai', 'Describe it', 'OpsForge reads your description and picks the stack, files and steps.'],
+  ['template', 'Start from a template', 'Pick a template and depth; your text is kept only as context.'],
+]
 
 export default function GeneratorPage({ user }) {
   const navigate = useNavigate()
@@ -67,7 +70,7 @@ export default function GeneratorPage({ user }) {
         return { ...project, backendProjectId }
       }
     } catch (error) {
-      setNotice(apiErrorMessage(error, 'Saved locally. Backend generation will be available after API setup is complete.'))
+      setNotice(apiErrorMessage(error, 'Saved in this browser only. Generation on the server becomes available once the API is set up.'))
     }
     return project
   }
@@ -76,12 +79,12 @@ export default function GeneratorPage({ user }) {
     event.preventDefault()
     setNotice('')
     if (generationMode === 'ai' && !requirement.trim()) {
-      setNotice('Describe what you want to build first. OpsForge will infer the stack, features, files, and steps from that description.')
+      setNotice('Describe what you want to build first. OpsForge infers the stack, features, files and steps from that description.')
       return
     }
 
     if (!user && guestLimitReached()) {
-      setNotice('Guest generation limit reached. Login or create an account to continue.')
+      setNotice('You have used all 3 guest generations. Log in or create an account to keep generating.')
       return
     }
 
@@ -96,7 +99,7 @@ export default function GeneratorPage({ user }) {
       saveProject(project)
       void navigate(`/result/${project.id}`)
     } catch (error) {
-      setNotice(apiErrorMessage(error, 'Could not generate project. Please try again.'))
+      setNotice(apiErrorMessage(error, 'The project could not be generated. Try again.'))
     } finally {
       setLoading(false)
     }
@@ -110,177 +113,134 @@ export default function GeneratorPage({ user }) {
   ]
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <header className="page-intro">
+    <div className="mx-auto grid max-w-5xl gap-6">
+      <header className="page-intro mb-0">
         <div>
-          <h1 className="page-title">Project Generator</h1>
-          <p className="page-description">Create a deployment plan and starter files from a description or a template.</p>
+          <h1 className="page-title">Generate a project</h1>
+          <p className="page-description">Describe what you are building, or start from a template. You get a deployment plan and starter files you can preview, download or push.</p>
         </div>
+        <p className="text-sm text-slate-400">{user ? 'Saved to your project history' : `${guestRemaining} of 3 guest generations left`}</p>
       </header>
-      <Card className="overflow-hidden bg-slate-950/80">
-        <CardHeader
-          title="Describe Your Project"
-          description="OpsForge will infer the features, stack, deployment path, implementation steps, and generated files from your prompt."
-          action={<Badge tone={user ? 'green' : 'amber'}>{user ? 'Signed in' : `${guestRemaining} guest generations left`}</Badge>}
-        />
-        <CardContent>
-          {notice ? (
-            <div className="mb-5 rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">{notice}</div>
-          ) : null}
-          <form className="space-y-6" onSubmit={submit}>
-            <div className="grid gap-3 rounded-lg border border-slate-800 bg-slate-900/60 p-2 sm:grid-cols-2">
-              {[
-                ['ai', BrainCircuit, 'Analyze description', 'Infer features, stack, steps, and files from what the user writes.'],
-                ['template', Layers3, 'Use template', 'Generate from a selected default template without prompt inference.'],
-              ].map(([mode, Icon, title, text]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setGenerationMode(mode)}
-                  aria-pressed={generationMode === mode}
-                  className="generator-mode flex gap-3 rounded-lg border border-transparent p-4 text-left transition hover:border-slate-700"
-                >
-                  {generationMode === mode && <motion.span className="generator-mode-indicator" layoutId="generation-mode" transition={{ type: 'spring', stiffness: 420, damping: 38 }} />}
-                  <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${generationMode === mode ? 'text-cyan-200' : 'text-slate-500'}`} />
-                  <span>
-                    <span className="block text-sm font-semibold text-white">{title}</span>
-                    <span className="mt-1 block text-xs leading-5 text-slate-400">{text}</span>
-                  </span>
-                </button>
-              ))}
+
+      <form className="ruled-panel" onSubmit={submit}>
+        <fieldset className="grid gap-2 border-b border-slate-800 p-3 sm:grid-cols-2">
+          <legend className="sr-only">How to generate</legend>
+          {modes.map(([mode, title, text]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setGenerationMode(mode)}
+              aria-pressed={generationMode === mode}
+              className="generator-mode grid gap-0.5 rounded-md border border-transparent px-4 py-3 text-left transition-colors hover:border-slate-800"
+            >
+              {generationMode === mode && <motion.span className="generator-mode-indicator" layoutId="generation-mode" transition={{ duration: 0.18, ease: [0.22, 0.8, 0.3, 1] }} />}
+              <span className="flex items-center gap-2 text-sm font-semibold text-white">
+                <span className={`grid h-4 w-4 place-items-center rounded-full border ${generationMode === mode ? 'border-cyan-400 bg-cyan-400 text-[var(--forge-ink)]' : 'border-slate-700'}`} aria-hidden="true">
+                  {generationMode === mode && <Check size={11} strokeWidth={3} />}
+                </span>
+                {title}
+              </span>
+              <span className="pl-6 text-[0.8125rem] leading-5 text-slate-400">{text}</span>
+            </button>
+          ))}
+        </fieldset>
+
+        <div className="grid gap-6 p-5 sm:p-6">
+          {notice ? <p role="alert" className="rounded-md border border-amber-400/40 bg-amber-400/8 p-3 text-sm text-amber-200">{notice}</p> : null}
+
+          <label className="grid gap-2">
+            <span className="forge-label">{generationMode === 'template' ? 'Project context (optional)' : 'What are you building?'}</span>
+            <textarea
+              rows={generationMode === 'template' ? 4 : 7}
+              value={requirement}
+              onChange={(event) => setRequirement(event.target.value)}
+              placeholder={generationMode === 'template'
+                ? `Add a project name or context for the ${projectType} template.`
+                : 'A React and FastAPI dashboard with login, PostgreSQL and Redis, deployed to Kubernetes through GitHub Actions.'}
+              className="forge-field custom-scrollbar resize-y px-3.5 py-3 leading-relaxed"
+            />
+            <span className="text-[0.8125rem] leading-5 text-slate-400">
+              {generationMode === 'template'
+                ? 'Template mode does not use this text to choose features; it is kept as context in the result.'
+                : 'Name the frameworks, data stores and where it should run. The more specific, the closer the files.'}
+            </span>
+          </label>
+
+          {generationMode === 'ai' ? (
+            <div className="grid gap-2">
+              <p className="forge-label">Or start from an example</p>
+              <ul className="divide-y divide-slate-800 rounded-md border border-slate-800">
+                {examples.map((example) => (
+                  <li key={example}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGenerationMode('ai')
+                        setRequirement(example)
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-sm leading-6 text-slate-300 transition-colors hover:bg-slate-950 hover:text-white"
+                    >
+                      {example}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
-
-            <div className={generationMode === 'template' ? 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]' : 'grid gap-6'}>
-              <div className="space-y-5">
-                <label className="block space-y-3">
-                  <span className="flex items-center gap-2 text-sm font-medium text-slate-200">
-                    <BrainCircuit className="h-4 w-4 text-cyan-300" />
-                    {generationMode === 'template' ? 'Optional project context' : 'Describe the project'}
-                  </span>
-                  <textarea
-                    rows={generationMode === 'template' ? 5 : 9}
-                    value={requirement}
-                    onChange={(event) => setRequirement(event.target.value)}
-                    placeholder={generationMode === 'template'
-                      ? `Optional: add a project name or context for the ${projectType} template.`
-                      : 'Example: Build a React and FastAPI SaaS dashboard with login, PostgreSQL, Redis queues, Docker, GitHub Actions, and Kubernetes deployment.'}
-                    className="custom-scrollbar w-full resize-none rounded-lg border border-slate-700 bg-slate-900/90 px-4 py-4 text-sm leading-7 text-slate-100 outline-none placeholder:text-slate-600 transition focus:border-cyan-400 focus:bg-slate-950"
-                  />
-                  <span className="block text-xs leading-5 text-slate-500">
-                    {generationMode === 'template'
-                      ? 'Template mode ignores this text for feature selection; it only keeps it as context in the generated result.'
-                      : 'AI mode analyzes this description to decide features, tools, files, and implementation steps.'}
-                  </span>
-                </label>
-
-                {generationMode === 'ai' ? (
-                  <>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      {[
-                        [Sparkles, 'Features', 'Detect what the app should do.'],
-                        [FileCode2, 'Files', 'Generate code, config, and docs.'],
-                        [GitBranch, 'Steps', 'Create a release path.'],
-                      ].map(([Icon, title, text]) => (
-                        <div key={title} className="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
-                          <Icon className="h-5 w-5 text-cyan-300" />
-                          <p className="mt-3 text-sm font-semibold text-white">{title}</p>
-                          <p className="mt-1 text-xs leading-5 text-slate-400">{text}</p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="space-y-2">
-                      <p className="text-sm font-medium text-slate-200">Prompt examples</p>
-                      <div className="grid gap-2">
-                        {examples.map((example) => (
-                          <button
-                            key={example}
-                            type="button"
-                            onClick={() => {
-                              setGenerationMode('ai')
-                              setRequirement(example)
-                            }}
-                            className="rounded-md border border-slate-800 bg-slate-900/70 px-3 py-2 text-left text-sm leading-6 text-slate-300 transition hover:border-cyan-400/50 hover:text-white"
-                          >
-                            {example}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {PROJECT_TYPES.map((type) => {
-                      const [Icon, description] = templateDetails[type]
-                      const active = projectType === type
-                      return (
-                        <button
-                          key={type}
-                          type="button"
-                          onClick={() => setProjectType(type)}
-                          className={`flex min-h-24 gap-3 rounded-lg border p-4 text-left transition ${active ? 'border-cyan-400 bg-cyan-400/10 shadow-lg shadow-cyan-950/20' : 'border-slate-800 bg-slate-900/70 hover:border-slate-600 hover:bg-slate-900'}`}
-                        >
-                          <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${active ? 'text-cyan-200' : 'text-slate-500'}`} />
-                          <span className="min-w-0">
-                            <span className="block text-sm font-semibold text-white">{type}</span>
-                            <span className="mt-1 block text-xs leading-5 text-slate-400">{description}</span>
-                          </span>
-                          {active ? <CheckCircle2 className="ml-auto h-4 w-4 shrink-0 text-cyan-200" /> : null}
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {generationMode === 'template' ? (
-                <aside className="space-y-5 rounded-lg border border-slate-800 bg-slate-900/70 p-4 lg:self-start">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Layers3 className="h-4 w-4 text-cyan-300" />
-                      <p className="text-sm font-semibold text-white">Template settings</p>
-                    </div>
-                    <p className="mt-2 text-sm leading-6 text-slate-400">Selected template: {projectType}.</p>
-                  </div>
-
-                  <label className="block space-y-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Depth</span>
-                    <div className="grid gap-2">
-                      {DIFFICULTIES.map((level) => (
-                        <button
-                          key={level}
-                          type="button"
-                          onClick={() => setDifficulty(level)}
-                          className={`h-10 rounded-md border text-sm font-medium transition ${difficulty === level ? 'border-purple-400 bg-purple-400/10 text-purple-100' : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-600'}`}
-                        >
-                          {level}
-                        </button>
-                      ))}
-                    </div>
-                  </label>
-
-                  <div className="rounded-lg border border-cyan-400/20 bg-cyan-400/10 p-3">
-                    <p className="flex items-center gap-2 text-sm font-medium text-cyan-100">
-                      <CheckCircle2 className="h-4 w-4" />
-                      Output
-                    </p>
-                    <p className="mt-2 text-sm leading-6 text-cyan-100/80">Using the {projectType} template. The answer comes from the template set.</p>
-                  </div>
-                </aside>
-              ) : null}
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
+              <fieldset className="grid gap-2">
+                <legend className="forge-label mb-2">Template</legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {PROJECT_TYPES.map((type) => {
+                    const active = projectType === type
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setProjectType(type)}
+                        aria-pressed={active}
+                        className={`grid gap-0.5 rounded-md border px-3.5 py-3 text-left transition-colors ${active ? 'border-cyan-400 bg-cyan-950 shadow-[inset_3px_0_0_var(--forge-primary)]' : 'border-slate-800 hover:border-slate-700'}`}
+                      >
+                        <span className="flex items-center justify-between gap-2 text-sm font-semibold text-white">
+                          {type}
+                          {active ? <Check className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden="true" /> : null}
+                        </span>
+                        <span className="text-[0.8125rem] leading-5 text-slate-400">{templateDetails[type]}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </fieldset>
+              <fieldset className="grid content-start gap-2">
+                <legend className="forge-label mb-2">Depth</legend>
+                <div className="grid gap-1 rounded-md border border-slate-800 p-1">
+                  {DIFFICULTIES.map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => setDifficulty(level)}
+                      aria-pressed={difficulty === level}
+                      className={`min-h-9 rounded px-3 text-left text-sm font-medium transition-colors ${difficulty === level ? 'bg-cyan-950 text-cyan-200 shadow-[inset_3px_0_0_var(--forge-primary)]' : 'text-slate-300 hover:bg-slate-950'}`}
+                    >
+                      {level}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[0.8125rem] leading-5 text-slate-400">Output comes from the {projectType} template at {difficulty.toLowerCase()} depth.</p>
+              </fieldset>
             </div>
+          )}
+        </div>
 
-            <div className="flex flex-col gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
-              <p className="text-sm text-slate-400">
-                {user ? 'Generated projects are saved to your account history.' : `${guestRemaining} of 3 guest generations remaining.`}
-              </p>
-              <Button className="h-11 px-6" icon={Wand2} loading={loading} disabled={loading}>
-                {loading ? 'Generating...' : generationMode === 'template' ? 'Generate Template' : 'Analyze and Generate'}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+        <div className="flex flex-col gap-3 border-t border-slate-800 bg-slate-950/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-sm text-slate-400">
+            {user ? 'Generated projects are saved to your account.' : 'Guest projects are saved in this browser.'}
+          </p>
+          <Button size="lg" icon={Wand2} loading={loading} disabled={loading}>
+            {loading ? 'Generating…' : generationMode === 'template' ? 'Generate from template' : 'Generate project'}
+          </Button>
+        </div>
+      </form>
     </div>
   )
 }

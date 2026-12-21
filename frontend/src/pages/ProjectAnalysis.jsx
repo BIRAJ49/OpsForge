@@ -6,13 +6,18 @@ import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
 
-const progressSteps = ['Uploading project', 'Extracting files', 'Scanning project structure', 'Detecting stack', 'Masking secrets', 'Generating recommendations', 'Generating DevOps files', 'Completed']
+const progressSteps = ['Uploading project', 'Extracting files', 'Scanning project structure', 'Detecting stack', 'Masking secrets', 'Generating recommendations', 'Completed']
 
 function CodeBlock({ value }) {
   return <pre className="max-h-64 overflow-auto rounded-md border border-slate-800 bg-slate-950 p-4 text-xs leading-5 text-slate-300">{JSON.stringify(value || {}, null, 2)}</pre>
 }
 
+function defaultFileSelection(options) {
+  return options.filter((option) => option.file_type !== 'github_actions').map((option) => option.file_path)
+}
+
 function fileTypeLabel(fileType = 'other') {
+  if (fileType === 'github_actions') return 'GitHub Actions (optional)'
   return fileType.replaceAll('_', ' ').replaceAll(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
@@ -54,7 +59,7 @@ export default function ProjectAnalysis() {
         const nextFileOptions = unwrap(generationOptions)
         setFiles(unwrap(analysisFiles))
         setFileOptions(nextFileOptions)
-        setSelectedFilePaths(nextFileOptions.map((option) => option.file_path))
+        setSelectedFilePaths(defaultFileSelection(nextFileOptions))
       } catch (error) {
         setMessage(apiErrorMessage(error, 'Project analysis not found'))
       } finally {
@@ -117,7 +122,7 @@ export default function ProjectAnalysis() {
     try {
       const nextFileOptions = unwrap(await projectAnalyzerApi.getAnalysisGenerationOptions(projectId))
       setFileOptions(nextFileOptions)
-      setSelectedFilePaths(nextFileOptions.map((option) => option.file_path))
+      setSelectedFilePaths(defaultFileSelection(nextFileOptions))
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not load generation options'))
     } finally {
@@ -154,7 +159,7 @@ export default function ProjectAnalysis() {
   if (!projectId) {
     return (
       <Card>
-        <CardHeader heading="h1" title="Project Analysis" description="Select an analyzed project or upload a new source package." action={<ButtonLink to="/app/upload-project" icon={FileCode2}>Upload Project</ButtonLink>} />
+        <CardHeader heading="h1" title="Project analysis" description="Select an analyzed project or upload a new source package." action={<ButtonLink to="/app/upload-project" icon={FileCode2}>Upload project</ButtonLink>} />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-100">{message}</div> : null}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -177,7 +182,7 @@ export default function ProjectAnalysis() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm text-cyan-300">AI Project Analyzer</p>
-          <h1 className="page-title">Project Analysis Result</h1>
+          <h1 className="page-title">Analysis result</h1>
         </div>
         <div className="file-actions">
           <Button className="file-action" variant="secondary" icon={RefreshCw} onClick={() => window.location.reload()}>Refresh</Button>
@@ -219,7 +224,7 @@ export default function ProjectAnalysis() {
               <CardHeader
                 title="Project profile"
                 description="Review and correct detected commands, paths, ports, and runtime details before generating DevOps files."
-                action={<Button variant="secondary" icon={Save} loading={savingProfile} onClick={saveProfile}>Save Profile</Button>}
+                action={<Button variant="secondary" icon={Save} loading={savingProfile} onClick={saveProfile}>Save profile</Button>}
               />
               <CardContent>
                 <div className="mb-4 flex flex-wrap gap-2">
@@ -264,7 +269,7 @@ export default function ProjectAnalysis() {
                 <div className="file-actions">
                   <Button className="file-action" size="sm" variant="ghost" onClick={() => setSelectedFilePaths(fileOptions.map((option) => option.file_path))} disabled={!fileOptions.length}>Select All</Button>
                   <Button className="file-action" size="sm" variant="ghost" onClick={() => setSelectedFilePaths([])} disabled={!fileOptions.length}>Clear</Button>
-                  <Button className="file-action file-actions-wide" size="sm" variant="secondary" icon={RefreshCw} onClick={refreshGenerationOptions} loading={optionsLoading}>Refresh Options</Button>
+                  <Button className="file-action file-actions-wide" size="sm" variant="secondary" icon={RefreshCw} onClick={refreshGenerationOptions} loading={optionsLoading}>Refresh options</Button>
                 </div>
               )}
             />
@@ -290,7 +295,7 @@ export default function ProjectAnalysis() {
                       <section key={fileType} className="min-w-0 rounded-md border border-slate-800 bg-slate-950/50">
                         <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold uppercase text-slate-300">{fileTypeLabel(fileType)}</p>
+                            <p className="truncate text-xs font-semibold text-slate-300">{fileTypeLabel(fileType)}</p>
                             <p className="mt-0.5 text-xs text-slate-500">{selectedInGroup}/{options.length} selected</p>
                           </div>
                           <div className="flex shrink-0 gap-2">
@@ -316,6 +321,7 @@ export default function ProjectAnalysis() {
                                 <span className="min-w-0 flex-1">
                                   <span className="block truncate font-medium text-slate-100">{option.file_name}</span>
                                   <span className="block truncate text-xs text-slate-500">{option.file_path}</span>
+                                  {option.file_type === 'github_actions' && <span className="block text-xs text-slate-400">Optional: build and publish in your GitHub repository.{analysis.analysis_json?.existing_paths?.includes(option.file_path) ? ' Selecting this file will replace the existing workflow at this path if pushed.' : ''}</span>}
                                 </span>
                               </label>
                             )
@@ -332,13 +338,13 @@ export default function ProjectAnalysis() {
                 </div>
               )}
               <div className="mt-4 rounded-md border border-cyan-400/20 bg-cyan-400/10 p-3 text-sm text-cyan-100">
-                Only selected files will be created. Generated Files will show the output after this step.
+                Only selected files will be created. The GitHub Actions workflow is optional and runs in your repository after you push it; OpsForge never runs CI on upload or generation.
               </div>
             </CardContent>
           </Card>
           <div className="grid gap-6 xl:grid-cols-2">
             <Card><CardHeader title="Existing DevOps files" /><CardContent><List values={analysis.existing_devops_files} empty="No existing DevOps files detected" /></CardContent></Card>
-            <Card><CardHeader title="Missing DevOps files" /><CardContent><List values={analysis.missing_devops_files} empty="No missing files detected" /></CardContent></Card>
+            <Card><CardHeader title="Missing DevOps files" description="Inventory only. A GitHub Actions workflow is optional." /><CardContent><List values={analysis.missing_devops_files} empty="No missing files detected" /></CardContent></Card>
             <Card><CardHeader title="Security warnings" /><CardContent><List values={analysis.security_warnings} empty="No warnings detected" tone="amber" /></CardContent></Card>
             <Card><CardHeader title="Recommended next steps" /><CardContent><List values={analysis.analysis_json?.recommended_next_steps} empty="No recommendations available" tone="green" /></CardContent></Card>
           </div>
@@ -346,7 +352,7 @@ export default function ProjectAnalysis() {
           <Card><CardHeader title="Important files" /><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-slate-400"><tr><th className="p-3">Path</th><th className="p-3">Type</th><th className="p-3">Language</th><th className="p-3">Summary</th></tr></thead><tbody>{files.map((file) => <tr key={file.id} className="border-t border-slate-800"><td className="p-3 text-slate-100">{file.file_path}</td><td className="p-3 text-slate-300">{file.file_type}</td><td className="p-3 text-slate-300">{file.language}</td><td className="p-3 text-slate-400">{file.summary}</td></tr>)}</tbody></table></div></CardContent></Card>
           <div className="file-actions justify-end">
             <ButtonLink to="/app/generated-files" className="file-action" variant="secondary" icon={GitBranch}>Generated Files</ButtonLink>
-            <Button className="file-action" icon={Rocket} onClick={generate} loading={generating} disabled={generating || !selectedCount}>Generate Selected Files</Button>
+            <Button className="file-action" icon={Rocket} onClick={generate} loading={generating} disabled={generating || !selectedCount}>Generate selected files</Button>
           </div>
         </>
       ) : null}
@@ -355,7 +361,7 @@ export default function ProjectAnalysis() {
 }
 
 function Info({ label, value }) {
-  return <div className="rounded-md border border-slate-800 bg-slate-950/60 p-4"><p className="text-xs uppercase text-slate-500">{label}</p><p className="mt-2 break-words text-sm text-slate-100">{value}</p></div>
+  return <div className="rounded-md border border-slate-800 bg-slate-950/60 p-4"><p className="text-xs text-slate-500">{label}</p><p className="mt-2 break-words text-sm text-slate-100">{value}</p></div>
 }
 
 function List({ values = [], empty, tone = 'cyan' }) {

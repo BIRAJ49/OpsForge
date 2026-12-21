@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react'
-import { ChevronDown, ChevronRight, CircleUserRound, GitFork, LogOut, Menu, Plus, ShieldCheck, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, CircleUserRound, GitFork, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, UploadCloud, X } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { adminNavItems, canAccess, navigationPath, userNavGroups } from '../../config/navigation'
 import { Button, ButtonLink } from '../ui/Button'
 import { Brand } from './AppNav'
+import { WorkspaceCommandMenu } from './WorkspaceCommandMenu'
 
 const adminGroups = [['Platform', adminNavItems]]
 
@@ -25,12 +26,14 @@ function NavGroups({ admin, role, onNavigate, indicator }) {
               <Link
                 key={path}
                 to={path}
+                aria-label={name}
+                title={name}
                 onClick={onNavigate}
                 className={`workspace-nav-link${active ? ' is-current' : ''}`}
                 aria-current={active ? 'page' : undefined}
               >
-                {active && <motion.span className="workspace-nav-indicator" layoutId={indicator} transition={{ type: 'spring', stiffness: 430, damping: 34 }} />}
-                <Icon size={17} aria-hidden="true" />
+                {active && <motion.span className="workspace-nav-indicator" layoutId={indicator} transition={{ duration: 0.18, ease: [0.22, 0.8, 0.3, 1] }} />}
+                <Icon size={17} strokeWidth={1.9} aria-hidden="true" />
                 <span>{name}</span>
               </Link>
             )
@@ -62,8 +65,8 @@ function SidebarContent({ admin, user, onNavigate, indicator }) {
       <div className="workspace-brand"><Brand /></div>
       {admin && (
         <div className="workspace-context">
-          <span className="workspace-context-icon" aria-hidden="true"><ShieldCheck size={18} /></span>
-          <div><strong>Admin console</strong><small>Platform management</small></div>
+          <strong>Admin console</strong>
+          <small>Platform management</small>
         </div>
       )}
       <NavGroups admin={admin} role={user.role} onNavigate={onNavigate} indicator={indicator} />
@@ -72,16 +75,41 @@ function SidebarContent({ admin, user, onNavigate, indicator }) {
   )
 }
 
+function getCommandItems(role) {
+  const admin = role === 'ADMIN'
+  const entries = admin
+    ? adminNavItems.map((item) => ({ ...item, group: 'Platform' }))
+    : userNavGroups.flatMap(([group, items]) => items.map((item) => ({ ...item, group })))
+  if (!admin) entries.push({ name: 'Upload repository', path: '/app/upload-project', icon: UploadCloud, group: 'Workspace' })
+  entries.push(
+    { name: 'Connect GitHub', path: '/app/connect-github', icon: GitFork, group: 'Account' },
+    { name: 'Profile', path: '/profile', icon: CircleUserRound, group: 'Account' },
+  )
+  return entries.filter(({ minRole }) => canAccess(role, minRole))
+}
+
+const standalonePages = {
+  '/profile': 'Profile',
+  '/app/connect-github': 'Connect GitHub',
+  '/app/upload-project': 'Upload project',
+}
+
+function getWorkspacePage(admin, pathname) {
+  const items = admin ? adminNavItems : userNavGroups.flatMap(([, group]) => group)
+  const direct = items.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))
+  if (direct) return direct.name
+  if (pathname.startsWith('/result/')) return 'Project result'
+  return standalonePages[pathname] || 'Overview'
+}
+
 export function WorkspaceLayout({ user, onLogout, children }) {
   const admin = user.role === 'ADMIN'
   const pathname = navigationPath(useLocation().pathname)
   const drawer = useRef(null)
+  const [compact, setCompact] = useState(false)
   const account = useRef(null)
-  const items = admin ? adminNavItems : userNavGroups.flatMap(([, group]) => group)
-  const page = items.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))?.name || (
-    pathname === '/profile' ? 'Profile' : pathname.startsWith('/result/') ? 'Project result' :
-      pathname === '/app/connect-github' ? 'Connect GitHub' : pathname === '/app/upload-project' ? 'Upload project' : 'Overview'
-  )
+  const commandItems = getCommandItems(user.role)
+  const page = getWorkspacePage(admin, pathname)
 
   useEffect(() => {
     drawer.current?.close()
@@ -98,7 +126,7 @@ export function WorkspaceLayout({ user, onLogout, children }) {
   }, [])
 
   return (
-    <div className={`workspace-shell ${admin ? 'workspace-admin' : 'workspace-user'}`}>
+    <div className={`workspace-shell ${admin ? 'workspace-admin' : 'workspace-user'}${compact ? ' is-compact' : ''}`}>
       <aside className="workspace-sidebar">
         <SidebarContent admin={admin} user={user} indicator="desktop-nav" />
       </aside>
@@ -111,12 +139,14 @@ export function WorkspaceLayout({ user, onLogout, children }) {
       <div className="workspace-main">
         <header className="workspace-topbar">
           <Button size="icon" variant="ghost" className="workspace-menu-trigger" type="button" onClick={() => drawer.current?.showModal()} aria-label="Open navigation" icon={Menu} />
+          <button type="button" className="workspace-collapse" aria-label={compact ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!compact} onClick={() => setCompact(!compact)}>{compact ? <PanelLeftOpen size={19} aria-hidden="true" /> : <PanelLeftClose size={19} aria-hidden="true" />}</button>
           <nav className="workspace-breadcrumb" aria-label="Breadcrumb">
             <Link to={admin ? '/admin/dashboard' : '/dashboard'}>{admin ? 'Admin console' : 'Workspace'}</Link>
             <ChevronRight size={14} aria-hidden="true" />
             <span aria-current="page">{page}</span>
           </nav>
           <div className="workspace-topbar-actions">
+            <WorkspaceCommandMenu items={commandItems} />
             {!admin && pathname !== '/dashboard' && <ButtonLink to="/generate" size="sm" icon={Plus} className="workspace-new-project">New project</ButtonLink>}
             <details ref={account} className="workspace-account-menu">
               <summary aria-label="Account menu"><span className="workspace-avatar" aria-hidden="true">{(user.name || user.email || 'O').slice(0, 1).toUpperCase()}</span><ChevronDown size={14} aria-hidden="true" /></summary>

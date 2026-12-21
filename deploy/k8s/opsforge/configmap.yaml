@@ -31,6 +31,7 @@ data:
   ARGOCD_AUTO_SYNC: "true"
   ARGOCD_PRUNE: "true"
   ARGOCD_SELF_HEAL: "true"
+  ARGOCD_TENANT_PROJECT: opsforge-tenants
   AI_PROVIDER: openrouter
   AI_ENABLED: "true"
   AI_REQUEST_TIMEOUT_SECONDS: "30"

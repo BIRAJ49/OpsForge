@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { GitCommitHorizontal, RefreshCw, RotateCw } from 'lucide-react'
-import { Badge } from '../components/ui/Badge'
+import { GitCommitHorizontal, RefreshCw, Rocket, RotateCw } from 'lucide-react'
+import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { Button } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
@@ -16,6 +16,8 @@ export default function GitOps() {
   const [history, setHistory] = useState([])
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
+  const [imageTag, setImageTag] = useState('')
+  const [rollout, setRollout] = useState({ busy: false, message: '' })
 
   const loadGitOps = useCallback(async (selectedProjectId) => {
     setLoading(true)
@@ -48,6 +50,7 @@ export default function GitOps() {
       })))
       if (appPayload.error) setMessage('Showing fallback GitOps data.')
     } catch (error) {
+      setMode('unavailable')
       setMessage(apiErrorMessage(error, 'Could not load GitOps status'))
     } finally {
       setLoading(false)
@@ -82,27 +85,43 @@ export default function GitOps() {
     }
   }
 
+  async function rollOutImage(event) {
+    event.preventDefault()
+    const tag = imageTag.trim()
+    if (!project || !tag) return
+    setRollout({ busy: true, message: '' })
+    try {
+      const result = unwrap(await api.post(`/projects/${project.id}/github/update-gitops-image`, null, { params: { image_tag: tag } }))
+      const message = result.status === 'unchanged'
+        ? `The manifests already use ${tag}.`
+        : `Committed ${tag} to ${result.branch}. Argo CD will roll it out on its next sync.`
+      setRollout({ busy: false, message })
+    } catch (error) {
+      setRollout({ busy: false, message: apiErrorMessage(error, 'Could not update the image tag') })
+    }
+  }
+
   const cards = status ? [
     ['Argo CD sync status', status.sync_status, status.sync_status === 'Synced' ? 'green' : status.sync_status === 'not_connected' ? 'amber' : 'cyan'],
     ['Health status', status.health_status, status.health_status === 'Healthy' ? 'green' : 'amber'],
     ['GitOps app', status.app_name, 'cyan'],
     ['Current revision', status.current_revision ? status.current_revision.slice(0, 12) : 'pending', 'purple'],
   ] : [
-    ['Argo CD sync status', 'OutOfSync', 'amber'],
-    ['Health status', 'unknown', 'amber'],
-    ['GitOps app', 'pending', 'cyan'],
-    ['Current commit', '9f42c18', 'purple'],
+    ['Argo CD sync status', 'Not available', 'amber'],
+    ['Health status', 'Unknown', 'amber'],
+    ['GitOps app', 'Not selected'],
+    ['Current revision', 'Not available'],
   ]
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4 md:flex-row md:items-center md:justify-between">
+      <header className="page-intro mb-0">
         <div>
-          <p className="text-xs uppercase tracking-[0.28em] text-cyan-300">Argo CD GitOps</p>
-          <h1 className="page-title">Application Status</h1>
-          <p className="page-description">Source: {mode}. Showing real Argo CD Application sync and health state.</p>
+          <h1 className="page-title">GitOps</h1>
+          <p className="page-description">Review Argo CD Application sync, health, and the deployed revision.</p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="page-actions">
+          <DataSource source={mode} />
           <select
             value={project?.id || ''}
             onChange={(event) => loadGitOps(event.target.value)}
@@ -114,28 +133,18 @@ export default function GitOps() {
           </select>
           <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => loadGitOps(project?.id)}>Reload</Button>
         </div>
-      </div>
+      </header>
 
-      <div className="grid gap-4 lg:grid-cols-4">
-        {cards.map(([label, value, tone]) => (
-          <Card key={label} hover>
-            <CardContent>
-              <p className="text-sm text-slate-400">{label}</p>
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <p className="truncate text-lg font-semibold text-white">{value}</p>
-                <Badge tone={tone}>{label.includes('status') ? 'state' : 'tracked'}</Badge>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <StatStrip label="GitOps status">
+        {cards.map(([label, value, tone]) => <DashboardMetric key={label} label={label} value={value || 'Not available'} tone={tone} />)}
+      </StatStrip>
       <Card>
         <CardHeader
-          title="Desired State vs Live State"
+          title="Desired state and live state"
           description={'Argo CD desired/live state for the selected project.'}
           action={
             <div className="flex gap-2">
-              <Button variant="secondary" icon={RotateCw} onClick={refreshApp}>Refresh App</Button>
+              <Button variant="secondary" icon={RotateCw} onClick={refreshApp}>Refresh app</Button>
               <Button icon={RefreshCw} onClick={syncApp}>Sync</Button>
             </div>
           }
@@ -144,17 +153,38 @@ export default function GitOps() {
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
           <div className="grid gap-4 md:grid-cols-2">
             <pre className="overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm text-cyan-100 custom-scrollbar">{`desired:
-  app: ${status?.app_name || 'billing-api-prod'}
-  targetRevision: ${status?.target_revision || 'main'}
+  app: ${status?.app_name || 'not available'}
+  targetRevision: ${status?.target_revision || 'not available'}
   repo: ${status?.repo_url || 'not configured'}
   path: ${status?.path || 'not configured'}
-  namespace: ${status?.destination_namespace || status?.namespace || 'opsforge'}`}</pre>
+  namespace: ${status?.destination_namespace || status?.namespace || 'not available'}`}</pre>
             <pre className="overflow-auto rounded-lg border border-amber-500/30 bg-amber-950/20 p-4 text-sm text-amber-100 custom-scrollbar">{`live:
-  sync: ${status?.sync_status || 'OutOfSync'}
+  sync: ${status?.sync_status || 'unknown'}
   health: ${status?.health_status || 'unknown'}
   revision: ${status?.current_revision || 'pending'}
   operation: ${status?.operation_phase || 'none'}`}</pre>
           </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader
+          title="Roll Out an Image"
+          description="Commit an image tag, such as a commit SHA built by the generated workflow, into the project's k8s/ and Helm values. Use an older tag to roll back."
+        />
+        <CardContent>
+          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={rollOutImage}>
+            <label className="sr-only" htmlFor="gitops-image-tag">Image tag</label>
+            <input
+              id="gitops-image-tag"
+              value={imageTag}
+              onChange={(event) => setImageTag(event.target.value)}
+              placeholder="Image tag, for example a commit SHA"
+              maxLength={128}
+              className="h-10 flex-1 rounded-md border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-slate-100 outline-none focus:border-cyan-400"
+            />
+            <Button type="submit" icon={Rocket} loading={rollout.busy} disabled={!project || !imageTag.trim()}>Roll Out</Button>
+          </form>
+          {rollout.message ? <p className="mt-3 text-sm text-cyan-100" role="status">{rollout.message}</p> : null}
         </CardContent>
       </Card>
       <Card>
@@ -174,7 +204,7 @@ export default function GitOps() {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader title="Deployment History" description="Recent GitOps reconciliation history." />
+        <CardHeader title="Deployment history" description="Recent GitOps reconciliation history." />
         <CardContent>
           <Table
             columns={[

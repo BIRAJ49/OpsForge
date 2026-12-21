@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
+import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 
 function formatDate(value) {
@@ -73,30 +74,23 @@ export default function HealingActions({ user }) {
   const counts = statusCounts(rows)
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="grid gap-6">
+      <div className="page-intro mb-0">
         <div>
-          <h1 className="page-title">Healing Actions</h1>
+          <h1 className="page-title">Healing actions</h1>
           <p className="page-description">Review, approve, and execute controlled restart, rollback, scale, and incident response actions.</p>
         </div>
         <Button variant="secondary" icon={RefreshCw} onClick={loadActions}>Refresh</Button>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <StatStrip label="Action counts">
         {[
-          ['Requested', counts.requested || 0],
-          ['Approved', counts.approved || 0],
-          ['Executed', counts.executed || 0],
-        ].map(([label, value]) => (
-          <Card key={label}>
-            <CardContent>
-              <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
-              <p className="mt-2 text-2xl font-bold text-white">{value}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+          ['Requested', counts.requested || 0, 'Waiting for approval'],
+          ['Approved', counts.approved || 0, 'Ready to run'],
+          ['Executed', counts.executed || 0, 'Completed'],
+        ].map(([label, value, detail]) => <DashboardMetric key={label} label={label} value={value} detail={detail} />)}
+      </StatStrip>
       <Card>
-        <CardHeader title="Requested Actions" description="Actions are recorded first. Production restart and rollback actions require admin approval." />
+        <CardHeader title="Requested actions" description="Actions are recorded first. Production restart and rollback actions require admin approval." />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
           {loading ? <div className="py-8 text-center text-sm text-slate-400">Loading healing actions...</div> : null}
