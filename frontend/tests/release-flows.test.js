@@ -634,17 +634,18 @@ describe('release workspace flows', () => {
     expect(container.querySelector('output').textContent).toBe('Could not copy file content')
   })
 
-  it('lists the generated files on the landing page and links every call to action', async () => {
+  it('keeps the restored landing page, interactive workflow and CTA links', async () => {
     await render(createElement('div', null, createElement(AppNav), createElement(LandingPage)))
-    expect(container.querySelector('h1').textContent).toBe('Turn a repository into a running Kubernetes deployment.')
-    const files = Array.from(container.querySelectorAll('.ledger-files li code'), (node) => node.textContent)
-    expect(files).toContain('Dockerfile')
-    expect(files).toContain('argocd/application.yaml')
-    expect(container.querySelector('.ledger-done').textContent).toContain(`${files.length} files`)
-    expect(container.querySelectorAll('.landing-steps li')).toHaveLength(5)
-    expect(container.querySelector('a[href="#how-it-works"]')).toBeTruthy()
+    expect(container.querySelector('h1').textContent).toBe('From code to Kubernetes.')
+    expect(container.querySelector('.delivery-stages').textContent).toContain('GitHub Actions')
+    expect(container.querySelectorAll('.capability-card')).toHaveLength(5)
+    expect(container.querySelector('a[href="#capabilities"]')).toBeTruthy()
+    expect(container.querySelector('a[href="#workflow"]')).toBeTruthy()
     expect(container.querySelector('a[href="/signup"]').textContent).toBe('Get started')
     expect(container.querySelector('a[href="/generate"]')).toBeTruthy()
+    expect(container.querySelector('.workflow-options button[aria-pressed="true"]').textContent).toContain('Describe the project')
+    await click(container.querySelectorAll('.workflow-options button')[2])
+    expect(container.querySelector('.workflow-options button[aria-pressed="true"]').textContent).toContain('Review the output')
 
     await render(createElement(AIAssistant))
     expect(container.querySelector('a[href="/app/incidents"]').textContent).toBe('Open incidents')

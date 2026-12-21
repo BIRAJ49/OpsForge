@@ -1,3 +1,4 @@
+import { Layers3 } from 'lucide-react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { ButtonLink } from '../ui/Button'
 import { navigationPath } from '../../config/navigation'
@@ -14,10 +15,10 @@ export function BrandMark({ className = 'brand-mark' }) {
   )
 }
 
-export function Brand({ className = '' }) {
+export function Brand({ className = '', landing = false }) {
   return (
     <Link to="/" className={`brand ${className}`} aria-label="OpsForge home">
-      <BrandMark />
+      {landing ? <span className="brand-mark"><Layers3 size={20} strokeWidth={2.3} aria-hidden="true" /></span> : <BrandMark />}
       <span>OpsForge<span className="brand-period">.</span></span>
     </Link>
   )
@@ -29,12 +30,12 @@ export function AppNav({ user, onLogout }) {
   const onLanding = pathname === '/'
 
   return (
-    <header className="public-nav surface-navy">
+    <header className={onLanding ? "public-nav" : "public-nav surface-navy"}>
       <div className="public-nav-inner">
-        <Brand />
+        <Brand landing={onLanding} />
         <nav className="public-nav-links" aria-label="Main navigation">
-          {onLanding ? <a href="#how-it-works">How it works</a> : <NavLink to="/" end>Home</NavLink>}
-          {onLanding && <a href="#operate">Operate</a>}
+          {onLanding ? <a href="#capabilities">Platform</a> : <NavLink to="/" end>Home</NavLink>}
+          {onLanding && <a href="#workflow">Workflow</a>}
           {!user && <NavLink to="/generate">Generator</NavLink>}
         </nav>
         <div className="public-nav-actions">

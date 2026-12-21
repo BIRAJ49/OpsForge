@@ -304,7 +304,7 @@ function AppShell() {
   const content = <RouteTransitions user={user} onAuthenticated={handleAuthenticated} onLogout={logout} />
 
   return (
-    <div className={workspace ? 'min-h-svh' : 'public-shell'}>
+    <div className={workspace ? 'min-h-svh' : pathname === '/' ? 'public-shell public-shell--landing' : 'public-shell'}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <GlobalActivityIndicator />
       {workspace ? (
