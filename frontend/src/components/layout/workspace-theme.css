@@ -1,0 +1,304 @@
+/* Match the restored landing page without changing public homepage styles.
+   The tokens apply only to the signed-in workspace and authentication routes. */
+.workspace-shell, .public-shell--auth {
+  color-scheme: dark;
+  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk Variable", "Inter Variable", system-ui, sans-serif;
+  --forge-navy: #111216;
+  --forge-bg: #090303;
+  --forge-sidebar: #120d10;
+  --forge-surface: #19191e;
+  --forge-surface-raised: #24252b;
+  --forge-rule: #343439;
+  --forge-strong-rule: #565761;
+  --forge-field-border: #73747f;
+  --forge-text: #f8fafc;
+  --forge-muted: #b9bbc6;
+  --forge-primary: #b9e2f4;
+  --forge-primary-hover: #e2f1f8;
+  --forge-accent: #b9e2f4;
+  --forge-accent-hover: #e2f1f8;
+  --forge-selected: #27333e;
+  --forge-highlight: #b9e2f4;
+  --forge-heat: #d00022;
+  --forge-action: #c90022;
+  --forge-action-hover: #b5001d;
+  --forge-action-text: #ffffff;
+  --forge-brand-dot: #ff6e7c;
+  --forge-danger: #ffa0ad;
+  --forge-focus: #b9e2f4;
+  --forge-ink: #090303;
+  --metric-green: #8ce0b8;
+  --metric-amber: #f4cd82;
+  --forge-radius: 12px;
+  --forge-control-radius: 8px;
+  --forge-hover-surface: #24252b;
+  --forge-control-hover: #303239;
+  --forge-shadow-sm: 0 1px 2px rgb(9 3 3 / .3);
+  --forge-shadow: 0 2px 5px rgb(9 3 3 / .45), 0 10px 24px -14px rgb(0 0 0 / .65);
+  --forge-shadow-lg: 0 20px 48px -12px rgb(0 0 0 / .7);
+  --color-white: #f8fafc;
+  --color-black: #090303;
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #e8edf4;
+  --color-slate-200: #d6dce5;
+  --color-slate-300: #c5c9d2;
+  --color-slate-400: #b9bbc6;
+  --color-slate-500: #a3a7b2;
+  --color-slate-600: #8f93a0;
+  --color-slate-700: #565761;
+  --color-slate-800: #343439;
+  --color-slate-900: #19191e;
+  --color-slate-950: #111216;
+  --color-cyan-50: #eff9fd;
+  --color-cyan-100: #e2f1f8;
+  --color-cyan-200: #d0e9f4;
+  --color-cyan-300: #b9e2f4;
+  --color-cyan-400: #9bc8de;
+  --color-cyan-500: #82b6cf;
+  --color-cyan-600: #679db7;
+  --color-cyan-700: #51788d;
+  --color-cyan-800: #364e5d;
+  --color-cyan-900: #293944;
+  --color-cyan-950: #202933;
+  --color-blue-100: #e2f1f8;
+  --color-blue-200: #d0e9f4;
+  --color-blue-300: #b9e2f4;
+  --color-blue-400: #9bc8de;
+  --color-blue-500: #82b6cf;
+  --color-purple-100: #e2f1f8;
+  --color-purple-200: #d0e9f4;
+  --color-purple-300: #b9e2f4;
+  --color-purple-400: #9bc8de;
+  --color-purple-500: #82b6cf;
+  --color-emerald-100: #d3f6e4;
+  --color-emerald-200: #a9ebc9;
+  --color-emerald-300: #8ce0b8;
+  --color-emerald-400: #6dcba0;
+  --color-emerald-500: #4eb087;
+  --color-amber-100: #fff0ca;
+  --color-amber-200: #f9dfa6;
+  --color-amber-300: #f4cd82;
+  --color-amber-400: #dbaf65;
+  --color-amber-500: #bf914a;
+  --color-amber-950: #332719;
+  --color-rose-100: #ffe4e9;
+  --color-rose-200: #ffc1cb;
+  --color-rose-300: #ffa0ad;
+  --color-rose-400: #ff8194;
+  --color-rose-500: #e35d76;
+  --series-1: #b9e2f4;
+  --series-2: #f4cd82;
+  --series-3: #8ce0b8;
+  --series-other: #9a9fae;
+  background-color: var(--forge-bg);
+  color: var(--forge-text);
+  font-family: var(--font-sans);
+  font-size-adjust: none;
+  font-weight: 400;
+}
+
+:is(.workspace-shell, .public-shell--auth) .brand {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 720;
+  font-stretch: normal;
+  letter-spacing: -.057em;
+}
+:is(.workspace-shell, .public-shell--auth) .brand-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--forge-primary);
+  color: var(--forge-ink);
+  box-shadow: inset 0 1px #ffffff75;
+}
+:is(.workspace-shell, .public-shell--auth) :is(.page-title, .page-section-title, .dashboard-metric-value) {
+  font-family: var(--font-display);
+  font-stretch: normal;
+}
+:is(.workspace-shell, .public-shell--auth) :focus-visible { outline-color: var(--forge-focus); }
+:is(.workspace-shell, .public-shell--auth) .forge-button--primary {
+  --button-bg: var(--forge-action);
+  --button-hover: var(--forge-action-hover);
+  --button-text: var(--forge-action-text);
+  --button-border: #ffffff24;
+  --button-hover-border: #ffffff40;
+  box-shadow: inset 0 1px #ffffff32, 0 2px 5px #0004;
+}
+:is(.workspace-shell, .public-shell--auth) .forge-button--secondary {
+  --button-bg: var(--forge-surface);
+  --button-hover: var(--forge-surface-raised);
+  --button-text: var(--forge-text);
+  --button-border: var(--forge-field-border);
+  --button-hover-border: var(--forge-accent);
+}
+:is(.workspace-shell, .public-shell--auth) .forge-button--danger {
+  --button-bg: #39202a;
+  --button-hover: #49252f;
+  --button-text: var(--forge-danger);
+  --button-border: #845360;
+  --button-hover-border: var(--forge-danger);
+}
+:is(.workspace-shell, .public-shell--auth) .forge-button--warning {
+  --button-bg: #332719;
+  --button-hover: #483625;
+  --button-text: var(--metric-amber);
+  --button-border: #806c46;
+  --button-hover-border: var(--metric-amber);
+}
+:is(.workspace-shell, .public-shell--auth) .forge-field::placeholder { color: var(--forge-muted); }
+:is(.workspace-shell, .public-shell--auth) :where(input, textarea, select)::placeholder { color: var(--forge-muted); }
+
+/* Preserve the existing grid, compact mode, sidebar and responsive drawer. */
+.workspace-shell:is(.workspace-user, .workspace-admin) :is(.workspace-sidebar, .workspace-drawer) {
+  --forge-sidebar: #120d10;
+  --forge-surface-raised: #24252b;
+  --forge-rule: #343439;
+  --forge-text: #f8fafc;
+  --forge-muted: #b9bbc6;
+  --forge-selected: #27333e;
+  --forge-primary: #b9e2f4;
+  --forge-focus: #b9e2f4;
+  --forge-brand-dot: #ff6e7c;
+}
+.workspace-shell .workspace-topbar {
+  background: #120d10;
+  border-bottom-color: var(--forge-rule);
+  box-shadow: 0 2px 6px #0004;
+}
+.workspace-shell .workspace-avatar,
+.workspace-shell:is(.workspace-user, .workspace-admin) :is(.workspace-sidebar, .workspace-drawer) .workspace-avatar {
+  background: #273641;
+  color: var(--forge-accent);
+}
+.workspace-shell .workspace-context { border-left-color: var(--forge-heat); }
+.workspace-shell .workspace-nav-link.is-current { color: var(--forge-accent); }
+.workspace-shell .workspace-nav-indicator::before { background: var(--forge-heat); }
+.workspace-shell .workspace-account:hover,
+.workspace-shell .workspace-account.is-current { background: var(--forge-surface-raised); }
+.workspace-shell .workspace-collapse:hover { background: var(--forge-surface-raised); }
+.workspace-shell .workspace-drawer::backdrop,
+.workspace-shell .forge-dialog::backdrop,
+.workspace-shell .workspace-command::backdrop { background: rgb(9 3 3 / .74); }
+.workspace-shell .workspace-content {
+  --forge-hover-surface: #24252b;
+  --forge-control-hover: #303239;
+  --forge-shadow-sm: 0 1px 2px #0005;
+}
+.workspace-shell .workspace-content :is(.forge-card, .ruled-panel, .stat-strip, .forge-table) {
+  border-color: var(--forge-rule);
+}
+.workspace-shell .workspace-content .forge-card-header { background: var(--forge-surface); }
+.workspace-shell .workspace-content .forge-card-interactive:hover { border-color: var(--forge-primary); }
+.workspace-shell .workspace-content .forge-table thead { background: #24252b; color: var(--forge-muted); }
+.workspace-shell .workspace-content .forge-table :is(tbody tr, article):is(:hover, :focus-within) { background: var(--forge-hover-surface); }
+.workspace-shell .forge-table-cards article:nth-child(even),
+.workspace-shell .forge-table-scroll tbody tr:nth-child(even) { background: #1c1d23; }
+.workspace-shell .forge-table-scroll tbody tr:nth-child(even):is(:hover, :focus-within) { background: var(--forge-hover-surface); }
+.workspace-shell .user-dashboard-toolbar { background: #24252b; }
+.workspace-shell :is(.user-dashboard-projects,.user-dashboard-steps) a:is(:hover, :focus-visible) { background: var(--forge-hover-surface); }
+.workspace-shell .dashboard-metric dt svg { color: var(--forge-accent); }
+.workspace-shell .dashboard-metric-meter,
+.workspace-shell .dashboard-breakdown-meter { background: #343439; }
+.workspace-shell .dashboard-activity-label::before { border-color: #668391; background: #273641; }
+.workspace-shell .dashboard-source[data-source="live"] i { background: var(--metric-green); box-shadow: 0 0 0 3px #263c34; }
+.workspace-shell .dashboard-source[data-source="sample"] i { background: var(--metric-amber); box-shadow: 0 0 0 3px #403220; }
+.workspace-shell .dashboard-breakdown :is(span,i)[data-tone="muted"] { background: #8f93a0; }
+.workspace-shell .forge-skeleton { background: #343439; }
+.workspace-shell .recharts-default-tooltip { border-color: var(--forge-rule) !important; background-color: var(--forge-surface) !important; }
+
+/* Command/search and existing operational panels follow the same surface tokens. */
+.workspace-shell .workspace-command-trigger,
+.workspace-shell .workspace-command-footer { background: var(--forge-surface); }
+.workspace-shell .workspace-command-trigger:hover,
+.workspace-shell .workspace-command-close:hover { background: var(--forge-surface-raised); }
+.workspace-shell :is(.workspace-command-trigger,.workspace-command-footer) kbd { border-color: var(--forge-strong-rule); background: #111216; color: var(--forge-muted); }
+.workspace-shell .workspace-command { border-color: var(--forge-strong-rule); background: var(--forge-surface); box-shadow: var(--forge-shadow-lg); }
+.workspace-shell .workspace-command-search input { background: transparent; }
+.workspace-shell .workspace-command-results > button[aria-selected="true"] { color: var(--forge-accent); background: var(--forge-selected); }
+.workspace-shell .workspace-command-results small { color: var(--forge-muted); }
+.workspace-shell :is(.workload-toolbar select,.workload-toggle,.workload-scene,.workload-tile,.workload-empty,.workload-inspector) {
+  background: var(--forge-surface-raised);
+  border-color: var(--forge-rule);
+  color: var(--forge-text);
+}
+.workspace-shell .workload-toggle button[aria-pressed="true"],
+.workspace-shell .workload-tile:is(:hover,[data-selected="true"]) {
+  background: var(--forge-selected);
+  color: var(--forge-primary);
+  border-color: var(--forge-strong-rule);
+}
+.workspace-shell :is(.incident-severity:is([data-severity="critical"],[data-severity="high"]),.incident-feedback[data-tone="error"],.incident-status[data-status="open"],.assistant-severity) { color: var(--forge-danger); }
+.workspace-shell :is(.incident-severity[data-severity="medium"],.incident-status[data-status="investigating"]) { color: var(--metric-amber); }
+.workspace-shell :is(.incident-status[data-status="resolved"],.incident-feedback[data-tone="success"]) { color: var(--metric-green); }
+.workspace-shell :is(.incident-load-notice,.infrastructure-cost) { background: #332719; border-color: #806c46; color: var(--metric-amber); }
+
+/* Authentication: the same visual language as the homepage, with a focused
+   form and restrained version of the homepage's delivery artwork. */
+.public-shell--auth .public-nav {
+  background: #120d10;
+  border-bottom-color: var(--forge-rule);
+}
+.public-shell--auth .public-nav-inner { width: min(100%, 88rem); min-height: 70px; padding-inline: clamp(1rem, 5.5vw, 5rem); }
+.public-shell--auth .public-nav-login { color: var(--forge-text); }
+.public-shell--auth .public-content {
+  width: min(100%, 84rem);
+  padding: clamp(2rem, 6vh, 4.75rem) clamp(1rem, 4vw, 3rem);
+}
+.public-shell--auth .auth-layout {
+  width: min(100%, 66rem);
+  border-color: var(--forge-rule);
+  border-radius: 16px;
+  box-shadow: var(--forge-shadow-lg);
+}
+.public-shell--auth .auth-story {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  justify-content: center;
+  gap: clamp(2rem, 5vw, 3.5rem);
+  padding: clamp(2rem, 4.5vw, 3.5rem);
+  background: radial-gradient(ellipse at 90% 50%, #304450a8 0, #161b22b8 40%, transparent 78%), radial-gradient(ellipse at 105% 115%, #d0002242, transparent 59%), var(--forge-bg);
+  border-inline-end: 1px solid var(--forge-rule);
+}
+.public-shell--auth .auth-story::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background-image: linear-gradient(#b9e2f415 1px, transparent 1px), linear-gradient(90deg, #b9e2f415 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse at 84% 50%, black, transparent 78%);
+  content: '';
+}
+.public-shell--auth .auth-story-title {
+  max-width: 12ch;
+  font-family: var(--font-display);
+  font-size: clamp(2.35rem, 4.1vw, 3.5rem);
+  font-stretch: normal;
+  font-weight: 690;
+  letter-spacing: -.055em;
+  line-height: 1.04;
+}
+.public-shell--auth .auth-story-title em { color: var(--forge-accent); font-style: normal; }
+.public-shell--auth .auth-story-lede { color: #c5c9d2; font-size: 1rem; line-height: 1.65; }
+.public-shell--auth .auth-story-steps { border: 1px solid var(--forge-rule); border-radius: 12px; background: #19191ee6; padding-inline: 1.1rem; }
+.public-shell--auth .auth-story-steps li { grid-template-columns: 1.75rem minmax(0, 1fr); padding-block: .9rem; }
+.public-shell--auth .auth-story-steps li:last-child { border-bottom: 0; }
+.public-shell--auth .auth-story-steps li::before { color: var(--forge-primary); }
+.public-shell--auth .auth-form { background: var(--forge-surface); }
+.public-shell--auth .auth-form-content {
+  padding: clamp(1.5rem, 4vw, 3.25rem);
+}
+.public-shell--auth .auth-form .page-title { font-size: clamp(1.75rem, 2.6vw, 2.2rem); letter-spacing: -.04em; }
+.public-shell--auth .auth-form .page-description { line-height: 1.6; }
+.public-shell--auth .auth-form .forge-field { background: #111216; min-height: 2.85rem; }
+.public-shell--auth .auth-form .forge-button--primary { min-height: 3rem; }
+.public-shell--auth .auth-form .forge-field:focus-visible { border-color: var(--forge-primary); }
+@media (max-width: 51.99rem) {
+  .public-shell--auth .auth-layout { width: min(100%, 31rem); }
+  .public-shell--auth .public-content { padding-block: 1.75rem; }
+}

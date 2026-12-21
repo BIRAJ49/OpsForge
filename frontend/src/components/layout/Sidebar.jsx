@@ -62,7 +62,7 @@ function SidebarContent({ admin, user, onNavigate, indicator }) {
 
   return (
     <>
-      <div className="workspace-brand"><Brand /></div>
+      <div className="workspace-brand"><Brand landing /></div>
       {admin && (
         <div className="workspace-context">
           <strong>Admin console</strong>

@@ -28,11 +28,12 @@ export function AppNav({ user, onLogout }) {
   const pathname = navigationPath(useLocation().pathname)
   const dashboard = user?.role === 'ADMIN' ? '/admin/dashboard' : '/dashboard'
   const onLanding = pathname === '/'
+  const onAuth = ['/login', '/signup', '/forgot-password', '/reset-password'].includes(pathname)
 
   return (
-    <header className={onLanding ? "public-nav" : "public-nav surface-navy"}>
+    <header className={(onLanding || onAuth) ? "public-nav" : "public-nav surface-navy"}>
       <div className="public-nav-inner">
-        <Brand landing={onLanding} />
+        <Brand landing={onLanding || onAuth} />
         <nav className="public-nav-links" aria-label="Main navigation">
           {onLanding ? <a href="#capabilities">Platform</a> : <NavLink to="/" end>Home</NavLink>}
           {onLanding && <a href="#workflow">Workflow</a>}
