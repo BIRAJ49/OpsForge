@@ -1,3 +1,10 @@
+/* Retain the project-first dashboard; respond to panel width, not viewport width. */
+.user-dashboard [aria-labelledby="recent-projects-title"] .ruled-panel {
+  container-name: project-list;
+  container-type: inline-size;
+}
+.user-dashboard .dashboard-metric-detail { overflow-wrap: anywhere; }
+
 .user-dashboard-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -32,23 +39,22 @@
 .user-dashboard-projects > li + li { border-top: 1px solid var(--forge-rule); }
 .user-dashboard-projects a {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   align-items: center;
   gap: .2rem 1rem;
   padding: .8rem 1.25rem;
-  transition: background-color 120ms;
 }
-.user-dashboard-projects a:hover { background: #f5f8fa; }
+.user-dashboard-projects a:is(:hover, :focus-visible) { background: #f5f8fa; }
 .user-dashboard-projects a > svg { display: none; color: var(--forge-muted); }
 .user-dashboard-project-name { min-width: 0; }
 .user-dashboard-project-name strong { display: block; overflow: hidden; color: var(--forge-text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .user-dashboard-project-name code { display: block; margin-top: .1rem; overflow: hidden; color: var(--forge-muted); font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
-.user-dashboard-project-type { justify-self: end; color: var(--forge-text); font-size: .8125rem; font-weight: 550; }
+.user-dashboard-project-type { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: right; justify-self: end; color: var(--forge-text); font-size: .8125rem; font-weight: 550; }
 .user-dashboard-project-meta { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: .15rem 1rem; color: var(--forge-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 
-@media (min-width: 40rem) {
+@container project-list (min-width: 37rem) {
   .user-dashboard-projects a { grid-template-columns: minmax(0, 1fr) 7.5rem 12rem 1rem; }
-  .user-dashboard-project-type { justify-self: start; }
+  .user-dashboard-project-type { text-align: left; justify-self: start; }
   .user-dashboard-project-meta { grid-column: auto; justify-content: end; }
   .user-dashboard-projects a > svg { display: block; }
 }
@@ -61,7 +67,6 @@
   grid-template-columns: 2rem minmax(0, 1fr);
   gap: .15rem .5rem;
   padding: .85rem 1.25rem;
-  transition: background-color 120ms;
 }
 .user-dashboard-steps a::before {
   grid-row: 1 / span 2;
@@ -73,7 +78,25 @@
   font-variant-numeric: slashed-zero;
   content: counter(next-step, decimal-leading-zero);
 }
-.user-dashboard-steps a:hover { background: #f5f8fa; }
+.user-dashboard-steps a:is(:hover, :focus-visible) { background: #f5f8fa; }
 .user-dashboard-steps strong { color: var(--forge-text); font-size: .9375rem; font-weight: 600; }
-.user-dashboard-steps a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.user-dashboard-steps a:is(:hover, :focus-visible) strong { text-decoration: underline; text-underline-offset: 3px; }
 .user-dashboard-steps span { color: var(--forge-muted); font-size: .8125rem; line-height: 1.5; }
+
+/* A clipped panel must not clip the keyboard focus indicator. */
+.user-dashboard :is(.user-dashboard-projects, .user-dashboard-steps) a:focus-visible {
+  outline: 2px solid var(--forge-focus);
+  outline-offset: -3px;
+}
+
+/* Quiet feedback without moving rows or animating on page load. */
+@media (prefers-reduced-motion: no-preference) {
+  .user-dashboard :is(.user-dashboard-projects, .user-dashboard-steps) a {
+    transition: background-color 140ms var(--ease-out);
+  }
+  .user-dashboard-projects a > svg { transition: transform 140ms var(--ease-out), color 140ms var(--ease-out); }
+  .user-dashboard-projects a:is(:hover, :focus-visible) > svg {
+    color: var(--forge-primary);
+    transform: translateX(2px);
+  }
+}

@@ -1,25 +1,16 @@
 import { Badge } from './Badge'
 
-const statusTone = {
-  Healthy: 'green',
-  Synced: 'green',
-  Running: 'green',
-  Resolved: 'green',
-  Active: 'green',
-  Passed: 'green',
-  Progressing: 'blue',
-  Investigating: 'amber',
-  Pending: 'amber',
-  Warning: 'amber',
-  OutOfSync: 'amber',
-  Open: 'rose',
-  Failed: 'rose',
-  Critical: 'rose',
-  High: 'rose',
-  Medium: 'amber',
-  Low: 'blue',
+const statuses = {
+  green: ['healthy', 'synced', 'running', 'resolved', 'active', 'passed', 'ready', 'succeeded', 'completed', 'success', 'connected'],
+  blue: ['progressing', 'low', 'deploying', 'processing'],
+  amber: ['investigating', 'pending', 'warning', 'outofsync', 'medium', 'queued', 'degraded', 'retrying'],
+  rose: ['open', 'failed', 'critical', 'high', 'error', 'unhealthy', 'crashloopbackoff', 'imagepullbackoff', 'errimagepull'],
 }
 
+const statusTone = Object.fromEntries(Object.entries(statuses).flatMap(([tone, values]) => values.map(value => [value, tone])))
+
 export function StatusBadge({ status }) {
-  return <Badge tone={statusTone[status] || 'slate'}>{status}</Badge>
+  const label = String(status || 'Unknown')
+  const normalized = label.toLowerCase().replace(/[\s_-]/g, '')
+  return <Badge tone={statusTone[normalized] || 'slate'} className="forge-status-badge">{label}</Badge>
 }

@@ -14,3 +14,10 @@ export function mergeMetricSeries(series) {
     ...values,
   }))
 }
+
+// Distinguish pending / unreachable requests from a successful but empty series.
+export function chartState(source, hasData) {
+  if (source === 'loading') return 'loading'
+  if (source === 'unavailable') return 'unavailable'
+  return hasData ? 'ready' : 'empty'
+}

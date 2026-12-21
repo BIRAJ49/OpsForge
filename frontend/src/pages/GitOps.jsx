@@ -135,8 +135,8 @@ export default function GitOps() {
         </div>
       </header>
 
-      <StatStrip label="GitOps status">
-        {cards.map(([label, value, tone]) => <DashboardMetric key={label} label={label} value={value || 'Not available'} tone={tone} />)}
+      <StatStrip label="GitOps status" loading={loading || mode === 'loading'}>
+        {cards.map(([label, value, tone]) => <DashboardMetric key={label} label={label} value={value || 'Not available'} tone={tone} loading={loading || mode === 'loading'} />)}
       </StatStrip>
       <Card>
         <CardHeader
@@ -200,6 +200,9 @@ export default function GitOps() {
               { key: 'path', header: 'Path' },
             ]}
             data={applications}
+            loading={loading || mode === 'loading'}
+            loadingLabel="Loading applications…"
+            emptyMessage={mode === 'unavailable' ? 'Applications unavailable.' : 'No applications recorded.'}
           />
         </CardContent>
       </Card>
@@ -214,6 +217,9 @@ export default function GitOps() {
               { key: 'time', header: 'Time' },
             ]}
             data={history}
+            loading={loading || mode === 'loading'}
+            loadingLabel="Loading reconciliation history…"
+            emptyMessage={mode === 'unavailable' ? 'History unavailable.' : 'No reconciliation history recorded.'}
           />
         </CardContent>
       </Card>

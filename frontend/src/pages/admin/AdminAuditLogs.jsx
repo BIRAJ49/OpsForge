@@ -9,6 +9,7 @@ const resultTone = { success: 'green', succeeded: 'green', failure: 'rose', fail
 export default function AdminAuditLogs() {
   const [logs, setLogs] = useState([])
   const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function loadLogs() {
@@ -25,6 +26,8 @@ export default function AdminAuditLogs() {
         })))
       } catch (error) {
         setMessage(apiErrorMessage(error, 'Audit logs could not be loaded. Check that the API is running, then reload.'))
+      } finally {
+        setLoading(false)
       }
     }
     void loadLogs()
@@ -50,6 +53,8 @@ export default function AdminAuditLogs() {
           { key: 'ip', header: 'IP address', render: (row) => <span className="font-mono text-[0.8125rem]">{row.ip}</span> },
         ]}
         data={logs}
+        loading={loading}
+        loadingLabel="Loading audit events…"
         emptyMessage="No audit events yet."
       />
     </div>
