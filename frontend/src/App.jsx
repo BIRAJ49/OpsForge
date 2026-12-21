@@ -301,10 +301,12 @@ function AppShell() {
     pathname === '/app' || pathname.startsWith('/app/') || pathname.startsWith('/result/') ||
     (user.role === 'ADMIN' && (pathname === '/admin' || pathname.startsWith('/admin/')))
   )
+  const authPage = ['/login', '/signup', '/forgot-password', '/reset-password'].includes(pathname)
+  const publicShell = pathname === '/' ? 'public-shell public-shell--landing' : authPage ? 'public-shell public-shell--auth' : 'public-shell'
   const content = <RouteTransitions user={user} onAuthenticated={handleAuthenticated} onLogout={logout} />
 
   return (
-    <div className={workspace ? 'min-h-svh' : pathname === '/' ? 'public-shell public-shell--landing' : 'public-shell'}>
+    <div className={workspace ? 'min-h-svh' : publicShell}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <GlobalActivityIndicator />
       {workspace ? (

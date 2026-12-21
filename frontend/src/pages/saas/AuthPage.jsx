@@ -151,8 +151,8 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
     <div className="auth-layout">
       <aside className="auth-story" aria-label="What you can do with an account">
         <div>
-          <p className="auth-story-title">From repository to running service, in one workspace.</p>
-          <p className="auth-story-lede">Your account keeps every generated project, the files it produced and the deployments that followed.</p>
+          <p className="auth-story-title">From code to <em>Kubernetes.</em></p>
+          <p className="auth-story-lede">Keep your generated files, repositories and deployments in one DevOps workspace.</p>
         </div>
         <ol className="auth-story-steps">
           <li><p>Upload or import a repository<span>OpsForge detects the stack and what is missing.</span></p></li>

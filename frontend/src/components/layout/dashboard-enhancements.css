@@ -45,7 +45,7 @@
   .workspace-collapse:hover { background: #e9eff4; color: var(--forge-text); }
   .workspace-shell.is-compact { grid-template-columns: 4.5rem minmax(0,1fr); }
   .workspace-shell.is-compact .workspace-sidebar .workspace-brand { justify-content: center; padding-inline: 0; }
-  .workspace-shell.is-compact .workspace-sidebar .brand > span,
+  .workspace-shell.is-compact .workspace-sidebar .brand > span:not(.brand-mark),
   .workspace-shell.is-compact .workspace-sidebar .workspace-nav-link > span:not(.workspace-nav-indicator),
   .workspace-shell.is-compact .workspace-sidebar .workspace-nav-group > p,
   .workspace-shell.is-compact .workspace-sidebar .workspace-context,
