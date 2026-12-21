@@ -36,6 +36,13 @@ this working tree and in the separate `BIRAJ49/OpsForge-GitOps` repository, but
 it is not active until the documented repository settings, secrets, first new
 release, and Argo CD cutover have been completed.
 
+## Dashboard interaction system
+
+- User and admin workspaces share the same navigation, typography, metrics, responsive tables and dashboard surface styles. Use Ctrl/Cmd+K to navigate to permitted pages; the desktop sidebar can also be collapsed.
+- Motion (Framer Motion) animates small metric transitions and respects the reduced-motion preference. Existing Recharts charts still present the actual operational series.
+- Kubernetes includes a namespace-filtered 2D workload inventory and optional, lazy-loaded Three.js / React Three Fiber 3D status grid. The 3D view renders on demand and the 2D inventory remains usable without WebGL. It is not a network topology.
+- Operational views distinguish samples, loading states, unavailable results, and connected data. Deployment events are drawn from saved deployments instead of a hard-coded timeline.
+
 ## Screenshots
 
 ### Landing Page

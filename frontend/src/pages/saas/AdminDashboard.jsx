@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Users } from 'lucide-react'
+import { Download, Files, UserCheck, Users } from 'lucide-react'
 import { ButtonLink } from '../../components/ui/Button'
-import { BarList, DashboardActivity, DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
+import { BarList, Breakdown, DashboardActivity, DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
 import { absoluteTime, projectTypeLabel, relativeTime } from '../../utils/format'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 
@@ -59,10 +59,10 @@ export default function AdminDashboard() {
       {apiNotice && <p role="status" className="rounded-md border border-amber-400/40 bg-amber-400/8 p-3 text-sm text-amber-200">{apiNotice}</p>}
 
       <StatStrip label="Platform totals">
-        <DashboardMetric label="Registered users" value={totalUsers} detail={`${activeUsers} active`} />
-        <DashboardMetric label="Projects" value={stats?.total_projects ?? 0} detail={`${projectTypes.length} deployment ${projectTypes.length === 1 ? 'type' : 'types'} in use`} />
-        <DashboardMetric label="Downloads" value={stats?.total_downloads ?? 0} detail="ZIP and PDF exports" />
-        <DashboardMetric label="Inactive accounts" value={inactiveUsers} detail={inactiveUsers ? 'Review in user management' : 'Every account is active'} tone={inactiveUsers ? 'amber' : undefined} />
+        <DashboardMetric label="Registered users" icon={Users} value={totalUsers} detail={`${activeUsers} active`} />
+        <DashboardMetric label="Projects" icon={Files} value={stats?.total_projects ?? 0} detail={`${projectTypes.length} deployment ${projectTypes.length === 1 ? 'type' : 'types'} in use`} />
+        <DashboardMetric label="Downloads" icon={Download} value={stats?.total_downloads ?? 0} detail="ZIP and PDF exports" />
+        <DashboardMetric label="Inactive accounts" icon={UserCheck} value={inactiveUsers} detail={inactiveUsers ? 'Review in user management' : 'Every account is active'} tone={inactiveUsers ? 'amber' : undefined} />
       </StatStrip>
 
       <div className="dashboard-columns">
@@ -84,6 +84,10 @@ export default function AdminDashboard() {
         </section>
       </div>
 
+      <section className="dashboard-section" aria-labelledby="accounts-breakdown-title">
+        <SectionHead id="accounts-breakdown-title" title="Account status" link={['Manage accounts', '/admin/user-management']} />
+        <div className="ruled-panel"><Breakdown label="Account status distribution" items={[{ label: 'Active', value: activeUsers, tone: 'green' }, { label: 'Inactive', value: inactiveUsers, tone: 'amber' }]} /></div>
+      </section>
       <div className="dashboard-columns admin-dashboard-lists">
         <section className="dashboard-section" aria-labelledby="admin-users-title">
           <SectionHead id="admin-users-title" title="Newest accounts" link={['All users', '/admin/user-management']} />

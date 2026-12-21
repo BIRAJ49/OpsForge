@@ -1,15 +1,16 @@
 import { RotateCcw, ScrollText, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
-import { deployments, timeline } from '../data/mockData'
+import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { api, unwrap, apiErrorMessage } from '../services/api'
 
 export default function Deployments() {
-  const [rows, setRows] = useState(deployments)
+  const [rows, setRows] = useState([])
   const [message, setMessage] = useState('')
+  const [source, setSource] = useState('loading')
 
   useEffect(() => {
     async function loadDeployments() {
@@ -25,11 +26,14 @@ export default function Deployments() {
             environment: deployment.environment,
             status: deployment.status,
             replicas: deployment.replicas,
+            deployedAt: deployment.deployed_at,
             lastDeployment: deployment.deployed_at ? new Date(deployment.deployed_at).toLocaleString() : 'Pending',
           })))
         }
-        setRows(all.length ? all : [])
+        setRows(all.toSorted((a, b) => (Date.parse(b.deployedAt) || 0) - (Date.parse(a.deployedAt) || 0)))
+        setSource('api')
       } catch (error) {
+        setSource('unavailable')
         setMessage(apiErrorMessage(error, 'Could not load deployments'))
       }
     }
@@ -37,6 +41,7 @@ export default function Deployments() {
   }, [])
 
   async function deploymentAction(row, action) {
+    if (!row.id) return
     try {
       await api.post(`/deployments/${row.id}/${action}`)
       setMessage(`${action} requested for ${row.name}`)
@@ -44,6 +49,10 @@ export default function Deployments() {
       setMessage(apiErrorMessage(error, `Could not ${action} deployment`))
     }
   }
+
+  let emptyMessage = 'No deployments recorded'
+  if (source === 'loading') emptyMessage = 'Loading deployments…'
+  if (source === 'unavailable') emptyMessage = 'Deployments are unavailable'
 
   const columns = [
     { key: 'name', header: 'Deployment name', render: (row) => <span className="font-medium text-slate-100">{row.name}</span> },
@@ -56,10 +65,10 @@ export default function Deployments() {
       key: 'actions',
       header: 'Actions',
       render: (row) => (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="warning" icon={Undo2} onClick={() => deploymentAction(row, 'rollback')}>Rollback</Button>
           <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => deploymentAction(row, 'restart')}>Restart</Button>
-          <Button size="sm" variant="ghost" icon={ScrollText}>View logs</Button>
+          <ButtonLink to="/app/logs" size="sm" variant="ghost" icon={ScrollText}>Open logs</ButtonLink>
         </div>
       ),
     },
@@ -67,31 +76,28 @@ export default function Deployments() {
 
   return (
     <div className="space-y-6">
+      <header className="page-intro mb-0"><div><h1 className="page-title">Deployments</h1><p className="page-description">Release state, image versions, and self-healing actions.</p></div><DataSource source={source} /></header>
+      <StatStrip label="Deployment summary">
+        <DashboardMetric label="Deployments" value={source === 'api' ? rows.length : '—'} />
+        <DashboardMetric label="Environments" value={source === 'api' ? new Set(rows.map(row => row.environment).filter(Boolean)).size : '—'} />
+        <DashboardMetric label="Recorded rollouts" value={source === 'api' ? rows.filter(row => row.deployedAt).length : '—'} />
+      </StatStrip>
       <Card>
-        <CardHeader heading="h1" title="Deployments" description="Current release state, image versions, and self-healing actions." />
+        <CardHeader title="Release inventory" />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
-          <Table columns={columns} data={rows} />
+          <Table columns={columns} data={rows} emptyMessage={emptyMessage} />
         </CardContent>
       </Card>
       <Card>
-        <CardHeader title="Deployment timeline" description="Latest rollout events for production services." />
+        <CardHeader title="Deployment timeline" description="Most recent recorded deployments across environments." />
         <CardContent>
-          <div className="space-y-5">
-            {timeline.map((event, index) => (
-              <div key={event.title} className="flex gap-4">
-                <div className="flex flex-col items-center">
-                  <div className="h-3 w-3 rounded-full bg-cyan-300" />
-                  {index < timeline.length - 1 ? <div className="mt-2 h-12 w-px bg-slate-700" /> : null}
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-slate-100">{event.title}</p>
-                  <p className="mt-1 text-xs text-slate-500">{event.time}</p>
-                  <p className="mt-1 text-sm text-slate-400">{event.detail}</p>
-                </div>
-              </div>
+          <ul className="dashboard-activity">
+            {rows.filter(row => row.deployedAt).slice(0, 10).map(row => (
+              <li key={row.id}><div className="min-w-0"><strong>{row.name}</strong><p className="text-sm text-slate-400 break-all">{row.image} · {row.environment}</p></div><StatusBadge status={row.status} /><time className="dashboard-activity-time" dateTime={row.deployedAt}>{row.lastDeployment}</time></li>
             ))}
-          </div>
+          </ul>
+          {!rows.some(row => row.deployedAt) && <p className="text-sm text-slate-400">No recorded rollout events.</p>}
         </CardContent>
       </Card>
     </div>
