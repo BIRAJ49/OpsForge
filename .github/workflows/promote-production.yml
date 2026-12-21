@@ -1,0 +1,133 @@
+name: Promote verified staging release to production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opsforge-production-promotion
+  cancel-in-progress: false
+
+jobs:
+  promotion:
+    name: Verify the exact staged release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+      packages: read
+    outputs:
+      release_sha: ${{ steps.verify.outputs.release_sha }}
+      backend_digest: ${{ steps.verify.outputs.backend_digest }}
+      frontend_digest: ${{ steps.verify.outputs.frontend_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a main merge with the exact staging tree
+        id: candidate
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          read -r -a parents <<<"$(git rev-list --parents -n 1 "$GITHUB_SHA")"
+          [[ "${#parents[@]}" == 3 ]]
+          sha="${parents[2]}"
+          [[ "$(git rev-parse "$GITHUB_SHA^{tree}")" == "$(git rev-parse "$sha^{tree}")" ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Resolve successful staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: .github/scripts/staging-release.sh "$RELEASE_SHA" "$RUNNER_TEMP/staged"
+      - name: Log in to GHCR for provenance verification
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Verify the recorded digests and provenance
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: |
+          for component in backend frontend; do
+            digest=$(jq -er --arg key "${component}_digest" '.[$key]' "$RUNNER_TEMP/staged/release.json")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            image="ghcr.io/biraj49/opsforge-$component"
+            gh attestation verify "oci://$image@$digest" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
+              --source-ref refs/heads/staging --source-digest "$RELEASE_SHA"
+            echo "${component}_digest=$digest" >> "$GITHUB_OUTPUT"
+          done
+          echo "release_sha=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+
+  deploy_production:
+    name: Deploy verified images to production EC2
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_EC2_PRODUCTION_DEPLOYMENT == 'true'
+    needs: promotion
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    environment: production
+    permissions:
+      id-token: write
+    env:
+      INSTANCE_ID: ${{ vars.EC2_PRODUCTION_INSTANCE_ID }}
+      AWS_REGION: ${{ vars.EC2_PRODUCTION_AWS_REGION }}
+      PUBLIC_URL: ${{ vars.OPSFORGE_PRODUCTION_URL }}
+    steps:
+      - name: Validate production target
+        env:
+          ROLE_ARN: ${{ vars.EC2_PRODUCTION_ROLE_ARN }}
+        run: |
+          if [[ ! "$INSTANCE_ID" =~ ^i-[0-9a-f]{17}$ || -z "$AWS_REGION" || -z "$ROLE_ARN" ||
+                ! "$PUBLIC_URL" =~ ^https://[a-z0-9]+([.-][a-z0-9]+)+$ ]]; then
+            echo "Set the region, instance ID, role ARN, and HTTPS URL in the production environment." >&2
+            exit 1
+          fi
+      - name: Authenticate to AWS
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.EC2_PRODUCTION_ROLE_ARN }}
+      - name: Deploy and check the public URL
+        env:
+          RELEASE_SHA: ${{ needs.promotion.outputs.release_sha }}
+          BACKEND_DIGEST: ${{ needs.promotion.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.promotion.outputs.frontend_digest }}
+        shell: bash
+        run: |
+          parameters=$(jq -cn --arg release "$RELEASE_SHA" --arg backend "$BACKEND_DIGEST" \
+            --arg frontend "$FRONTEND_DIGEST" --arg url "$PUBLIC_URL" \
+            '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend], PublicUrl: [$url]}')
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name OpsForge-DeployEc2Production --timeout-seconds 120 \
+            --parameters "$parameters" --query Command.CommandId --output text)
+          echo "SSM command ID $command_id"
+          for _attempt in {1..90}; do
+            status=$(aws ssm list-command-invocations --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --query 'CommandInvocations[0].Status' --output text)
+            case "$status" in
+              Success)
+                printf 'Production release %s is ready at %s\n' "$RELEASE_SHA" "$PUBLIC_URL" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              None|Pending|InProgress|Delayed|Cancelling)
+                sleep 10
+                ;;
+              *)
+                echo "SSM command $command_id ended with status $status. See Run Command history." >&2
+                exit 1
+                ;;
+            esac
+          done
+          echo "Timed out waiting for SSM command $command_id. See Run Command history." >&2
+          exit 1
+
