@@ -37,6 +37,11 @@ jobs:
     needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
     env:
       APP_ENV: test
       DATABASE_URL: postgresql://opsforge:opsforge-ci-password@localhost:5432/opsforge_test
@@ -160,23 +165,21 @@ jobs:
           severity: HIGH,CRITICAL
           format: table
           exit-code: 1
-      - name: Require SonarQube configuration
+      - name: Verify merged staging PR Sonar and required CI gates
         env:
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          [[ -n "$SONAR_HOST_URL" ]] || { echo "SONAR_HOST_URL is not configured." >&2; exit 1; }
-          [[ -n "$SONAR_TOKEN" ]] || { echo "SONAR_TOKEN is not configured." >&2; exit 1; }
-      - name: Scan and wait for the SonarQube quality gate
-        uses: SonarSource/sonarqube-scan-action@22918119ff8e1ca75a623e15c8296b6ea4fbe28f # v8.2.1
-        env:
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
-          SONAR_ROOT_CERT: ${{ secrets.SONAR_ROOT_CERT }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: >-
-            -Dsonar.qualitygate.wait=true
-            -Dsonar.qualitygate.timeout=600
+          [[ "$GITHUB_REF" == refs/heads/staging ]]
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq "[.[] | select(.base.ref == \"staging\" and .head.ref == \"dev\" and .merged_at != null and .merge_commit_sha == \"$GITHUB_SHA\")] | if length == 1 then .[0].number else empty end")
+          [[ "$pr" =~ ^[0-9]+$ ]]
+          evidence=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json mergeCommit,headRefOid,statusCheckRollup)
+          jq -e --arg sha "$GITHUB_SHA" --arg head "$(git rev-parse "$GITHUB_SHA^2")" '
+            .mergeCommit.oid == $sha and .headRefOid == $head and
+            any(.statusCheckRollup[]; .name == "SonarQube quality gate" and .conclusion == "SUCCESS") and
+            any(.statusCheckRollup[]; .name == "CI and security gate" and .conclusion == "SUCCESS")
+          ' <<<"$evidence" >/dev/null
+          [[ "$(git rev-parse "$GITHUB_SHA^{tree}")" == "$(git rev-parse "$GITHUB_SHA^2^{tree}")" ]]
+          echo "Verified mandatory Sonar and CI gates on merged staging PR #$pr. This plan supports Sonar PR scans, not branch scans."
 
   build_scan:
     name: Build and scan immutable images
@@ -369,10 +372,10 @@ jobs:
 
   deploy_staging:
     name: Deploy verified images to staging EC2
-    if: github.ref == 'refs/heads/staging' && vars.ENABLE_EC2_STAGING_DEPLOYMENT == 'true'
-    needs: publish
+    if: github.ref == 'refs/heads/staging' && vars.ENABLE_GITOPS_STAGING_PROMOTION == 'true'
+    needs: [publish, promote_staging]
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 35
     environment: staging
     concurrency:
       group: opsforge-ec2-staging
@@ -405,7 +408,7 @@ jobs:
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ vars.EC2_STAGING_ROLE_ARN }}
-      - name: Deploy and check the public URL
+      - name: Wait for Argo CD reconciliation and verify the public URL
         env:
           BACKEND_DIGEST: ${{ needs.publish.outputs.backend_digest }}
           FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend_digest }}
@@ -415,10 +418,10 @@ jobs:
             --arg frontend "$FRONTEND_DIGEST" \
             '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend]}')
           command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
-            --document-name OpsForge-DeployEc2Staging --timeout-seconds 120 \
+            --document-name OpsForge-VerifyGitOpsStaging --timeout-seconds 120 \
             --parameters "$parameters" --query Command.CommandId --output text)
           echo "SSM command ID $command_id"
-          for _attempt in {1..90}; do
+          for _attempt in {1..180}; do
             status=$(aws ssm list-command-invocations --command-id "$command_id" \
               --instance-id "$INSTANCE_ID" --query 'CommandInvocations[0].Status' --output text)
             case "$status" in
@@ -607,13 +610,13 @@ jobs:
           done
 
           git add --all
-          git diff --cached --no-ext-diff --unified=0 | grep '^+' | grep -F "$BACKEND_DIGEST" >/dev/null
-          git diff --cached --no-ext-diff --unified=0 | grep '^+' | grep -F "$FRONTEND_DIGEST" >/dev/null
+          grep -F "digest: $BACKEND_DIGEST" applications/opsforge/overlays/staging/kustomization.yaml >/dev/null
+          grep -F "digest: $FRONTEND_DIGEST" applications/opsforge/overlays/staging/kustomization.yaml >/dev/null
           git diff --cached --check
           git commit -m "promote(staging): OpsForge $GITHUB_SHA"
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Push the branch and open or update its pull request
-        if: steps.update.outputs.changed == 'true'
+        if: steps.update.outputs.changed == 'true' || steps.branch.outputs.exists == 'true'
         working-directory: gitops
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
@@ -621,6 +624,10 @@ jobs:
           repository="$GITOPS_OWNER/$GITOPS_REPOSITORY"
           body="Promotes the signed backend and frontend image digests built from ${GITHUB_REPOSITORY}@${GITHUB_SHA} to staging. Production is unchanged."
           gh auth setup-git
+          if git diff --quiet origin/main HEAD; then
+            echo "GitOps main already contains the exact desired image pair."
+            exit 0
+          fi
           git push --set-upstream origin "HEAD:$GITOPS_BRANCH"
 
           existing_pr=$(gh api --method GET "repos/$repository/pulls" \

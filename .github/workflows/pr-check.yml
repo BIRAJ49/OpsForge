@@ -241,6 +241,8 @@ jobs:
             shellcheck --shell=bash -
           yq -er '.mainSteps[0].inputs.runCommand[0]' deploy/ec2-staging/run-command.yml |
             shellcheck --shell=bash -
+          yq -er '.mainSteps[0].inputs.runCommand[0]' deploy/ec2-staging/verify-gitops.yml |
+            shellcheck --shell=bash -
       - name: Validate production deployment configuration
         shell: bash
         env:

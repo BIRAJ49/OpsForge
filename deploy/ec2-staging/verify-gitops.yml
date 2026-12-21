@@ -1,0 +1,59 @@
+schemaVersion: '2.2'
+description: Read-only check that Argo CD deployed the expected staging image pair.
+parameters:
+  ReleaseSha:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^[0-9a-f]{40}$'
+  BackendDigest:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^sha256:[0-9a-f]{64}$'
+  FrontendDigest:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^sha256:[0-9a-f]{64}$'
+mainSteps:
+  - action: aws:runShellScript
+    name: verifyGitOps
+    precondition:
+      StringEquals: [platformType, Linux]
+    inputs:
+      timeoutSeconds: '1800'
+      runCommand:
+        - |
+          #!/bin/bash
+          set -euo pipefail
+          [[ "${SSM_ReleaseSha:?}" =~ ^[0-9a-f]{40}$ &&
+             "${SSM_BackendDigest:?}" =~ ^sha256:[0-9a-f]{64}$ &&
+             "${SSM_FrontendDigest:?}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          k=(/usr/local/bin/k3s kubectl)
+          for _attempt in {1..85}; do
+            if "${k[@]}" -n argocd get application opsforge-staging -o json |
+              jq -e '.spec.source.path == "applications/opsforge/overlays/staging-ec2" and .status.sync.status == "Synced" and .status.health.status == "Healthy" and .status.operationState.phase == "Succeeded"' >/dev/null &&
+              "${k[@]}" -n opsforge-staging get deployments opsforge-backend opsforge-frontend -o json |
+              jq -e --arg backend "ghcr.io/biraj49/opsforge-backend@$SSM_BackendDigest" --arg frontend "ghcr.io/biraj49/opsforge-frontend@$SSM_FrontendDigest" '
+                (.items | length) == 2 and all(.items[];
+                  .status.observedGeneration == .metadata.generation and
+                  .status.readyReplicas == .spec.replicas and
+                  .status.updatedReplicas == .spec.replicas and
+                  .spec.template.spec.containers[0].image ==
+                    (if .metadata.name == "opsforge-backend" then $backend else $frontend end)
+                )' >/dev/null &&
+              "${k[@]}" -n opsforge-staging get pods -l app.kubernetes.io/name=opsforge -o json |
+              jq -e --arg backend "$SSM_BackendDigest" --arg frontend "$SSM_FrontendDigest" '
+                [.items[] | select(.metadata.deletionTimestamp == null and (.metadata.labels["app.kubernetes.io/component"] == "backend" or .metadata.labels["app.kubernetes.io/component"] == "frontend"))] |
+                length >= 2 and all(.[];
+                  .status.phase == "Running" and
+                  all(.status.containerStatuses[]; .ready == true and
+                    (.imageID | endswith(if .name == "backend" then $backend else $frontend end)))
+                )' >/dev/null &&
+              curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8080/api/health/ready |
+              jq -e '.data.status == "ready"' >/dev/null; then
+              printf 'Argo CD reconciled and verified both digests for %s\n' "$SSM_ReleaseSha"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "GitOps staging reconciliation or exact-image health verification did not complete." >&2
+          exit 1
