@@ -2,6 +2,7 @@ import { Play } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { Breakdown, DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
+import { PanelLoading } from '../components/ui/PanelState'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
@@ -15,6 +16,7 @@ export default function Security() {
   const [message, setMessage] = useState('')
   const [scanLoading, setScanLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [loading, setLoading] = useState(true)
 
   const applyScans = useCallback((scanData, projectData = []) => {
     setScans(scanData)
@@ -54,6 +56,8 @@ export default function Security() {
         setLoaded(true)
       } catch (error) {
         setMessage(apiErrorMessage(error, 'Could not load security scans'))
+      } finally {
+        setLoading(false)
       }
     }
     void loadSecurityData()
@@ -92,15 +96,15 @@ export default function Security() {
         <h1 className="page-title">Security</h1>
         <p className="page-description">Scan container images and review findings for your projects.</p>
       </header>
-      <StatStrip label="Security summary">
-        <DashboardMetric label="Recorded scans" value={loaded ? scans.length : '—'} />
-        <DashboardMetric label="Total findings" value={loaded ? totals.critical + totals.high + totals.medium + totals.low : '—'} />
-        <DashboardMetric label="Critical" value={loaded ? totals.critical : '—'} tone={totals.critical ? 'rose' : undefined} />
-        <DashboardMetric label="High" value={loaded ? totals.high : '—'} tone={totals.high ? 'amber' : undefined} />
+      <StatStrip label="Security summary" loading={loading}>
+        <DashboardMetric label="Recorded scans" loading={loading} value={loaded ? scans.length : '—'} />
+        <DashboardMetric label="Total findings" loading={loading} value={loaded ? totals.critical + totals.high + totals.medium + totals.low : '—'} />
+        <DashboardMetric label="Critical" loading={loading} value={loaded ? totals.critical : '—'} tone={totals.critical ? 'rose' : undefined} />
+        <DashboardMetric label="High" loading={loading} value={loaded ? totals.high : '—'} tone={totals.high ? 'amber' : undefined} />
       </StatStrip>
       <Card>
         <CardHeader title="Findings by severity" description="Counts across recorded scans; not a score or a claim of compliance." />
-        {loaded ? <Breakdown label="Security findings" items={[{ label: 'Critical', value: totals.critical, tone: 'rose' }, { label: 'High', value: totals.high, tone: 'amber' }, { label: 'Medium', value: totals.medium }, { label: 'Low', value: totals.low, tone: 'muted' }]} /> : <p className="ruled-panel-empty">Scan results are not available.</p>}
+        {loading ? <PanelLoading label="Loading findings…" rows={2} /> : loaded ? <Breakdown label="Security findings" items={[{ label: 'Critical', value: totals.critical, tone: 'rose' }, { label: 'High', value: totals.high, tone: 'amber' }, { label: 'Medium', value: totals.medium }, { label: 'Low', value: totals.low, tone: 'muted' }]} /> : <p className="ruled-panel-empty">Scan results are not available.</p>}
       </Card>
       <Card>
         <CardHeader
@@ -133,6 +137,9 @@ export default function Security() {
               { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
             ]}
             data={issues}
+            loading={loading}
+            loadingLabel="Loading security scans…"
+            emptyMessage={loaded ? 'No scans recorded.' : 'Scan results unavailable.'}
           />
         </CardContent>
       </Card>

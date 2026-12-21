@@ -4,6 +4,7 @@ import { Eye, FileCode2, FolderGit2, Plus, Rocket, Trash2 } from 'lucide-react'
 import { GitHubPushButton } from '../components/GitHubPushButton'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent } from '../components/ui/Card'
+import { PanelLoading } from '../components/ui/PanelState'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { projects } from '../data/mockData'
 import { api, unwrap, apiErrorMessage } from '../services/api'
@@ -11,14 +12,15 @@ import './projects.css'
 
 export default function Projects({ user, onLoginClick }) {
   const navigate = useNavigate()
-  const [rows, setRows] = useState(projects)
+  const [rows, setRows] = useState(() => user ? [] : projects)
   const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(Boolean(user))
 
   useEffect(() => {
     async function loadProjects() {
       if (!user) {
         setRows(projects)
+        setLoading(false)
         return
       }
       setLoading(true)
@@ -30,10 +32,11 @@ export default function Projects({ user, onLoginClick }) {
           stack: project.stack,
           environment: project.environment,
           deploymentType: project.deployment_type,
-          status: 'Healthy',
+          status: project.status || 'Unknown',
           updated: new Date(project.updated_at).toLocaleString(),
         })))
       } catch (error) {
+        setRows([])
         setMessage(apiErrorMessage(error, 'Could not load backend projects'))
       } finally {
         setLoading(false)
@@ -96,7 +99,7 @@ export default function Projects({ user, onLoginClick }) {
 
       {message && <div role="status" className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div>}
       {loading ? (
-        <p role="status" className="py-8 text-center text-sm text-slate-400">Loading projects...</p>
+        <Card><PanelLoading label="Loading projects…" /></Card>
       ) : rows.length ? (
         <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-4" aria-label="Projects">
           {rows.map((row) => (

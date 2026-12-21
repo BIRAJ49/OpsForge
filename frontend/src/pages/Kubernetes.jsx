@@ -234,8 +234,8 @@ export default function Kubernetes() {
           Analyze cluster incidents
         </Button>
       </div>
-      <StatStrip label="Cluster resources">
-        {resources.map((resource) => <DashboardMetric key={resource.label} label={resource.label} value={resource.value} detail={resource.status} />)}
+      <StatStrip label="Cluster resources" loading={source === "loading"}>
+        {(source === "loading" ? ["Pods", "Deployments", "Services", "Ingress", "Configmaps", "HPA"].map(label => ({ label })) : resources).map((resource) => <DashboardMetric key={resource.label} label={resource.label} value={resource.value} detail={resource.status} loading={source === "loading"} />)}
       </StatStrip>
       <WorkloadMap pods={podRows} source={source} onInspect={loadPodLogs} />
       {(incidentScan || incidentError) ? (
@@ -568,6 +568,8 @@ export default function Kubernetes() {
               { key: 'age', header: 'Age' },
             ]}
             data={podRows}
+            loading={source === "loading"}
+            loadingLabel="Loading pods…"
           />
         </CardContent>
       </Card>
