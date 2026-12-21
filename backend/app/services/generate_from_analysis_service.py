@@ -40,7 +40,7 @@ def generate_from_analysis(
     options: dict | None = None,
     github_username: str | None = None,
 ) -> list[GeneratedFile]:
-    options = options or {}
+    options = {"generate_github_actions": False, **(options or {})}
     specs = build_analysis_files(project, analysis, options, github_username)
     specs = _ai_refine_specs(project, analysis, specs)
     db.execute(delete(GeneratedFile).where(GeneratedFile.project_id == project.id))
@@ -109,6 +109,7 @@ class _Plan:
     backend: _Component | None
     frontend: _Component | None
     framework: str
+    security_scan_enabled: bool
     postgres: bool
     redis: bool
     single_replica: bool
@@ -223,6 +224,7 @@ def _plan(
         backend=backend,
         frontend=frontend,
         framework=str(backend_profile.get("framework") or ""),
+        security_scan_enabled=project.security_scan_enabled is not False,
         postgres=postgres,
         redis=redis,
         single_replica=single_replica,
@@ -825,30 +827,38 @@ def _env_specs(plan: _Plan) -> list[dict[str, str]]:
 def _workflow(plan: _Plan) -> str:
     lines = [
         WORKFLOW_MARKER,
-        "name: OpsForge CI/CD",
+        f"name: {plan.app} delivery",
         "on:",
         "  push:",
-        "    branches: [main]",
+        "    branches: ['**']",
         "  pull_request:",
         "  workflow_dispatch:",
         "permissions:",
         "  contents: read",
         "jobs:",
         "  build:",
+        "    if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
         "    runs-on: ubuntu-latest",
         "    permissions:",
         "      contents: read",
         "      packages: write",
         "    steps:",
         "      - uses: actions/checkout@v4",
-        "      - name: Scan repository with Trivy",
-        f"        uses: {TRIVY_ACTION}",
-        STEP_WITH,
-        "          scan-type: fs",
-        "          scan-ref: .",
-        "          scanners: vuln,secret,misconfig",
-        "          severity: HIGH,CRITICAL",
-        "          ignore-unfixed: true",
+        "        with:",
+        "          persist-credentials: false",
+    ]
+    if plan.security_scan_enabled:
+        lines += [
+            "      - name: Scan repository with Trivy",
+            f"        uses: {TRIVY_ACTION}",
+            STEP_WITH,
+            "          scan-type: fs",
+            "          scan-ref: .",
+            "          scanners: vuln,secret,misconfig",
+            "          severity: HIGH,CRITICAL",
+            "          ignore-unfixed: true",
+        ]
+    lines += [
         "      - uses: docker/setup-buildx-action@v3",
         "      - name: Log in to GHCR",
         "        if: github.event_name != 'pull_request'",
@@ -889,19 +899,21 @@ def _deploy_job(plan: _Plan) -> list[str]:
         "  deploy:",
         "    name: Roll out this commit through Git",
         "    needs: build",
-        "    if: github.event_name == 'push' && github.ref == 'refs/heads/main'",
+        "    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
         "    runs-on: ubuntu-latest",
         "    permissions:",
         "      contents: write",
         "    concurrency:",
-        "      group: deploy-main",
+        "      group: deploy-default-branch",
         "      cancel-in-progress: false",
+        "    env:",
+        "      DEPLOY_BRANCH: ${{ github.event.repository.default_branch }}",
         "    steps:",
         "      - uses: actions/checkout@v4",
         STEP_WITH,
-        "          ref: main",
+        "          ref: ${{ env.DEPLOY_BRANCH }}",
         "          fetch-depth: 0",
-        "      - name: Skip if main already has newer code",
+        "      - name: Skip if the default branch already has newer code",
         "        id: latest",
         "        run: |",
         "          # A later push deploys itself; do not roll back to this older build.",
@@ -929,8 +941,8 @@ def _deploy_job(plan: _Plan) -> list[str]:
         "          fi",
         '          git commit -m "Deploy ${GITHUB_SHA::7} [skip ci]"',
         "          for _ in 1 2 3; do",
-        "            git push origin HEAD:main && exit 0",
-        "            git pull --rebase origin main",
+        '            git push origin "HEAD:refs/heads/$DEPLOY_BRANCH" && exit 0',
+        '            git pull --rebase origin "$DEPLOY_BRANCH"',
         "          done",
         "          exit 1",
     ]
@@ -1467,12 +1479,20 @@ def _guide(plan: _Plan) -> str:
         + f"## Local Docker Compose\n\n{env_step}```bash\ndocker compose up --build\n```\n\n"
         + "\n".join(urls)
         + "\n\n## GitHub Actions, GHCR and rollouts\n\n"
-        "The workflow scans the repository with Trivy, then builds every image. On pushes to `main` it also pushes them to GHCR with the `GITHUB_TOKEN`, tagged `latest` and with the commit SHA:\n\n"
+        "If you selected the optional GitHub Actions workflow, it runs in your repository, not in OpsForge. "
+        "Pull requests build images without publishing. Pushes to your repository's default branch publish images to GHCR with the `GITHUB_TOKEN`, tagged `latest` and with the commit SHA. "
+        "Manual runs on that branch publish images without updating deployment manifests. "
+        + (
+            "The workflow includes a Trivy repository scan. "
+            if plan.security_scan_enabled
+            else "The workflow does not include a Trivy scan. "
+        )
+        + "Application test suites are not run by this generated workflow.\n\n"
         f"{images}\n\n"
         "GHCR packages start private. Make them public, or give the cluster an image pull secret.\n\n"
         "After the images are pushed, the `deploy` job commits the new SHA tag into `k8s/` and `helm/values.yaml` "
         "(as `Deploy <sha> [skip ci]`), and Argo CD rolls it out. To roll back, revert that commit. "
-        "If `main` is protected, allow GitHub Actions to push to it, or the `deploy` job will fail.\n\n"
+        "The deploy job runs only on pushes to the default branch. If branch protection blocks its manifest commit, use a reviewed GitOps promotion instead.\n\n"
         "## Kubernetes\n\n"
         + _secret_command(plan)
         + "```bash\nkubectl apply -f k8s/namespace.yaml\nkubectl apply -f k8s/\n```\n\n"
@@ -1490,7 +1510,7 @@ def _guide(plan: _Plan) -> str:
         "## Terraform\n\n"
         "```bash\ncd terraform\ncp terraform.tfvars.example terraform.tfvars  # then edit it\nterraform init\nterraform plan\n```\n\n"
         "## Security\n\n"
-        "Run `trivy fs --config security/trivy.yaml .` before deploying.\n\n"
+        "If you generated a Trivy configuration, you can run `trivy fs --config security/trivy.yaml .` before deployment.\n\n"
         f"## Deployment Plan\n\nStrategy: {analysis.recommended_deployment_strategy}\nRisk score: {analysis.risk_score}\n"
     )
 
@@ -1499,13 +1519,13 @@ def _deployment_plan(plan: _Plan) -> str:
     steps = [
         "Review the generated files and the notes in the deployment guide.",
         "Run the stack locally with Docker Compose.",
-        "Push to `main`: GitHub Actions publishes the images to GHCR and commits their tag to `k8s/`, which Argo CD rolls out.",
+        "If you selected the optional workflow, push it to your repository and merge to its default branch to publish images and update the deployment manifests. Otherwise, build and publish images with your own pipeline.",
     ]
     if plan.secret_keys:
         steps.append(f"Create the `{plan.name('secret')}` Secret in the cluster.")
     steps += [
         "Apply the Argo CD application, or `kubectl apply -f k8s/`.",
-        "Check pod status, logs, and the Trivy results.",
+        "Check pod status, logs, and any security scan results.",
     ]
     numbered = "\n".join(f"{index}. {step}" for index, step in enumerate(steps, 1))
     return (

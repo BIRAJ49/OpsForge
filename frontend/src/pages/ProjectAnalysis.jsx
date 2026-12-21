@@ -6,13 +6,18 @@ import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
 
-const progressSteps = ['Uploading project', 'Extracting files', 'Scanning project structure', 'Detecting stack', 'Masking secrets', 'Generating recommendations', 'Generating DevOps files', 'Completed']
+const progressSteps = ['Uploading project', 'Extracting files', 'Scanning project structure', 'Detecting stack', 'Masking secrets', 'Generating recommendations', 'Completed']
 
 function CodeBlock({ value }) {
   return <pre className="max-h-64 overflow-auto rounded-md border border-slate-800 bg-slate-950 p-4 text-xs leading-5 text-slate-300">{JSON.stringify(value || {}, null, 2)}</pre>
 }
 
+function defaultFileSelection(options) {
+  return options.filter((option) => option.file_type !== 'github_actions').map((option) => option.file_path)
+}
+
 function fileTypeLabel(fileType = 'other') {
+  if (fileType === 'github_actions') return 'GitHub Actions (optional)'
   return fileType.replaceAll('_', ' ').replaceAll(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
@@ -54,7 +59,7 @@ export default function ProjectAnalysis() {
         const nextFileOptions = unwrap(generationOptions)
         setFiles(unwrap(analysisFiles))
         setFileOptions(nextFileOptions)
-        setSelectedFilePaths(nextFileOptions.map((option) => option.file_path))
+        setSelectedFilePaths(defaultFileSelection(nextFileOptions))
       } catch (error) {
         setMessage(apiErrorMessage(error, 'Project analysis not found'))
       } finally {
@@ -117,7 +122,7 @@ export default function ProjectAnalysis() {
     try {
       const nextFileOptions = unwrap(await projectAnalyzerApi.getAnalysisGenerationOptions(projectId))
       setFileOptions(nextFileOptions)
-      setSelectedFilePaths(nextFileOptions.map((option) => option.file_path))
+      setSelectedFilePaths(defaultFileSelection(nextFileOptions))
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not load generation options'))
     } finally {
@@ -316,6 +321,7 @@ export default function ProjectAnalysis() {
                                 <span className="min-w-0 flex-1">
                                   <span className="block truncate font-medium text-slate-100">{option.file_name}</span>
                                   <span className="block truncate text-xs text-slate-500">{option.file_path}</span>
+                                  {option.file_type === 'github_actions' && <span className="block text-xs text-slate-400">Optional: build and publish in your GitHub repository.{analysis.analysis_json?.existing_paths?.includes(option.file_path) ? ' Selecting this file will replace the existing workflow at this path if pushed.' : ''}</span>}
                                 </span>
                               </label>
                             )
@@ -332,13 +338,13 @@ export default function ProjectAnalysis() {
                 </div>
               )}
               <div className="mt-4 rounded-md border border-cyan-400/20 bg-cyan-400/10 p-3 text-sm text-cyan-100">
-                Only selected files will be created. Generated Files will show the output after this step.
+                Only selected files will be created. The GitHub Actions workflow is optional and runs in your repository after you push it; OpsForge never runs CI on upload or generation.
               </div>
             </CardContent>
           </Card>
           <div className="grid gap-6 xl:grid-cols-2">
             <Card><CardHeader title="Existing DevOps files" /><CardContent><List values={analysis.existing_devops_files} empty="No existing DevOps files detected" /></CardContent></Card>
-            <Card><CardHeader title="Missing DevOps files" /><CardContent><List values={analysis.missing_devops_files} empty="No missing files detected" /></CardContent></Card>
+            <Card><CardHeader title="Missing DevOps files" description="Inventory only. A GitHub Actions workflow is optional." /><CardContent><List values={analysis.missing_devops_files} empty="No missing files detected" /></CardContent></Card>
             <Card><CardHeader title="Security warnings" /><CardContent><List values={analysis.security_warnings} empty="No warnings detected" tone="amber" /></CardContent></Card>
             <Card><CardHeader title="Recommended next steps" /><CardContent><List values={analysis.analysis_json?.recommended_next_steps} empty="No recommendations available" tone="green" /></CardContent></Card>
           </div>

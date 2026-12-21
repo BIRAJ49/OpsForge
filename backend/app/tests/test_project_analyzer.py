@@ -6,6 +6,7 @@ from app.core.database import SessionLocal
 from app.models.user import User
 from app.core.security import create_access_token, hash_password
 from app.models.user import UserRole
+from app.services.devops_recommendation_service import build_recommendations
 from app.services.secret_scanner_service import masked_env_vars, scan_text_for_secrets
 from app.services.stack_detector_service import detect_project
 
@@ -72,6 +73,21 @@ def test_zip_upload_success_analysis_and_generation(client):
     assert analysis["detected_env_vars"]["DATABASE_URL"] == "********"
 
     project_id = data["project"]["id"]
+    files_before_generation = client.get(
+        f"/api/projects/{project_id}/generated-files",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert files_before_generation.status_code == 200
+    assert files_before_generation.json()["data"] == []
+    options = client.get(
+        f"/api/projects/{project_id}/analysis/generate/options",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert options.status_code == 200
+    assert any(
+        item["file_path"] == ".github/workflows/ci-cd.yml"
+        for item in options.json()["data"]
+    )
     generated = client.post(
         f"/api/projects/{project_id}/generate-from-analysis",
         headers={"Authorization": f"Bearer {token}"},
@@ -79,9 +95,19 @@ def test_zip_upload_success_analysis_and_generation(client):
     assert generated.status_code == 200
     paths = {item["file_path"] for item in generated.json()["data"]}
     assert "docker-compose.yml" in paths
-    assert ".github/workflows/ci-cd.yml" in paths
+    assert ".github/workflows/ci-cd.yml" not in paths
     assert "argocd/application.yaml" in paths
     assert "docs/risk-report.md" in paths
+
+    explicitly_selected = client.post(
+        f"/api/projects/{project_id}/generate-from-analysis",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"selected_file_paths": [".github/workflows/ci-cd.yml"]},
+    )
+    assert explicitly_selected.status_code == 200
+    assert [item["file_path"] for item in explicitly_selected.json()["data"]] == [
+        ".github/workflows/ci-cd.yml"
+    ]
 
 
 def test_generation_options_filter_selected_files(client):
@@ -91,6 +117,7 @@ def test_generation_options_filter_selected_files(client):
         headers={"Authorization": f"Bearer {token}"},
         data={
             "project_name": "Filtered App",
+            "security_scan_enabled": "false",
             "environment": "dev",
             "deployment_type": "gitops",
             "upload_type": "zip",
@@ -127,6 +154,17 @@ def test_generation_options_filter_selected_files(client):
     assert "k8s/backend-deployment.yaml" not in paths
     assert "terraform/main.tf" not in paths
     assert "security/trivy.yaml" not in paths
+    workflow = next(
+        item
+        for item in generated.json()["data"]
+        if item["file_path"] == ".github/workflows/ci-cd.yml"
+    )
+    preview = client.get(
+        f"/api/generated-files/{workflow['id']}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert preview.status_code == 200
+    assert "Scan repository with Trivy" not in preview.json()["data"]["content"]
 
 
 def test_invalid_zip_rejection(client):
@@ -250,3 +288,13 @@ def test_analysis_ownership_and_admin_access(client, admin_token):
         headers={"Authorization": f"Bearer {admin_token}"},
     )
     assert allowed.status_code == 200
+
+
+def test_missing_github_actions_is_informational_not_a_risk_penalty():
+    base = {"detected_project_type": "backend", "missing_devops_files": ["Dockerfile"]}
+    without_workflow = build_recommendations(
+        {**base, "missing_devops_files": ["Dockerfile", "GitHub Actions workflow"]}
+    )
+    baseline = build_recommendations(base)
+    assert without_workflow["risk_score"] == baseline["risk_score"]
+    assert without_workflow["recommended_files"] == ["Dockerfile"]

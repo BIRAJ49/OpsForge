@@ -92,6 +92,7 @@ function PushDestination({ endpoint, project }) {
         {result.changed === false
           ? <>No changes: {target} already has these files, so nothing was committed.</>
           : <>Pushed {result.files_pushed} {result.files_pushed === 1 ? 'file' : 'files'} to {target}.</>}
+        <p className="mt-2 text-slate-300">File push status is not CI status. GitHub runs workflows according to the repository’s triggers. <a className="underline" href={`${result.repo_url}/actions`} target="_blank" rel="noreferrer">View workflow runs on GitHub</a>.</p>
       </output>
     )
   }

@@ -182,6 +182,9 @@ def test_django_app_at_repo_root_is_built_from_the_root(tmp_path):
     assert "ghcr.io/biraj49/url-shortner-backend:${{ github.sha }}" in workflow
     # The workflow only builds and ships images; it never runs the app's own test suite.
     assert "manage.py test" not in workflow
+    assert "name: url-shortner delivery" in workflow
+    assert "Scan repository with Trivy" in workflow
+    assert "opsforge" not in workflow.lower().replace(WORKFLOW_MARKER.lower(), "")
     assert "BIRAJ49" not in workflow
 
     deployment = _yaml_documents(files["k8s/backend-deployment.yaml"])[0]
