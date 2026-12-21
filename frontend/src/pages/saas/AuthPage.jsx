@@ -136,7 +136,7 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
   const [title, subtitle] = titles[view]
   const submitLabel = { login: 'Log in', signup: 'Create account', verify: 'Verify email', forgot: 'Send reset code', reset: resetCodeVerified ? 'Update password' : 'Verify code' }[view]
   const helperActions = {
-    login: [['Forgot your password?', 'forgot']],
+    login: [],
     signup: [],
     verify: [['Back to log in', 'login']],
     forgot: [
@@ -214,37 +214,41 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
               {loading ? 'Please wait…' : submitLabel}
             </Button>
           </form>
-          <div className="mt-6 grid gap-3 border-t border-slate-800 pt-5 text-sm text-slate-400">
-            {view === 'verify' ? (
-              <p>
-                Didn&apos;t receive the code?{' '}
-                <button type="button" onClick={resendVerificationCode} disabled={resendLoading || loading || verificationCooldown > 0} className={linkButton}>
-                  {resendLoading ? 'Sending…' : verificationCooldown > 0 ? `Resend code in ${verificationCooldown}s` : 'Resend code'}
-                </button>
-              </p>
-            ) : null}
-            {view === 'login' ? (
-              <p>
-                New to OpsForge?{' '}
-                <button type="button" onClick={() => switchView('signup')} className={linkButton}>Create an account</button>
-              </p>
-            ) : null}
-            {view === 'signup' ? (
-              <p>
-                Already have an account?{' '}
-                <button type="button" onClick={() => switchView('login')} className={linkButton}>Log in</button>
-              </p>
-            ) : null}
-            {helperActions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                {helperActions.map(([label, nextView]) => (
-                  <button key={nextView} type="button" onClick={() => switchView(nextView)} className={linkButton}>
-                    {label}
-                  </button>
-                ))}
+          {view === 'login' ? (
+            <div className="auth-login-actions" aria-label="Account options">
+              <div className="auth-login-register">
+                <span>New to OpsForge?</span>
+                <button type="button" onClick={() => switchView('signup')} className="auth-login-link auth-login-link--register">Create an account</button>
               </div>
-            )}
-          </div>
+              <button type="button" onClick={() => switchView('forgot')} className="auth-login-link auth-login-link--recovery">Forgot your password?</button>
+            </div>
+          ) : (
+            <div className="mt-6 grid gap-3 border-t border-slate-800 pt-5 text-sm text-slate-400">
+              {view === 'verify' ? (
+                <p>
+                  Didn&apos;t receive the code?{' '}
+                  <button type="button" onClick={resendVerificationCode} disabled={resendLoading || loading || verificationCooldown > 0} className={linkButton}>
+                    {resendLoading ? 'Sending…' : verificationCooldown > 0 ? `Resend code in ${verificationCooldown}s` : 'Resend code'}
+                  </button>
+                </p>
+              ) : null}
+              {view === 'signup' ? (
+                <p>
+                  Already have an account?{' '}
+                  <button type="button" onClick={() => switchView('login')} className={linkButton}>Log in</button>
+                </p>
+              ) : null}
+              {helperActions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  {helperActions.map(([label, nextView]) => (
+                    <button key={nextView} type="button" onClick={() => switchView(nextView)} className={linkButton}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
