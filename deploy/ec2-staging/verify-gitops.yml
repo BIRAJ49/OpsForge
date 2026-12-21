@@ -46,9 +46,10 @@ mainSteps:
                 length >= 2 and all(.[];
                   .status.phase == "Running" and
                   all(.status.containerStatuses[]; .ready == true and
-                    (.imageID | endswith(if .name == "backend" then $backend else $frontend end)))
+                    (.name as $name | .imageID | endswith(if $name == "backend" then $backend else $frontend end)))
                 )' >/dev/null &&
-              curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8080/api/health/ready |
+              curl --fail --silent --show-error --max-time 10 \
+                -H "Host: opsforge-staging.birajadhikari49.com.np" http://127.0.0.1:8080/api/health/ready |
               jq -e '.data.status == "ready"' >/dev/null; then
               printf 'Argo CD reconciled and verified both digests for %s\n' "$SSM_ReleaseSha"
               exit 0
