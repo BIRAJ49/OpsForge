@@ -1,4 +1,4 @@
-name: Redeploy verified release to EC2 staging
+name: Verify current GitOps staging release
 
 on:
   workflow_dispatch:
@@ -66,10 +66,10 @@ jobs:
           done
 
   deploy:
-    name: Deploy and verify on EC2
+    name: Verify GitOps reconciliation on EC2
     needs: release
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     environment: staging
     concurrency:
       group: opsforge-ec2-staging
@@ -94,7 +94,7 @@ jobs:
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ vars.EC2_STAGING_ROLE_ARN }}
-      - name: Run deployment and wait for readiness
+      - name: Wait for Argo CD and verify readiness
         env:
           RELEASE_SHA: ${{ inputs.release_sha }}
           BACKEND_DIGEST: ${{ needs.release.outputs.backend_digest }}
@@ -105,12 +105,12 @@ jobs:
             '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend]}')
           command_id=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
-            --document-name OpsForge-DeployEc2Staging \
+            --document-name OpsForge-VerifyGitOpsStaging \
             --timeout-seconds 120 \
             --parameters "$parameters" \
             --query Command.CommandId --output text)
           echo "SSM command: $command_id"
-          for _attempt in {1..75}; do
+          for _attempt in {1..180}; do
             status=$(aws ssm list-command-invocations \
               --command-id "$command_id" --instance-id "$INSTANCE_ID" \
               --query 'CommandInvocations[0].Status' --output text)
