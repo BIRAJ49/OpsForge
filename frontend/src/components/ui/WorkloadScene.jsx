@@ -20,7 +20,7 @@ export function PodGrid({ pods, selected, onSelect }) {
   const directional = createElement('directionalLight', { position: [5, 9, 4], intensity: 2.2, key: 'directional' })
   const ground = createElement('mesh', { rotation: [-Math.PI / 2, 0, 0], position: [0, -0.08, 0], key: 'ground' },
     createElement('planeGeometry', { args: [columns + 0.5, rows + 0.5] }),
-    createElement('meshStandardMaterial', { color: '#e3eaf0', roughness: 0.9 }),
+    createElement('meshStandardMaterial', { color: '#24252b', roughness: 0.9 }),
   )
   const workloadMeshes = pods.map((pod, index) => {
     const key = podKey(pod)
@@ -35,7 +35,7 @@ export function PodGrid({ pods, selected, onSelect }) {
     )
     const highlight = active && createElement('mesh', { position: [0, 0.015, 0] },
       createElement('boxGeometry', { args: [0.9, 0.045, 0.9] }),
-      createElement('meshStandardMaterial', { color: '#123e65' }),
+      createElement('meshStandardMaterial', { color: '#b9e2f4' }),
     )
     return createElement('group', { key, position }, box, highlight)
   })
