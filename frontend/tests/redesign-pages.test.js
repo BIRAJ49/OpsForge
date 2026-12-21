@@ -163,6 +163,23 @@ describe('redesigned pages', () => {
     expect(container.querySelectorAll('.user-dashboard-projects li')).toHaveLength(1)
   })
 
+  it('preserves the project-first dashboard layout and ordered delivery links', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(enveloped({ total_projects: 0, downloads: 0, recent_projects: [] }))
+    await render(createElement(UserDashboard, { user }))
+    await settle()
+
+    const dashboard = container.querySelector('.user-dashboard')
+    expect(Array.from(dashboard.children, child => child.className)).toEqual(['page-intro mb-0', 'stat-strip', 'dashboard-columns'])
+    const columns = dashboard.querySelector('.dashboard-columns')
+    expect(Array.from(columns.children, section => section.getAttribute('aria-labelledby'))).toEqual(['recent-projects-title', 'next-steps-title'])
+    expect(columns.firstElementChild.querySelector('input[type="search"]')).toBeTruthy()
+    expect(Array.from(columns.lastElementChild.querySelectorAll('ol > li > a'), link => link.getAttribute('href'))).toEqual([
+      '/app/project-analysis', '/app/generated-files', '/app/connect-github', '/app/gitops',
+    ])
+    expect(dashboard.querySelectorAll('.stat-strip dt svg')).toHaveLength(0)
+    expect(dashboard.querySelector('.dashboard-hero-flow')).toBeNull()
+  })
+
   it('invites a first project when the dashboard is empty', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(enveloped({ total_projects: 0, downloads: 0, recent_projects: [] }))
     await render(createElement(UserDashboard, { user: { ...user, name: '' } }))
