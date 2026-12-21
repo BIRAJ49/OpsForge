@@ -60,6 +60,31 @@ function securityChart(scans) {
   ]
 }
 
+function formatMetric(value, unit) {
+  return value == null ? '—' : `${value}${unit}`
+}
+
+function buildOverviewSummary({ projects, incidents, scans, overview, source, loaded }) {
+  const openIncidents = incidents.filter((incident) => incident.status !== 'resolved')
+  const failedScans = scans.filter((scan) => scan.status !== 'completed')
+  const securityIssues = scans.reduce((total, scan) => total + (scan.critical_count || 0) + (scan.high_count || 0) + (scan.medium_count || 0) + (scan.low_count || 0), 0)
+  const latestProject = projects[0]
+  let projectDetail
+  if (latestProject) projectDetail = `Latest: ${latestProject.name}`
+  else if (loaded) projectDetail = 'No projects yet'
+  return [
+    { label: 'Projects', value: loaded ? projects.length : '—', delta: projectDetail },
+    { label: 'Deploy targets', value: loaded ? new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size : '—', delta: 'From saved projects' },
+    { label: 'Open incidents', value: loaded ? openIncidents.length : '—', delta: loaded ? `${incidents.length} total incidents` : undefined },
+    { label: 'Active alerts', value: overview?.active_alerts ?? '—', delta: `Source: ${source}` },
+    { label: 'Security issues', value: loaded ? securityIssues : '—', delta: loaded ? `${failedScans.length} incomplete scans` : undefined },
+    { label: 'CPU usage', value: formatMetric(overview?.cpu_usage, '%'), delta: 'Monitoring overview' },
+    { label: 'Memory usage', value: formatMetric(overview?.memory_usage, '%'), delta: 'Monitoring overview' },
+    { label: 'API latency', value: formatMetric(overview?.api_latency_ms, 'ms'), delta: overview?.request_rate == null ? undefined : `${overview.request_rate} req/min` },
+  ]
+
+}
+
 export default function Overview() {
   const [overview, setOverview] = useState(null)
   const [metricData, setMetricData] = useState([])
@@ -96,21 +121,8 @@ export default function Overview() {
     void loadOverview()
   }, [])
 
-  const openIncidents = incidents.filter((incident) => incident.status !== 'resolved')
-  const failedScans = scans.filter((scan) => scan.status !== 'completed')
-  const securityIssues = scans.reduce((total, scan) => total + (scan.critical_count || 0) + (scan.high_count || 0) + (scan.medium_count || 0) + (scan.low_count || 0), 0)
-  const latestProject = projects[0]
   const loaded = source !== 'loading' && source !== 'unavailable'
-  const summaryCards = [
-    { label: 'Projects', value: loaded ? projects.length : '—', delta: latestProject ? `Latest: ${latestProject.name}` : loaded ? 'No projects yet' : undefined },
-    { label: 'Deploy targets', value: loaded ? new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size : '—', delta: 'From saved projects' },
-    { label: 'Open incidents', value: loaded ? openIncidents.length : '—', delta: loaded ? `${incidents.length} total incidents` : undefined },
-    { label: 'Active alerts', value: overview?.active_alerts ?? '—', delta: `Source: ${source}` },
-    { label: 'Security issues', value: loaded ? securityIssues : '—', delta: loaded ? `${failedScans.length} incomplete scans` : undefined },
-    { label: 'CPU usage', value: overview?.cpu_usage == null ? '—' : `${overview.cpu_usage}%`, delta: 'Monitoring overview' },
-    { label: 'Memory usage', value: overview?.memory_usage == null ? '—' : `${overview.memory_usage}%`, delta: 'Monitoring overview' },
-    { label: 'API latency', value: overview?.api_latency_ms == null ? '—' : `${overview.api_latency_ms}ms`, delta: overview?.request_rate == null ? undefined : `${overview.request_rate} req/min` },
-  ]
+  const summaryCards = buildOverviewSummary({ projects, incidents, scans, overview, source, loaded })
 
   return (
     <div className="grid gap-6">

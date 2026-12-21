@@ -75,23 +75,41 @@ function SidebarContent({ admin, user, onNavigate, indicator }) {
   )
 }
 
+function getCommandItems(role) {
+  const admin = role === 'ADMIN'
+  const entries = admin
+    ? adminNavItems.map((item) => ({ ...item, group: 'Platform' }))
+    : userNavGroups.flatMap(([group, items]) => items.map((item) => ({ ...item, group })))
+  if (!admin) entries.push({ name: 'Upload repository', path: '/app/upload-project', icon: UploadCloud, group: 'Workspace' })
+  entries.push(
+    { name: 'Connect GitHub', path: '/app/connect-github', icon: GitFork, group: 'Account' },
+    { name: 'Profile', path: '/profile', icon: CircleUserRound, group: 'Account' },
+  )
+  return entries.filter(({ minRole }) => canAccess(role, minRole))
+}
+
+const standalonePages = {
+  '/profile': 'Profile',
+  '/app/connect-github': 'Connect GitHub',
+  '/app/upload-project': 'Upload project',
+}
+
+function getWorkspacePage(admin, pathname) {
+  const items = admin ? adminNavItems : userNavGroups.flatMap(([, group]) => group)
+  const direct = items.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))
+  if (direct) return direct.name
+  if (pathname.startsWith('/result/')) return 'Project result'
+  return standalonePages[pathname] || 'Overview'
+}
+
 export function WorkspaceLayout({ user, onLogout, children }) {
   const admin = user.role === 'ADMIN'
   const pathname = navigationPath(useLocation().pathname)
   const drawer = useRef(null)
   const [compact, setCompact] = useState(false)
   const account = useRef(null)
-  const items = admin ? adminNavItems : userNavGroups.flatMap(([, group]) => group)
-  const commandItems = [
-    ...(admin ? adminNavItems.map((item) => ({ ...item, group: "Platform" })) : userNavGroups.flatMap(([group, entries]) => entries.map((item) => ({ ...item, group })))),
-    ...(!admin ? [{ name: "Upload repository", path: "/app/upload-project", icon: UploadCloud, group: "Workspace" }] : []),
-    { name: "Connect GitHub", path: "/app/connect-github", icon: GitFork, group: "Account" },
-    { name: "Profile", path: "/profile", icon: CircleUserRound, group: "Account" },
-  ].filter(({ minRole }) => canAccess(user.role, minRole))
-  const page = items.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))?.name || (
-    pathname === '/profile' ? 'Profile' : pathname.startsWith('/result/') ? 'Project result' :
-      pathname === '/app/connect-github' ? 'Connect GitHub' : pathname === '/app/upload-project' ? 'Upload project' : 'Overview'
-  )
+  const commandItems = getCommandItems(user.role)
+  const page = getWorkspacePage(admin, pathname)
 
   useEffect(() => {
     drawer.current?.close()

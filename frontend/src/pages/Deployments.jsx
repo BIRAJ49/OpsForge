@@ -30,7 +30,7 @@ export default function Deployments() {
             lastDeployment: deployment.deployed_at ? new Date(deployment.deployed_at).toLocaleString() : 'Pending',
           })))
         }
-        setRows(all.sort((a, b) => (Date.parse(b.deployedAt) || 0) - (Date.parse(a.deployedAt) || 0)))
+        setRows(all.toSorted((a, b) => (Date.parse(b.deployedAt) || 0) - (Date.parse(a.deployedAt) || 0)))
         setSource('api')
       } catch (error) {
         setSource('unavailable')
@@ -49,6 +49,10 @@ export default function Deployments() {
       setMessage(apiErrorMessage(error, `Could not ${action} deployment`))
     }
   }
+
+  let emptyMessage = 'No deployments recorded'
+  if (source === 'loading') emptyMessage = 'Loading deployments…'
+  if (source === 'unavailable') emptyMessage = 'Deployments are unavailable'
 
   const columns = [
     { key: 'name', header: 'Deployment name', render: (row) => <span className="font-medium text-slate-100">{row.name}</span> },
@@ -82,7 +86,7 @@ export default function Deployments() {
         <CardHeader title="Release inventory" />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
-          <Table columns={columns} data={rows} emptyMessage={source === 'loading' ? 'Loading deployments…' : source === 'unavailable' ? 'Deployments are unavailable' : 'No deployments recorded'} />
+          <Table columns={columns} data={rows} emptyMessage={emptyMessage} />
         </CardContent>
       </Card>
       <Card>

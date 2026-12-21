@@ -56,12 +56,26 @@ export function Breakdown({ items, label }) {
   )
 }
 
-export function DataSource({ source }) {
+const connectedSources = {
+  live: 'Connected',
+  prometheus: 'Prometheus',
+  api: 'Connected',
+  connected: 'Connected',
+}
+
+function describeSource(source) {
   const value = String(source || 'loading').toLowerCase()
-  const live = ['live', 'prometheus', 'api', 'connected'].includes(value)
-  const sample = /mock|sample|fallback|demo/.test(value)
-  const label = live ? (value === 'prometheus' ? 'Prometheus' : 'Connected') : sample ? (value === 'fallback' ? 'Fallback data' : 'Sample data') : value === 'loading' ? 'Loading' : value === 'unavailable' ? 'Unavailable' : source || 'Loading'
-  return <span className="dashboard-source" data-source={live ? 'live' : sample ? 'sample' : 'other'} role="status"><i aria-hidden="true" />{label}</span>
+  if (Object.hasOwn(connectedSources, value)) return { kind: 'live', label: connectedSources[value] }
+  if (value === 'fallback') return { kind: 'sample', label: 'Fallback data' }
+  if (/mock|sample|fallback|demo/.test(value)) return { kind: 'sample', label: 'Sample data' }
+  if (value === 'unavailable') return { kind: 'other', label: 'Unavailable' }
+  if (value === 'loading') return { kind: 'other', label: 'Loading' }
+  return { kind: 'other', label: source }
+}
+
+export function DataSource({ source }) {
+  const { kind, label } = describeSource(source)
+  return <output className="dashboard-source" data-source={kind}><i aria-hidden="true" />{label}</output>
 }
 
 export function DashboardLinks({ links, label = 'Quick actions' }) {

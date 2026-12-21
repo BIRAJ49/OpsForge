@@ -5,6 +5,13 @@ import { MotionGlobalConfig } from 'framer-motion'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WorkspaceLayout } from '../src/components/layout/Sidebar'
+import { DataSource } from '../src/components/ui/DashboardPanels'
+import Kubernetes from '../src/pages/Kubernetes'
+import Monitoring from '../src/pages/Monitoring'
+import Overview from '../src/pages/Overview'
+import Deployments from '../src/pages/Deployments'
+import Security from '../src/pages/Security'
+import { api } from '../src/services/api'
 import { WorkloadMap } from '../src/components/ui/WorkloadMap'
 import { podTone, workloadCounts } from '../src/utils/workloadStatus'
 import { mergeMetricSeries } from '../src/utils/metricSeries'
@@ -15,7 +22,8 @@ const pods = [
   { name: 'cache', namespace: 'development', status: 'Pending', restarts: 0 },
 ]
 
-function Location() { return createElement('output', {}, useLocation().pathname) }
+function Location() { return createElement('output', { className: 'test-location' }, useLocation().pathname) }
+const response = (data) => ({ data: { data } })
 
 describe('workspace interactions', () => {
   let root, container
@@ -30,6 +38,7 @@ describe('workspace interactions', () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     MotionGlobalConfig.skipAnimations = skipAnimations
   })
@@ -44,6 +53,18 @@ describe('workspace interactions', () => {
     await act(async () => element.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, ...options })))
   }
 
+  function byButton(text) {
+    return [...container.querySelectorAll('button')].find(node => node.textContent.trim() === text)
+  }
+
+  async function type(input, value) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    await act(async () => {
+      setter.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
   it('opens a role-specific workspace command palette and navigates by keyboard', async () => {
     await render(createElement(WorkspaceLayout, { user: { role: 'USER', name: 'Developer' } }, createElement(Location)))
     await key(window, 'k', { ctrlKey: true })
@@ -54,7 +75,7 @@ describe('workspace interactions', () => {
     await key(dialog.querySelector('input'), 'ArrowDown')
     await key(dialog.querySelector('input'), 'Enter')
     expect(dialog.open).toBe(false)
-    expect(container.querySelector('output').textContent).toBe('/generate')
+    expect(container.querySelector('.test-location').textContent).toBe('/generate')
     await click(container.querySelector('.workspace-collapse'))
     expect(container.querySelector('.workspace-shell').classList.contains('is-compact')).toBe(true)
   })
@@ -92,6 +113,141 @@ describe('workspace interactions', () => {
     await click(container.querySelector('.workload-tile'))
     expect(container.querySelector('.workload-inspector button')).toBeNull()
   })
+  it('supports command filtering, empty results, wrapping keyboard selection and closing via shortcut', async () => {
+    await render(createElement(WorkspaceLayout, { user: { role: 'USER', name: 'Developer' } }, createElement(Location)))
+    await click(container.querySelector('.workspace-command-trigger'))
+    const dialog = container.querySelector('.workspace-command')
+    const input = dialog.querySelector('input')
+    await type(input, 'not a workspace destination')
+    expect(dialog.querySelectorAll('[role="option"]')).toHaveLength(0)
+    expect(dialog.textContent).toContain('No matching pages')
+    await key(input, 'Enter')
+    expect(dialog.open).toBe(true)
+    await type(input, 'kubernetes')
+    const option = dialog.querySelector('[role="option"]')
+    expect(option.textContent).toContain('Kubernetes')
+    await key(input, 'ArrowUp')
+    expect(option.getAttribute('aria-selected')).toBe('true')
+    await click(option)
+    expect(container.querySelector('.test-location').textContent).toBe('/app/kubernetes')
+    await key(window, 'k', { metaKey: true })
+    await key(window, 'k', { metaKey: true })
+    expect(dialog.open).toBe(false)
+  })
+
+  it.each([
+    ['prometheus', 'Prometheus', 'live'],
+    ['api', 'Connected', 'live'],
+    ['fallback', 'Fallback data', 'sample'],
+    ['mock_fallback', 'Sample data', 'sample'],
+    ['unavailable', 'Unavailable', 'other'],
+    [undefined, 'Loading', 'other'],
+    ['unknown', 'unknown', 'other'],
+  ])('renders source %s with the correct label and status', async (source, label, kind) => {
+    await render(createElement(DataSource, { source }))
+    const indicator = container.querySelector('output.dashboard-source')
+    expect(indicator.textContent).toBe(label)
+    expect(indicator.dataset.source).toBe(kind)
+  })
+
+  it('displays an empty inventory while loading, then clearly limits a large inventory', async () => {
+    await render(createElement(WorkloadMap, { pods: [], source: 'loading' }))
+    expect(container.textContent).toContain('Loading pod inventory')
+    await render(createElement(WorkloadMap, { pods: [], source: 'live' }))
+    expect(container.textContent).toContain('No pods in this namespace')
+    const many = Array.from({ length: 75 }, (_, i) => ({ name: 'worker-' + i, namespace: 'dev', status: 'Running', ready: '1/1' }))
+    await render(createElement(WorkloadMap, { pods: many, source: 'live' }))
+    expect(container.querySelectorAll('.workload-tile')).toHaveLength(72)
+    expect(container.textContent).toContain('Showing 72 of 75')
+    await click(container.querySelector('.workload-tile'))
+    expect(container.querySelector('.workload-inspector').textContent).toContain('1/1 ready')
+  })
+
+  it('shows live cluster data and rejects diagnostic data from a mismatched namespace', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Production' }])
+      if (path.endsWith('/logs')) return response({ namespace: 'wrong-namespace', logs: ['do-not-display'] })
+      if (path.endsWith('/events')) return response({ namespace: 'wrong-namespace', events: [{ message: 'do-not-display' }] })
+      if (path === '/kubernetes/pods') return response({ status: 'live', items: pods })
+      return response({ status: 'live', items: [] })
+    })
+    await render(createElement(Kubernetes))
+    expect(container.querySelector('.dashboard-source').textContent).toBe('Connected')
+    expect(container.querySelectorAll('.workload-tile')).toHaveLength(3)
+    await click(container.querySelector('.workload-tile'))
+    await click(container.querySelector('.workload-inspector button'))
+    expect(get).toHaveBeenCalledWith('/kubernetes/pods/api/logs')
+    expect(container.textContent).toContain('No logs were displayed')
+    expect(container.textContent).not.toContain('do-not-display')
+    await click(container.querySelector('[aria-label="Close dialog"]'))
+    await click(byButton('Events'))
+    expect(get).toHaveBeenCalledWith('/kubernetes/pods/api/events')
+    expect(container.textContent).toContain('No events were displayed')
+    expect(container.textContent).not.toContain('do-not-display')
+    await click(container.querySelector('[aria-label="Close dialog"]'))
+
+    get.mockImplementation(async path => {
+      if (path.endsWith('/logs')) return response({ namespace: 'production', logs: ['ready to serve'] })
+      if (path.endsWith('/events')) return response({ namespace: 'production', events: [{ reason: 'Started', message: 'container running' }] })
+      return response([])
+    })
+    await click(byButton('Logs'))
+    expect(container.textContent).toContain('ready to serve')
+    await click(container.querySelector('[aria-label="Close dialog"]'))
+    await click(byButton('Events'))
+    expect(container.textContent).toContain('container running')
+  })
+
+  it('labels fallback Kubernetes inventory and disables pod diagnostic actions', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'))
+    await render(createElement(Kubernetes))
+    expect(container.querySelector('.dashboard-source').textContent).toBe('Sample data')
+    expect(byButton('Logs').disabled).toBe(true)
+    expect(byButton('Events').disabled).toBe(true)
+  })
+
+  it('shows unavailable metrics rather than fabricated values when monitoring fails', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'))
+    await render(createElement(Monitoring))
+    expect(container.querySelector('.dashboard-source').textContent).toBe('Unavailable')
+    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['—', '—', '—', '—'])
+    expect(container.querySelector('.monitoring-restart-summary strong').textContent).toBe('—')
+    await render(createElement(Overview))
+    expect(container.querySelector('.dashboard-source').textContent).toBe('Unavailable')
+    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(Array(8).fill('—'))
+  })
+
+  it('shows only recorded deployment events and puts the most recent first', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 1, name: 'Checkout' }] : [
+      { id: 2, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },
+      { id: 3, image_name: 'checkout', image_tag: 'newer', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-20T00:00:00Z' },
+      { id: 4, image_name: 'checkout', image_tag: 'pending', environment: 'prod', status: 'pending', replicas: 1 },
+    ]))
+    await render(createElement(Deployments))
+    const events = [...container.querySelectorAll('.dashboard-activity li')]
+    expect(events).toHaveLength(2)
+    expect(events[0].textContent).toContain('checkout:newer')
+    expect(events[1].textContent).toContain('checkout:older')
+    expect(container.querySelector('a[href="/app/logs"]')).toBeTruthy()
+    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['3', '2', '2'])
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response({}))
+    await click(byButton('Restart'))
+    expect(post).toHaveBeenCalledWith('/deployments/3/restart')
+    expect(container.textContent).toContain('restart requested for Checkout')
+  })
+
+  it('shows security findings from actual scans and updates them after running a scan', async () => {
+    const scan = { id: 1, project_id: 7, scan_type: 'image', status: 'completed', critical_count: 0, high_count: 1, medium_count: 2, low_count: 3 }
+    vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 7, name: 'Checkout' }] : [scan]))
+    vi.spyOn(api, 'post').mockResolvedValue(response({ ...scan, id: 2, critical_count: 2 }))
+    await render(createElement(Security))
+    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['1', '6', '0', '1'])
+    const scanButton = [...container.querySelectorAll('button')].find(node => /scan/i.test(node.textContent))
+    await click(scanButton)
+    expect(container.textContent).toContain('Trivy scan completed')
+    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['2', '14', '2', '2'])
+  })
+
 })
 
 describe('dashboard metric normalization', () => {
@@ -111,5 +267,6 @@ describe('dashboard metric normalization', () => {
     expect(result[0]).toMatchObject({ cpu: 24 })
     expect(result[0].memory).toBeUndefined()
     expect(result[1]).toMatchObject({ cpu: 0, memory: 63 })
+    expect(mergeMetricSeries({ cpu: [{ timestamp: 'invalid', value: 5 }, { timestamp: t1 }], memory: null })).toEqual([{ time: expect.any(String), cpu: null }])
   })
 })

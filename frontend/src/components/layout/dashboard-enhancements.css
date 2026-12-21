@@ -40,8 +40,8 @@
 .workspace-command-close { display: grid; width: 2rem; height: 2rem; flex: none; place-items: center; border-radius: 5px; color: var(--forge-muted); }
 .workspace-command-close:hover { background: #e8eef4; }
 .workspace-command-results { padding: .5rem; overflow-y: auto; min-height: 0; }
-.workspace-command-results > li:not(.workspace-command-empty) { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding: .65rem .8rem; cursor: pointer; border-radius: 6px; }
-.workspace-command-results > li[aria-selected="true"] { color: #12486d; background: #e5eff7; }
+.workspace-command-results > button { display: grid; width: 100%; text-align: left; grid-template-columns: 1.5rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding: .65rem .8rem; cursor: pointer; border-radius: 6px; }
+.workspace-command-results > button[aria-selected="true"] { color: #12486d; background: #e5eff7; }
 .workspace-command-results strong { display: block; font-size: .9375rem; font-weight: 640; }
 .workspace-command-results small { display: block; font-size: .75rem; color: #526a80; }
 .workspace-command-empty { padding: 1.3rem; text-align: center; color: var(--forge-muted); }
@@ -118,7 +118,7 @@
 .workload-toolbar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:end; gap:.6rem; }
 .workload-toolbar label { display:grid; gap:.2rem; color:var(--forge-muted); font-size:.8125rem; font-weight:600; }
 .workload-toolbar select { min-height:2.5rem; width:min(100%,17rem); padding:.5rem 2rem .5rem .7rem; border:1px solid var(--forge-field-border); border-radius:6px; background-color:white; color:var(--forge-text); }
-.workload-toggle { display:flex; gap:.2rem; border:1px solid var(--forge-rule); border-radius:7px; padding:.2rem; background:#edf2f6; }
+.workload-toggle { min-width:0; display:flex; gap:.2rem; border:1px solid var(--forge-rule); border-radius:7px; padding:.2rem; background:#edf2f6; }
 .workload-toggle button { display:flex; align-items:center; justify-content:center; gap:.3rem; border-radius:5px; padding:.4rem .75rem; font-size:.875rem; font-weight:620; color:var(--forge-muted); }
 .workload-toggle button[aria-pressed="true"] { background:white; color:#1a527c; box-shadow:0 1px 4px rgb(3 32 61 / .13); }
 .workload-map .dashboard-breakdown { padding:1rem 0; }

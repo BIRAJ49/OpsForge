@@ -38,7 +38,7 @@ export function WorkspaceCommandMenu({ items }) {
     if (!item) return
     dialog.current?.close()
     setOpen(false)
-    navigate(item.path)
+    void navigate(item.path)
   }
 
   function onKeyDown(event) {
@@ -67,14 +67,14 @@ export function WorkspaceCommandMenu({ items }) {
           <input ref={search} role="combobox" aria-label="Find a page or action" aria-autocomplete="list" aria-expanded={open} aria-controls={id} aria-activedescendant={selected >= 0 ? id + '-item-' + selected : undefined} value={query} onChange={(event) => { setQuery(event.target.value); setActive(0) }} onKeyDown={onKeyDown} placeholder="Find a page or action…" />
           <button type="button" className="workspace-command-close" aria-label="Close search" onClick={() => dialog.current?.close()}><X size={19} aria-hidden="true" /></button>
         </div>
-        <ul className="workspace-command-results custom-scrollbar" id={id} role="listbox" aria-label="Workspace destinations">
+        <div className="workspace-command-results custom-scrollbar" id={id} role="listbox" aria-label="Workspace destinations">
           {matches.map((item, index) => (
-            <li id={id + '-item-' + index} key={item.path} role="option" aria-selected={selected === index} onClick={() => choose(item)} onPointerMove={() => setActive(index)}>
+            <button type="button" tabIndex={-1} id={id + '-item-' + index} key={item.path} role="option" aria-selected={selected === index} onClick={() => choose(item)} onPointerMove={() => setActive(index)}>
               <item.icon size={18} strokeWidth={1.8} aria-hidden="true" /><span><strong>{item.name}</strong><small>{item.group}</small></span>{selected === index && <CornerDownLeft size={16} aria-hidden="true" />}
-            </li>
+            </button>
           ))}
-          {!matches.length && <li className="workspace-command-empty" role="presentation">No matching pages</li>}
-        </ul>
+        </div>
+        {!matches.length && <p className="workspace-command-empty">No matching pages</p>}
         <div className="workspace-command-footer"><span><ArrowUp size={13} /><ArrowDown size={13} /> Navigate</span><span><CornerDownLeft size={14} /> Open</span><span><kbd>Esc</kbd> Close</span></div>
       </dialog>
     </>

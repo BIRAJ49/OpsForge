@@ -1,8 +1,8 @@
 import { Canvas, useThree } from '@react-three/fiber'
-import { useEffect } from 'react'
+import { createElement, useEffect } from 'react'
 import { POD_COLORS, podKey, podTone } from '../../utils/workloadStatus'
 
-function PodGrid({ pods, selected, onSelect }) {
+export function PodGrid({ pods, selected, onSelect }) {
   const size = useThree((state) => state.size)
   const get = useThree((state) => state.get)
   const columns = Math.max(1, Math.ceil(Math.sqrt(pods.length)))
@@ -14,29 +14,32 @@ function PodGrid({ pods, selected, onSelect }) {
     camera.updateProjectionMatrix()
     invalidate()
   }, [get, size.width, size.height, columns, rows])
-  return (
-    <>
-      <ambientLight intensity={1.55} />
-      <directionalLight position={[5, 9, 4]} intensity={2.2} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.08, 0]}>
-        <planeGeometry args={[columns + 0.5, rows + 0.5]} />
-        <meshStandardMaterial color="#e3eaf0" roughness={0.9} />
-      </mesh>
-      {pods.map((pod, index) => {
-        const key = podKey(pod)
-        const active = selected === key
-        return (
-          <group key={key} position={[(index % columns) - (columns - 1) / 2, 0, Math.floor(index / columns) - (rows - 1) / 2]}>
-            <mesh position={[0, active ? 0.58 : 0.38, 0]} onClick={(event) => { event.stopPropagation(); onSelect(pod) }}>
-              <boxGeometry args={[0.74, active ? 0.95 : 0.56, 0.74]} />
-              <meshStandardMaterial color={POD_COLORS[podTone(pod.status)]} roughness={0.54} metalness={0.12} />
-            </mesh>
-            {active && <mesh position={[0, 0.015, 0]}><boxGeometry args={[0.9, 0.045, 0.9]} /><meshStandardMaterial color="#123e65" /></mesh>}
-          </group>
-        )
-      })}
-    </>
+  // These elements are Three.js scene objects created by React Three Fiber's
+  // custom renderer, not DOM elements. Their props configure the 3D objects.
+  const light = createElement('ambientLight', { intensity: 1.55, key: 'ambient' })
+  const directional = createElement('directionalLight', { position: [5, 9, 4], intensity: 2.2, key: 'directional' })
+  const ground = createElement('mesh', { rotation: [-Math.PI / 2, 0, 0], position: [0, -0.08, 0], key: 'ground' },
+    createElement('planeGeometry', { args: [columns + 0.5, rows + 0.5] }),
+    createElement('meshStandardMaterial', { color: '#e3eaf0', roughness: 0.9 }),
   )
+  const workloadMeshes = pods.map((pod, index) => {
+    const key = podKey(pod)
+    const active = selected === key
+    const position = [(index % columns) - (columns - 1) / 2, 0, Math.floor(index / columns) - (rows - 1) / 2]
+    const box = createElement('mesh', {
+      position: [0, active ? 0.58 : 0.38, 0],
+      onClick: (event) => { event.stopPropagation(); onSelect(pod) },
+    },
+      createElement('boxGeometry', { args: [0.74, active ? 0.95 : 0.56, 0.74] }),
+      createElement('meshStandardMaterial', { color: POD_COLORS[podTone(pod.status)], roughness: 0.54, metalness: 0.12 }),
+    )
+    const highlight = active && createElement('mesh', { position: [0, 0.015, 0] },
+      createElement('boxGeometry', { args: [0.9, 0.045, 0.9] }),
+      createElement('meshStandardMaterial', { color: '#123e65' }),
+    )
+    return createElement('group', { key, position }, box, highlight)
+  })
+  return [light, directional, ground, ...workloadMeshes]
 }
 
 export default function WorkloadScene({ pods, selected, onSelect }) {
