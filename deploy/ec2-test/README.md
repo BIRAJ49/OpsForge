@@ -1,5 +1,7 @@
 # Deploy OpsForge to the EC2 test instance
 
+> Historical setup only. The original test instance was retired. Use the [dedicated EC2 staging deployment](../ec2-staging/README.md) for current releases.
+
 Pull requests use the required **CI and security gate**. It covers lint, frontend and backend tests, migration checks, build and image scans, dependency and secret scans, SonarQube, and the EC2 Compose and command configuration. **Build and stage release** publishes the verified images from `main`. **Deploy to EC2 test** takes a published commit SHA and runs manually from `dev`. It verifies both image attestations before contacting AWS.
 
 ## Prepare the test instance

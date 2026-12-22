@@ -1,0 +1,56 @@
+schemaVersion: '2.2'
+description: Apply a verified OpsForge release to the dedicated staging EC2 server.
+parameters:
+  ReleaseSha:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^[0-9a-f]{40}$'
+  BackendDigest:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^sha256:[0-9a-f]{64}$'
+  FrontendDigest:
+    type: String
+    interpolationType: ENV_VAR
+    allowedPattern: '^sha256:[0-9a-f]{64}$'
+mainSteps:
+  - action: aws:runShellScript
+    name: deployStaging
+    precondition:
+      StringEquals: [platformType, Linux]
+    inputs:
+      timeoutSeconds: '720'
+      runCommand:
+        - |
+          #!/bin/bash
+          set -euo pipefail
+          [[ "${SSM_ReleaseSha:?}" =~ ^[0-9a-f]{40}$ &&
+             "${SSM_BackendDigest:?}" =~ ^sha256:[0-9a-f]{64}$ &&
+             "${SSM_FrontendDigest:?}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          cd /opt/opsforge-staging
+          umask 077
+          exec 9> deploy.lock
+          flock -n 9
+          export BACKEND_IMAGE="ghcr.io/biraj49/opsforge-backend@${SSM_BackendDigest}"
+          export FRONTEND_IMAGE="ghcr.io/biraj49/opsforge-frontend@${SSM_FrontendDigest}"
+          compose=(docker compose --project-name opsforge-staging -f compose.yml)
+          "${compose[@]}" pull migrate backend frontend
+          "${compose[@]}" up -d --no-build --wait --wait-timeout 240
+          curl --fail --silent --show-error --max-time 10 \
+            --retry 3 --retry-all-errors http://127.0.0.1:8080/api/health/ready
+          # Persist only the two image references; keep all credentials and config.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          path = Path(".env")
+          replacements = {key: os.environ[key] for key in ("BACKEND_IMAGE", "FRONTEND_IMAGE")}
+          lines = [line for line in path.read_text().splitlines()
+                   if line.partition("=")[0].strip() not in replacements]
+          lines += [f"{key}={value}" for key, value in replacements.items()]
+          tmp = Path(".env.release.tmp")
+          tmp.write_text("\n".join(lines) + "\n")
+          tmp.chmod(0o600)
+          tmp.replace(path)
+          PY
+          printf '%s\n' "$SSM_ReleaseSha" > deployed-release.tmp
+          mv -f deployed-release.tmp deployed-release

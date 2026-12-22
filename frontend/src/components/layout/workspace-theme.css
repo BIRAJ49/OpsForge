@@ -298,6 +298,44 @@
 .public-shell--auth .auth-form .forge-field { background: #111216; min-height: 2.85rem; }
 .public-shell--auth .auth-form .forge-button--primary { min-height: 3rem; }
 .public-shell--auth .auth-form .forge-field:focus-visible { border-color: var(--forge-primary); }
+.public-shell--auth .auth-login-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .15rem .9rem;
+  margin-top: 1.4rem;
+  padding-top: .65rem;
+  border-top: 1px solid var(--forge-rule);
+  color: var(--forge-muted);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.public-shell--auth .auth-login-register {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 .35rem;
+}
+.public-shell--auth .auth-login-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border-radius: 4px;
+  color: var(--forge-accent);
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.public-shell--auth .auth-login-link--recovery { color: var(--forge-muted); font-weight: 500; }
+.public-shell--auth .auth-login-link:hover { color: var(--forge-accent-hover); text-decoration: underline; }
+.public-shell--auth .auth-login-link:focus-visible { outline: 2px solid var(--forge-focus); outline-offset: 3px; }
+@media (max-width: 31rem) {
+  .public-shell--auth .auth-login-actions { justify-content: center; gap: 0 .75rem; }
+  .public-shell--auth .auth-login-register { justify-content: center; }
+}
+
 @media (max-width: 51.99rem) {
   .public-shell--auth .auth-layout { width: min(100%, 31rem); }
   .public-shell--auth .public-content { padding-block: 1.75rem; }

@@ -18,7 +18,7 @@ The protected main release builds, scans, and attests the images. When productio
 1. Register [run-command.yml](run-command.yml) as a Systems Manager Command document named `OpsForge-DeployEc2Production` in the EC2 region. Use SSM Agent 3.3.2746.0 or newer for environment interpolation of command parameters.
 2. Restrict the GitHub `production` environment to the protected `main` branch. Set `EC2_PRODUCTION_INSTANCE_ID`, `EC2_PRODUCTION_AWS_REGION`, `EC2_PRODUCTION_ROLE_ARN`, and `OPSFORGE_PRODUCTION_URL`.
 3. Scope the AWS role's GitHub OIDC trust to this repository's `production` environment. Grant `ssm:SendCommand` on the exact production instance and deployment document, and `ssm:ListCommandInvocations` in the production region.
-4. After configuring and verifying the origin and Cloudflare tunnel, set the repository variable `ENABLE_EC2_PRODUCTION_DEPLOYMENT` to `true`. A successful release from main will deploy to the server. Run the existing release workflow from main to start the first rollout manually.
+4. After configuring and verifying the origin and Cloudflare tunnel, set the repository variable `ENABLE_EC2_PRODUCTION_DEPLOYMENT` to `true`. Merge a successful staging release into main via a merge commit. The **Promote verified staging release to production** workflow checks the exact staging source tree, successful deployment manifest and signed digests, then deploys the identical images to production. A manual rerun from main promotes only that verified staging release; it never rebuilds.
 
 [GitHub OIDC setup](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) · [SSM document requirements](https://docs.aws.amazon.com/systems-manager/latest/userguide/documents.html)
 

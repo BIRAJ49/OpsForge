@@ -115,6 +115,8 @@ OpsForge shows Kubernetes, logs, security, incidents, and healing actions
 
 ## CI/CD
 
+**EC2 release flow:** feature branches → `dev` → `staging` → `main`. Deploy and manually validate staging before promoting the exact signed image digests to production. See [the EC2 staging promotion guide](deploy/ec2-staging/README.md).
+
 OpsForge has a GitHub Actions workflow for this repo:
 
 - Runs backend tests
