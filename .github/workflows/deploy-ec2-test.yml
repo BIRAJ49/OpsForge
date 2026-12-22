@@ -75,6 +75,7 @@ jobs:
       group: opsforge-ec2-staging
       cancel-in-progress: false
     permissions:
+      contents: read
       id-token: write
     env:
       INSTANCE_ID: ${{ vars.EC2_STAGING_INSTANCE_ID }}
@@ -94,6 +95,9 @@ jobs:
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ vars.EC2_STAGING_ROLE_ARN }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Wait for Argo CD and verify readiness
         env:
           RELEASE_SHA: ${{ inputs.release_sha }}
@@ -116,9 +120,12 @@ jobs:
               --query 'CommandInvocations[0].Status' --output text)
             case "$status" in
               Success)
-                curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 15 "$PUBLIC_URL/api/health/ready" | jq -e '.data.status == "ready"' >/dev/null
-                printf 'Deployed %s\n\n- Backend %s\n- Frontend %s\n' \
-                  "$RELEASE_SHA" "$BACKEND_DIGEST" "$FRONTEND_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+                public_probe=$(.github/scripts/staging-public-probe.sh "$PUBLIC_URL")
+                printf 'Origin verified for %s\n\n- Backend %s\n- Frontend %s\n- Public edge probe: %s\n' \
+                  "$RELEASE_SHA" "$BACKEND_DIGEST" "$FRONTEND_DIGEST" "$public_probe" >> "$GITHUB_STEP_SUMMARY"
+                if [[ "$public_probe" == cloudflare_challenge ]]; then
+                  echo "::warning::Cloudflare challenged the probe; public readiness is not verified. Manually test staging before production promotion."
+                fi
                 exit 0
                 ;;
               None|Pending|InProgress|Delayed|Cancelling)

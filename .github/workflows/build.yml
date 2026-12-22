@@ -408,7 +408,11 @@ jobs:
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ vars.EC2_STAGING_ROLE_ARN }}
-      - name: Wait for Argo CD reconciliation and verify the public URL
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify Argo CD, exact images, origin readiness and public edge signal
+        id: verify_staging
         env:
           BACKEND_DIGEST: ${{ needs.publish.outputs.backend_digest }}
           FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend_digest }}
@@ -426,8 +430,12 @@ jobs:
               --instance-id "$INSTANCE_ID" --query 'CommandInvocations[0].Status' --output text)
             case "$status" in
               Success)
-                curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 15 "$PUBLIC_URL/api/health/ready" | jq -e '.data.status == "ready"' >/dev/null
-                printf 'Staging release %s is ready at %s\n' "$GITHUB_SHA" "$PUBLIC_URL" >> "$GITHUB_STEP_SUMMARY"
+                public_probe=$(.github/scripts/staging-public-probe.sh "$PUBLIC_URL")
+                echo "public_probe=$public_probe" >> "$GITHUB_OUTPUT"
+                printf 'Staging release %s: Argo, exact pod images and origin readiness verified.\n\nPublic edge probe: %s\n' "$GITHUB_SHA" "$public_probe" >> "$GITHUB_STEP_SUMMARY"
+                if [[ "$public_probe" == cloudflare_challenge ]]; then
+                  echo "::warning::Cloudflare challenged the probe; public readiness is not verified. Manually test staging before production promotion."
+                fi
                 exit 0
                 ;;
               None|Pending|InProgress|Delayed|Cancelling)
@@ -442,19 +450,17 @@ jobs:
           echo "Timed out waiting for SSM command $command_id. See Run Command history." >&2
           exit 1
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
       - name: Record the deployed immutable release
         env:
           BACKEND_DIGEST: ${{ needs.publish.outputs.backend_digest }}
           FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend_digest }}
+          PUBLIC_PROBE: ${{ steps.verify_staging.outputs.public_probe }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           jq -n --arg sha "$GITHUB_SHA" --arg tree "$(git rev-parse "HEAD^{tree}")" \
             --arg backend "$BACKEND_DIGEST" --arg frontend "$FRONTEND_DIGEST" \
-            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            '{release_sha:$sha,source_tree:$tree,backend_digest:$backend,frontend_digest:$frontend,run_id:$run,run_attempt:$attempt}' > release.json
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg public_probe "$PUBLIC_PROBE" \
+            '{release_sha:$sha,source_tree:$tree,backend_digest:$backend,frontend_digest:$frontend,run_id:$run,run_attempt:$attempt,origin_verified:true,public_probe:$public_probe}' > release.json
       - name: Upload staging release manifest
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

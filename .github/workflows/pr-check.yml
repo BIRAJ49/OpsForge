@@ -214,8 +214,9 @@ jobs:
             -color .github/workflows/*.yml deploy/gitops-workflow-template.yml
       - name: Test the immutable staging promotion gate
         run: |
-          shellcheck .github/scripts/staging-release.sh .github/scripts/test-staging-release.sh
+          shellcheck .github/scripts/staging-release.sh .github/scripts/test-staging-release.sh .github/scripts/staging-public-probe.sh .github/scripts/test-staging-public-probe.sh
           .github/scripts/test-staging-release.sh
+          .github/scripts/test-staging-public-probe.sh
       - name: Validate EC2 deployment configuration
         shell: bash
         env:
