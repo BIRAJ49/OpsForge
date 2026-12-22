@@ -35,7 +35,12 @@ case "$*" in
     [[ "$TEST_MODE" != mismatch ]] || tree=incorrect
     digest="sha256:$(printf 'a%.0s' {1..64})"
     [[ "$TEST_MODE" != invalid_digest ]] || digest=latest
-    jq -n --arg sha "$TEST_SHA" --arg tree "$tree" --arg digest "$digest" '{release_sha:$sha,source_tree:$tree,run_id:"42",run_attempt:"1",backend_digest:$digest,frontend_digest:$digest}' > "$dest/release.json"
+    origin=true
+    [[ "$TEST_MODE" != origin_failed ]] || origin=false
+    public=ready
+    [[ "$TEST_MODE" != challenge ]] || public=cloudflare_challenge
+    [[ "$TEST_MODE" != unknown_probe ]] || public=unknown
+    jq -n --arg sha "$TEST_SHA" --arg tree "$tree" --arg digest "$digest" --argjson origin "$origin" --arg public "$public" '{release_sha:$sha,source_tree:$tree,run_id:"42",run_attempt:"1",backend_digest:$digest,frontend_digest:$digest,origin_verified:$origin,public_probe:$public}' > "$dest/release.json"
     ;;
   *) exit 2 ;;
 esac
@@ -43,10 +48,11 @@ MOCK
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
 TEST_MODE=success "$root/.github/scripts/staging-release.sh" "$TEST_SHA" "$tmp/success"
-for mode in failed skipped expired mismatch invalid_digest; do
+TEST_MODE=challenge "$root/.github/scripts/staging-release.sh" "$TEST_SHA" "$tmp/challenge"
+for mode in failed skipped expired mismatch invalid_digest origin_failed unknown_probe; do
   if TEST_MODE="$mode" "$root/.github/scripts/staging-release.sh" "$TEST_SHA" "$tmp/$mode"; then
     echo "Unexpected promotion success: $mode" >&2
     exit 1
   fi
 done
-echo "Staging promotion tests passed (valid release and five rejection cases)."
+echo "Staging promotion tests passed (two valid outcomes and seven rejection cases)."

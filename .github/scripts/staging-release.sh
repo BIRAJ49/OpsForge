@@ -22,10 +22,15 @@ while IFS=$'\t' read -r run attempt; do
   jq -e --arg sha "$candidate" --arg tree "$tree" --arg run "$run" --arg attempt "$attempt" '
     .release_sha == $sha and .source_tree == $tree and
     .run_id == $run and .run_attempt == $attempt and
+    .origin_verified == true and
+    (.public_probe == "ready" or .public_probe == "cloudflare_challenge") and
     (.backend_digest | test("^sha256:[0-9a-f]{64}$")) and
     (.frontend_digest | test("^sha256:[0-9a-f]{64}$"))
   ' "$destination/release.json" >/dev/null
   echo "Verified successful staging deployment: $candidate (run $run, attempt $attempt)"
+  if [[ "$(jq -r '.public_probe' "$destination/release.json")" == cloudflare_challenge ]]; then
+    echo "::warning::Origin and immutable images verified; Cloudflare challenged the public probe. Independently verify public readiness before merging to production."
+  fi
   exit 0
 done < <(jq -r --arg sha "$candidate" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == "staging" and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.created_at, .id) | reverse | first // empty | select(.conclusion == "success") | [.id, .run_attempt] | @tsv' <<<"$runs")
 echo "No successful staging deployment and unexpired release manifest for $candidate. Run staging CI and deploy before promoting." >&2
