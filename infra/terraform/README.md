@@ -5,6 +5,13 @@ single-node production design: a node or Availability Zone outage interrupts
 the service even though retained storage and cross-region backups improve
 recovery.
 
+**Scope:** this is the hardened K3s root. It does not provision the current
+lean staging profile, Compose production host or dataset collector. The
+example regions (`us-east-1` and `us-west-2`) are defaults, not evidence of
+where any live instance resides. Use the approved root's actual region, state
+and profile for every command. See [platform](../../docs/production-platform.md)
+and [cost controls](../../docs/production-costs.md).
+
 ## Safety boundary
 
 Terraform does not apply automatically. The default configuration fails its
@@ -228,17 +235,14 @@ terraform -chdir=infra/terraform show tfplan
 
 The default `m7i.2xlarge`, storage, monitoring, backups, and cross-region copies
 are not compatible with the old $50 budget. The example uses $450 as a
-conservative alert threshold; review the current AWS calculator for the chosen
-region. A lower threshold requires an explicit budget acknowledgement.
+configurable alert threshold, not a price estimate or cap; review current costs for the chosen region. A lower threshold requires an explicit budget acknowledgement.
 
 ## Secrets and workload identity limitation
 
 Terraform creates only named Secrets Manager containers; it never creates
 secret versions or values. Populate them out-of-band. Each container has a
 KMS-encrypted replica in the disaster-recovery region. On self-managed K3s there
-is no native EKS IRSA. External Secrets and the local backup workloads therefore
-use the node instance profile/default AWS SDK credential chain. IMDSv2 is
-required and its hop limit is two so those pods can retrieve credentials. The
+is no native EKS IRSA. The External Secrets controller and host backup uploader use the scoped node instance profile/default AWS SDK credential chain. The PostgreSQL backup pod writes its dump to a PVC; the host uploader, not that pod, uploads it to S3. IMDSv2 is required and its hop limit is two to support the controller. The
 role is restricted to the seven exact `/opsforge/...` secret ARNs, four backup
 prefixes, and the one backup KMS key, but any compromised pod capable of reaching
 IMDS can obtain that same scoped role. NetworkPolicy/host firewall controls and
