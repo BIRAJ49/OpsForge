@@ -57,8 +57,13 @@ history to dev through a reviewed PR as described in [release process](release-p
 Protect the separate [OpsForge-GitOps](https://github.com/BIRAJ49/OpsForge-GitOps)
 `main` with equivalent review/force-push controls and exactly
 `GitOps policy gate` as its required GitOps check. The scoped GitHub App may
-update its promotion branch and open PRs, not approve/merge them or bypass
-protected main. GitOps validation is a distinct gate over Kubernetes desired
+update its promotion branch, open PRs and merge its own PRs. It is a
+pull-request-only bypass actor on the GitOps `main` ruleset and may skip the
+code-owner review in branch protection, never the required check. That check
+includes **Limit promotion App changes**, which fails any App PR that changes
+more than the two image digests of one overlay; production may only take the
+exact digests staging runs. The App has no Workflows permission, so it cannot
+edit that check. GitOps validation is a distinct gate over Kubernetes desired
 state.
 
 ## GitHub Actions permissions
@@ -112,7 +117,7 @@ logs. Clean legacy variables/tokens only after checking other operators do not
 use them; the old `ENABLE_GITOPS_PROMOTION` switch is not read.
 
 The GitHub App installation must be limited to the GitOps repository,
-Contents read/write and Pull requests read/write. No admin, Actions,
+Contents read/write and Pull requests read/write. No admin, Actions, Workflows,
 environment, secret or package-write permission. Sonar project key must match
 [`sonar-project.properties`](../sonar-project.properties). SonarQube scans PRs
 under the current plan; staging validates the original merge PR gate instead of
