@@ -62,7 +62,7 @@ function formatMetric(value, unit) {
   return value == null ? '—' : `${value}${unit}`
 }
 
-function buildOverviewSummary({ projects, incidents, scans, overview, source, loaded }) {
+function buildOverviewSummary({ projects, incidents, scans, overview, source, loaded, operator }) {
   const openIncidents = incidents.filter((incident) => incident.status !== 'resolved')
   const failedScans = scans.filter((scan) => scan.status !== 'completed')
   const securityIssues = scans.reduce((total, scan) => total + (scan.critical_count || 0) + (scan.high_count || 0) + (scan.medium_count || 0) + (scan.low_count || 0), 0)
@@ -74,16 +74,16 @@ function buildOverviewSummary({ projects, incidents, scans, overview, source, lo
     { label: 'Projects', value: loaded ? projects.length : '—', delta: projectDetail },
     { label: 'Deploy targets', value: loaded ? new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size : '—', delta: 'From saved projects' },
     { label: 'Open incidents', value: loaded ? openIncidents.length : '—', delta: loaded ? `${incidents.length} total incidents` : undefined },
-    { label: 'Active alerts', value: overview?.active_alerts ?? '—', delta: `Source: ${source}` },
+    { label: 'Active alerts', value: overview?.active_alerts ?? '—', delta: operator ? `Source: ${source}` : 'Latest project' },
     { label: 'Security issues', value: loaded ? securityIssues : '—', delta: loaded ? `${failedScans.length} incomplete scans` : undefined },
-    { label: 'CPU usage', value: formatMetric(overview?.cpu_usage, '%'), delta: 'Monitoring overview' },
-    { label: 'Memory usage', value: formatMetric(overview?.memory_usage, '%'), delta: 'Monitoring overview' },
-    { label: 'API latency', value: formatMetric(overview?.api_latency_ms, 'ms'), delta: overview?.request_rate == null ? undefined : `${overview.request_rate} req/min` },
+    { label: 'CPU usage', value: formatMetric(overview?.cpu_usage, operator ? '%' : ' cores'), delta: operator ? 'Cluster monitoring' : 'Latest project' },
+    { label: 'Memory usage', value: formatMetric(overview?.memory_usage, operator ? '%' : ' MiB'), delta: operator ? 'Cluster monitoring' : 'Latest project' },
+    operator ? { label: 'API latency', value: formatMetric(overview?.api_latency_ms, 'ms'), delta: overview?.request_rate == null ? undefined : `${overview.request_rate} req/min` } : { label: 'Container restarts (5m)', value: overview?.restarts ?? '—', delta: 'Latest project' },
   ]
 
 }
 
-export default function Overview() {
+export default function Overview({ user }) {
   const [overview, setOverview] = useState(null)
   const [metricData, setMetricData] = useState([])
   const [projects, setProjects] = useState([])
@@ -91,10 +91,34 @@ export default function Overview() {
   const [scans, setScans] = useState([])
   const [source, setSource] = useState('loading')
   const reduceMotion = useReducedMotion()
+  const operator = user?.role === 'ADMIN'
 
   useEffect(() => {
     async function loadOverview() {
       try {
+        if (!operator) {
+          const [projectResponse, incidentResponse, scanResponse] = await Promise.all([
+            api.get('/projects'), api.get('/incidents'), api.get('/security/scans'),
+          ])
+          const observedProjects = unwrap(projectResponse) || []
+          setProjects(observedProjects)
+          setIncidents(unwrap(incidentResponse) || [])
+          setScans(unwrap(scanResponse) || [])
+          setSource('api')
+          if (observedProjects[0]?.id) {
+            try {
+              const snapshot = unwrap(await api.get(`/monitoring/projects/${observedProjects[0].id}`))
+              const metrics = snapshot?.metrics || {}
+              const latest = name => metrics[name]?.data?.at(-1)?.value ?? null
+              setOverview({ cpu_usage: latest('cpu_cores'), memory_usage: latest('memory_mib'), restarts: latest('restarts'), active_alerts: snapshot?.alerts_mode === 'prometheus' ? snapshot.alerts.length : null })
+              setMetricData(mergeMetricSeries({ cpu: metrics.cpu_cores?.data }))
+            } catch {
+              setOverview(null)
+              setMetricData([])
+            }
+          }
+          return
+        }
         const [overviewResponse, cpuResponse, memoryResponse, requestResponse, projectResponse, incidentResponse, scanResponse] = await Promise.all([
           api.get('/monitoring/overview'),
           api.get('/monitoring/cpu'),
@@ -118,10 +142,10 @@ export default function Overview() {
       }
     }
     void loadOverview()
-  }, [])
+  }, [operator])
 
   const loaded = source !== 'loading' && source !== 'unavailable'
-  const summaryCards = buildOverviewSummary({ projects, incidents, scans, overview, source, loaded })
+  const summaryCards = buildOverviewSummary({ projects, incidents, scans, overview, source, loaded, operator })
 
   return (
     <div className="grid gap-6">
@@ -136,7 +160,7 @@ export default function Overview() {
       <StatStrip label="Workspace summary" loading={source === 'loading'}>
         {summaryCards.slice(0, 4).map((card) => <DashboardMetric key={card.label} label={card.label} value={card.value} detail={card.delta} loading={source === 'loading'} />)}
       </StatStrip>
-      <StatStrip label="Cluster summary" loading={source === 'loading'}>
+      <StatStrip label={operator ? 'Cluster summary' : 'Latest project summary'} loading={source === 'loading'}>
         {summaryCards.slice(4).map((card) => <DashboardMetric key={card.label} label={card.label} value={card.value} detail={card.delta} loading={source === 'loading'} />)}
       </StatStrip>
 
@@ -156,18 +180,18 @@ export default function Overview() {
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="CPU and memory usage" state={chartState(source, metricData.some(point => point.cpu != null || point.memory != null))} description="Reported cluster averages">
+        <ChartCard title={operator ? 'CPU and memory usage' : 'Project CPU usage'} state={chartState(source, metricData.some(point => point.cpu != null || point.memory != null))} description={operator ? 'Reported cluster averages' : `Latest project${projects[0] ? `: ${projects[0].name}` : ''}`}>
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart margin={{ top: 8, right: 24, bottom: 4, left: 4 }} data={metricData}>
               <SeriesGradient id="overview-cpu" color="var(--series-1)" />
               <SeriesGradient id="overview-memory" color="var(--series-2)" />
               <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--forge-rule)" />
               <XAxis dataKey="time" tickLine={false} axisLine={false} minTickGap={24} />
-              <YAxis width={48} tickLine={false} axisLine={false} unit="%" />
+              <YAxis width={48} tickLine={false} axisLine={false} unit={operator ? '%' : ' cores'} />
               <Tooltip content={<ChartTooltip />} cursor={{ stroke: "var(--forge-strong-rule)", strokeDasharray: "3 3" }} />
               <Legend wrapperStyle={legendStyle} />
-              <Area isAnimationActive={!reduceMotion} animationDuration={350} type="monotone" dataKey="cpu" name="CPU" unit="%" stroke="var(--series-1)" strokeWidth={2} fill="url(#overview-cpu)" fillOpacity={1} />
-              <Area isAnimationActive={!reduceMotion} animationDuration={350} type="monotone" dataKey="memory" name="Memory" unit="%" stroke="var(--series-2)" strokeWidth={2} fill="url(#overview-memory)" fillOpacity={1} />
+              <Area isAnimationActive={!reduceMotion} animationDuration={350} type="monotone" dataKey="cpu" name="CPU" unit={operator ? '%' : ' cores'} stroke="var(--series-1)" strokeWidth={2} fill="url(#overview-cpu)" fillOpacity={1} />
+              {operator ? <Area isAnimationActive={!reduceMotion} animationDuration={350} type="monotone" dataKey="memory" name="Memory" unit="%" stroke="var(--series-2)" strokeWidth={2} fill="url(#overview-memory)" fillOpacity={1} /> : null}
             </AreaChart>
           </ResponsiveContainer>
         </ChartCard>

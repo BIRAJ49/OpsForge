@@ -65,5 +65,6 @@ export const adminNavItems = [
   { name: 'Users', path: '/admin/user-management', icon: Users, minRole: 'ADMIN' },
   { name: 'All Projects', path: '/admin/generated-projects', icon: Boxes, minRole: 'ADMIN' },
   { name: 'System Usage', path: '/admin/system-usage', icon: Activity, minRole: 'ADMIN' },
+  { name: 'Monitoring', path: '/admin/monitoring', icon: Activity, minRole: 'ADMIN' },
   { name: 'Audit Logs', path: '/admin/audit-logs', icon: ClipboardList, minRole: 'ADMIN' },
 ]
