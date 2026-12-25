@@ -99,8 +99,9 @@ def test_provisioning_requires_operator_approval_and_limits(monkeypatch):
     monkeypatch.setattr(
         namespace_service.settings, "PROJECT_NAMESPACE_PROVISIONING_ENABLED", False
     )
+    project = _project()
     with pytest.raises(HTTPException) as error:
-        namespace_service.ensure_project_namespace(_project())
+        namespace_service.ensure_project_namespace(project)
     assert error.value.status_code == 503
     monkeypatch.setattr(
         namespace_service.settings, "PROJECT_NAMESPACE_PROVISIONING_ENABLED", True
@@ -108,7 +109,7 @@ def test_provisioning_requires_operator_approval_and_limits(monkeypatch):
     monkeypatch.setattr(namespace_service.settings, "PROJECT_NAMESPACE_QUOTA", {})
     monkeypatch.setattr(namespace_service.settings, "PROJECT_CONTAINER_LIMITS", {})
     with pytest.raises(HTTPException) as error:
-        namespace_service.ensure_project_namespace(_project())
+        namespace_service.ensure_project_namespace(project)
     assert error.value.status_code == 503
     cluster.assert_not_called()
 
@@ -120,10 +121,12 @@ def test_provisions_owned_namespace_and_rejects_foreign_namespace(monkeypatch):
     monkeypatch.setattr(namespace_service, "_cluster_apis", lambda: (core, networking))
     core.read_namespace.side_effect = ApiException(status=404)
     core.create_namespace.side_effect = lambda body: body
+    networking.read_namespaced_network_policy.return_value = (
+        namespace_service.network_policy_manifest(project)
+    )
     for api, resource in (
         (core, "resource_quota"),
         (core, "limit_range"),
-        (networking, "network_policy"),
     ):
         getattr(api, f"read_namespaced_{resource}").side_effect = ApiException(
             status=404
@@ -140,9 +143,9 @@ def test_provisions_owned_namespace_and_rejects_foreign_namespace(monkeypatch):
     )
     assert core.create_namespaced_resource_quota.call_args.args[0] == project.namespace
     assert core.create_namespaced_limit_range.call_args.args[0] == project.namespace
-    assert (
-        networking.create_namespaced_network_policy.call_args.args[0]
-        == project.namespace
+    networking.create_namespaced_network_policy.assert_not_called()
+    networking.read_namespaced_network_policy.assert_called_once_with(
+        "opsforge-tenant-isolation", project.namespace
     )
     foreign = namespace_service.namespace_manifest(project)
     foreign["metadata"]["labels"]["opsforge.io/owner-id"] = "999"

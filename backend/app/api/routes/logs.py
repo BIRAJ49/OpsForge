@@ -10,6 +10,11 @@ from app.services import logs_service
 from app.services.namespace_service import verify_project_namespace
 
 router = APIRouter(prefix="/logs", tags=["logs"])
+NAMESPACE_FORBIDDEN = "Namespace is not available for this user"
+SCOPE_RESPONSES = {
+    403: {"description": NAMESPACE_FORBIDDEN},
+    409: {"description": "Project namespace could not be verified"},
+}
 
 
 def _visible_namespace(
@@ -22,11 +27,9 @@ def _visible_namespace(
         return namespace
     if namespace:
         if namespace not in allowed:
-            raise HTTPException(
-                status_code=403, detail="Namespace is not available for this user"
-            )
+            raise HTTPException(status_code=403, detail=NAMESPACE_FORBIDDEN)
     else:
-        namespace = sorted(allowed)[0] if allowed else None
+        namespace = min(allowed) if allowed else None
     if namespace is None:
         return "__no_project_namespace__"
     project = (
@@ -35,11 +38,11 @@ def _visible_namespace(
         .one_or_none()
     )
     if project is None:
-        raise HTTPException(403, "Namespace is not available for this user")
+        raise HTTPException(403, NAMESPACE_FORBIDDEN)
     return verify_project_namespace(project)
 
 
-@router.get("")
+@router.get("", responses=SCOPE_RESPONSES)
 def logs(
     project_id: int | None = None,
     service: str | None = None,
@@ -71,7 +74,7 @@ def logs(
     )
 
 
-@router.get("/services")
+@router.get("/services", responses=SCOPE_RESPONSES)
 def services(
     namespace: str | None = None,
     db: Session = Depends(get_db),
@@ -88,7 +91,7 @@ def services(
     )
 
 
-@router.get("/search")
+@router.get("/search", responses=SCOPE_RESPONSES)
 def search(
     q: str,
     service: str | None = None,
