@@ -45,4 +45,11 @@ fi
 if validate_bundle "$directory" '../unexpected'; then
   echo 'Invalid backup name was accepted' >&2; exit 1
 fi
-echo 'Backup integrity, encryption and failure-path tests passed.'
+for volume_kind in local hostPath; do
+  volume=$(jq -n --arg kind "$volume_kind" '{spec:{storageClassName:"local-path",claimRef:{namespace:"opsforge-production",name:"postgres-backups"},($kind):{path:"/test/backup"}}}')
+  [[ "$(backup_volume_path <<< "$volume")" == /test/backup ]]
+  if backup_volume_path <<< "$(jq '.spec.claimRef.namespace = "opsforge-staging"' <<< "$volume")"; then
+    echo 'Cross-namespace backup volume was accepted' >&2; exit 1
+  fi
+done
+echo 'Backup integrity, encryption, volume resolution and failure-path tests passed.'

@@ -62,11 +62,17 @@ upload_bundle() {
   echo "Uploaded complete checksummed production backup: $stem"
 }
 
+backup_volume_path() {
+  jq -er 'select(.spec.storageClassName == "local-path" and
+     .spec.claimRef.namespace == "opsforge-production" and .spec.claimRef.name == "postgres-backups") |
+     (.spec.local.path // .spec.hostPath.path) | select(type == "string" and length > 0)'
+}
+
 backup_directory() {
   local pv path resolved
   pv=$(k3s kubectl -n "$expected_namespace" get pvc postgres-backups -o jsonpath='{.spec.volumeName}')
   [[ "$pv" =~ ^pvc-[a-f0-9-]+$ ]] || return 1
-  path=$(k3s kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}')
+  path=$(k3s kubectl get pv "$pv" -o json | backup_volume_path) || return 1
   resolved=$(realpath -e "$path") || return 1
   [[ "$resolved" == "$storage_root/"* && "$(basename "$resolved")" == *"_opsforge-production_postgres-backups" ]] || return 1
   [[ -d "$resolved/ready" && ! -L "$resolved/ready" ]] || return 1
