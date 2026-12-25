@@ -217,13 +217,16 @@ def _verify_namespace(project, namespace) -> None:
         raise HTTPException(409, "Project namespace is terminating")
 
 
-def verify_project_namespace(project) -> str:
+def verify_project_namespace(project, *, request_timeout=None) -> str:
     """Read-only proof of ownership before using namespace-scoped operations."""
     if not is_isolated_project(project):
         raise HTTPException(409, "Project does not have an isolated deployment target")
     core, _ = _cluster_apis()
     try:
-        _verify_namespace(project, core.read_namespace(project.namespace))
+        options = (
+            {} if request_timeout is None else {"_request_timeout": request_timeout}
+        )
+        _verify_namespace(project, core.read_namespace(project.namespace, **options))
     except ApiException as exc:
         if exc.status == 404:
             raise HTTPException(

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Clipboard, FileText, History, PlusCircle, RefreshCw, RotateCcw, ShieldAlert, Sparkles, X } from 'lucide-react'
+import { Bot, Clipboard, FileText, History, PlusCircle, RefreshCw, RotateCcw, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { Modal } from '../components/ui/Modal'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { WorkloadMap } from '../components/ui/WorkloadMap'
 import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { k8sResources, pods } from '../data/mockData'
@@ -230,9 +230,10 @@ export default function Kubernetes() {
           <h1 className="page-title">Kubernetes</h1>
           <p className="page-description">Live cluster resources, pod diagnostics, and rule-based incident detection.</p>
         </div>
-        <Button icon={ShieldAlert} onClick={analyzeClusterIncidents}>
-          Analyze cluster incidents
-        </Button>
+        <div className="page-actions">
+          <ButtonLink to={selectedProjectId ? `/app/opsmind?project=${selectedProjectId}&source=kubernetes` : "/app/opsmind?source=kubernetes"} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
+          <Button icon={ShieldAlert} onClick={analyzeClusterIncidents}>Analyze cluster incidents</Button>
+        </div>
       </div>
       <StatStrip label="Cluster resources" loading={source === "loading"}>
         {(source === "loading" ? ["Pods", "Deployments", "Services", "Ingress", "Configmaps", "HPA"].map(label => ({ label })) : resources).map((resource) => <DashboardMetric key={resource.label} label={resource.label} value={resource.value} detail={resource.status} loading={source === "loading"} />)}

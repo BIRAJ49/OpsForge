@@ -14,11 +14,13 @@ from app.core.permissions import get_current_user, rate_limit, request_meta
 from app.core.response import success_response
 from app.models.chatbot import ChatConversation, ChatTurn
 from app.models.user import User
-from app.schemas.chatbot import ConversationCreate, MessageCreate
+from app.schemas.chatbot import ContextRequest, ConversationCreate, MessageCreate
 from app.services.audit_service import record_audit
 from app.services.chatbot.context import conversation_scope, redact, resolve_scope
 from app.services.chatbot.inference import model_configured
 from app.services.chatbot.orchestrator import answer_question
+from app.services.chatbot.tools.operations import collect_records
+from app.services.chatbot.tools.ci import resolve_ci_access
 
 router = APIRouter(tags=["OpsMind"])
 
@@ -53,6 +55,7 @@ def _turn_data(turn: ChatTurn):
         "id": turn.id,
         "client_message_id": turn.client_message_id,
         "question": turn.question,
+        "context": turn.context_request or ContextRequest().model_dump(),
         "status": turn.status,
         "response": turn.response,
         "created_at": turn.created_at,
@@ -83,7 +86,10 @@ def capabilities(current_user: User = Depends(get_current_user)):
             "model_configured": settings.CHATBOT_ENABLED and model_configured(),
             "project_context": settings.CHATBOT_ENABLED,
             "generated_file_context": settings.CHATBOT_ENABLED,
-            "live_telemetry": False,
+            "live_telemetry": settings.CHATBOT_ENABLED
+            and settings.CHATBOT_RUNTIME_ENABLED,
+            "stored_operational_context": settings.CHATBOT_ENABLED,
+            "runtime_requires_verified_application": True,
             "mutations": False,
         },
     )
@@ -192,6 +198,19 @@ def get_turn(
     return success_response("Turn loaded", _turn_data(turn))
 
 
+def _operational_inputs(db, project, current_user, context):
+    if context.source == "ci":
+        return None, resolve_ci_access(db, project, current_user)
+    if context.source in {"deployments", "incidents", "security"}:
+        records = collect_records(db, project, context.source, context.record_id)
+        if context.record_id is not None and records[0]["status"] != "ok":
+            raise HTTPException(404, "Operational record not found")
+        return records, None
+    if context.source in {"gitops", "kubernetes", "monitoring", "logs"}:
+        return collect_records(db, project, "deployments"), None
+    return None, None
+
+
 @router.post(
     "/conversations/{conversation_id}/messages",
     dependencies=[
@@ -208,8 +227,10 @@ def post_message(
 ):
     conversation = _owned(db, current_user, conversation_id)
     conversation_key = conversation.id
+    project, file = conversation_scope(db, current_user, conversation)
     question = redact(payload.message)
     client_key = str(payload.client_message_id)
+    context_request = payload.context.model_dump()
     existing = db.scalar(
         select(ChatTurn).where(
             ChatTurn.conversation_id == conversation_key,
@@ -217,11 +238,16 @@ def post_message(
         )
     )
     if existing is not None:
-        if existing.question != question:
+        if (
+            existing.question != question
+            or (existing.context_request or ContextRequest().model_dump())
+            != context_request
+        ):
             raise HTTPException(409, "Message ID already used")
         return success_response("Existing turn", _turn_data(existing))
 
-    project, file = conversation_scope(db, current_user, conversation)
+    if project is None and payload.context.source != "configuration":
+        raise HTTPException(400, "Select a project for operational evidence")
     history_rows = db.scalars(
         select(ChatTurn)
         .where(
@@ -253,7 +279,11 @@ def post_message(
         .values(
             active_turn_id=turn_key,
             lease_until=now
-            + timedelta(seconds=2 * settings.CHATBOT_REQUEST_TIMEOUT_SECONDS + 30),
+            + timedelta(
+                seconds=2 * settings.CHATBOT_REQUEST_TIMEOUT_SECONDS
+                + settings.CHATBOT_RUNTIME_BUDGET_SECONDS
+                + 30
+            ),
             updated_at=now,
         )
         .execution_options(synchronize_session=False)
@@ -276,6 +306,7 @@ def post_message(
         conversation_id=conversation_key,
         client_message_id=client_key,
         question=question,
+        context_request=context_request,
         status="running",
     )
     db.add(turn)
@@ -289,12 +320,17 @@ def post_message(
     try:
         conversation = _owned(db, current_user, conversation_key)
         project, file = conversation_scope(db, current_user, conversation)
+        records, ci_access = _operational_inputs(
+            db, project, current_user, payload.context
+        )
         # Eagerly load all required attributes before exiting the DB transaction.
         for obj in (project, file):
             if obj is not None:
                 db.expunge(obj)
         db.rollback()
-        result = answer_question(question, project, file, history)
+        result = answer_question(
+            question, project, file, history, payload.context, records, ci_access
+        )
     except HTTPException:
         _release_failed_turn(db, conversation_key, turn_key)
         raise
@@ -306,6 +342,7 @@ def post_message(
     # conversation or superseded lease cannot accept a late answer.
     try:
         conversation = _owned(db, current_user, conversation_key)
+        conversation_scope(db, current_user, conversation)
         if not current_user.is_active or not current_user.is_verified:
             raise HTTPException(403, "Access revoked")
         if conversation.active_turn_id != turn_key:

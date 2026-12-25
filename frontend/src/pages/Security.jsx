@@ -1,6 +1,6 @@
-import { Play } from 'lucide-react'
+import { Bot, Play } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Breakdown, DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { PanelLoading } from '../components/ui/PanelState'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
@@ -121,6 +121,7 @@ export default function Security() {
                   <option key={project.id} value={project.id}>{project.name}</option>
                 )) : <option value="">No projects</option>}
               </select>
+              {selectedProjectId && <ButtonLink to={`/app/opsmind?project=${selectedProjectId}&source=security`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
               <Button icon={Play} loading={scanLoading} onClick={runScan}>Run Trivy scan</Button>
             </div>
           }
