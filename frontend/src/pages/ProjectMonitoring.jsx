@@ -8,6 +8,7 @@ import { ChartCard, ChartTooltip } from '../components/ui/ChartCard'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
+import ProjectEvidence from '../components/monitoring/ProjectEvidence'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { mergeMetricSeries } from '../utils/metricSeries'
 import ProjectWorkloads from '../components/monitoring/ProjectWorkloads'
@@ -152,6 +153,7 @@ export default function ProjectMonitoring() {
         <Button variant="secondary" icon={RefreshCw} disabled={!projectId} loading={mode === 'loading'} onClick={refresh}>Reload</Button>
       </div>
       {message ? <p role="alert" className="text-sm text-amber-200">{message}</p> : null}
+      {projectId && <ProjectEvidence key={projectId} projectId={projectId} />}
       <DeploymentHealth application={application} resourceCount={resources.length} loading={mode === 'loading'} />
       {application?.failure_reason && <p role="alert" className="text-sm text-amber-200">{application.failure_reason}</p>}
       <Card>

@@ -92,12 +92,13 @@ export default function GitOps() {
       ])
       const loadedProjects = unwrap(projectResponse)
       const appPayload = unwrap(appResponse)
-      const selected = loadedProjects.find((item) => String(item.id) === String(selectedProjectId)) || loadedProjects[0] || null
+      const selected = selectedProjectId ? loadedProjects.find(item => String(item.id) === String(selectedProjectId)) : loadedProjects[0]
       setProjects(loadedProjects)
-      setProject(selected)
+      setProject(selected || null)
       setApplications(appPayload.items || [])
       setMode(appPayload.mode || 'unknown')
       if (!selected) {
+        if (selectedProjectId) setMessage('Requested project is not available.')
         return
       }
       const loadedStatus = unwrap(await api.get(`/projects/${selected.id}/gitops/status`))
@@ -126,7 +127,7 @@ export default function GitOps() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void loadGitOps()
+      void loadGitOps(new URLSearchParams(window.location.search).get('project'))
     }, 0)
     return () => window.clearTimeout(timer)
   }, [loadGitOps])
