@@ -5,6 +5,11 @@ track: one EC2 instance, one K3s server using embedded etcd, and retained
 encrypted EBS storage. It is suitable for a solo project that accepts downtime
 in exchange for lower cost.
 
+**Scope:** this is the hardened Terraform K3s target, not the lean staging
+or current production Compose runbook. See [staging](../deploy/ec2-staging/README.md),
+[production](production-runbook.md), and [platform](production-platform.md).
+Do not activate it or change infrastructure without an approved plan.
+
 ## Service Classification
 
 This design is **single-node, single-AZ, and non-HA**. A larger EC2 instance
@@ -130,20 +135,16 @@ if their survival is required; an EBS snapshot is only a coarse recovery layer.
 Confirm K3s is configured for embedded etcd. A SQLite datastore requires a
 different backup procedure and does not satisfy this runbook.
 
-The pinned K3s server configuration should include equivalent settings, with
-bucket and Region supplied by infrastructure output rather than handwritten
-values:
+The pinned K3s host bootstrap configures embedded etcd and disables the native scheduled snapshot uploader. Its host systemd timer owns snapshot creation, verification, upload and retention:
 
 ```yaml
 cluster-init: true
-etcd-snapshot-schedule-cron: "0 */6 * * *"
-etcd-snapshot-retention: 28
-etcd-s3: true
-etcd-s3-bucket: "<backup-bucket>"
-etcd-s3-folder: "k3s/etcd"
-etcd-s3-region: "<workload-region>"
-etcd-s3-timeout: "5m"
+secrets-encryption: true
+etcd-snapshot-compress: true
+etcd-disable-snapshots: true
 ```
+
+The host timer runs at 01:15, 07:15, 13:15 and 19:15 UTC; `backup-k3s.sh` creates a compressed snapshot, uploads artifacts and checksums, verifies metadata, and retains 28 verified local snapshots. The server token is encrypted client-side with the KMS encryption context `purpose=opsforge-k3s-server-token`. See the [Terraform storage and backup contract](../infra/terraform/README.md).
 
 The S3 objects must be encrypted with the backup KMS key. Alert when the newest
 snapshot is older than eight hours, the object is zero bytes, upload fails, or
@@ -251,22 +252,22 @@ destination Region to prove the independent copy works.
 
 Run the repository validator from an operator workstation with read-only AWS
 and Kubernetes credentials. Select the exact context; never rely on whatever
-context happens to be current.
+context happens to be current. Replace every REPLACE_ value with the approved environment-specific value before executing.
 
 ```bash
 OPSFORGE_AWS_PROFILE=opsforge-readonly \
-OPSFORGE_AWS_REGION=<primary-region> \
-OPSFORGE_DR_REGION=<recovery-region> \
-OPSFORGE_INSTANCE_ID=<instance-id> \
-OPSFORGE_BACKUP_BUCKET=<source-bucket> \
-OPSFORGE_BACKUP_KMS_KEY_ARN=<primary-multi-region-key-arn> \
-OPSFORGE_DR_BACKUP_BUCKET=<destination-bucket> \
-OPSFORGE_DR_BACKUP_KMS_KEY_ARN=<replica-key-arn> \
-OPSFORGE_DR_BACKUP_VAULT_ARN=<destination-vault-arn> \
-OPSFORGE_EXPECTED_AMI_ID=<approved-ami-id> \
+OPSFORGE_AWS_REGION="REPLACE_PRIMARY_REGION" \
+OPSFORGE_DR_REGION="REPLACE_RECOVERY_REGION" \
+OPSFORGE_INSTANCE_ID="REPLACE_INSTANCE_ID" \
+OPSFORGE_BACKUP_BUCKET="REPLACE_SOURCE_BUCKET" \
+OPSFORGE_BACKUP_KMS_KEY_ARN="REPLACE_PRIMARY_MULTI_REGION_KEY_ARN" \
+OPSFORGE_DR_BACKUP_BUCKET="REPLACE_DESTINATION_BUCKET" \
+OPSFORGE_DR_BACKUP_KMS_KEY_ARN="REPLACE_REPLICA_KEY_ARN" \
+OPSFORGE_DR_BACKUP_VAULT_ARN="REPLACE_DESTINATION_VAULT_ARN" \
+OPSFORGE_EXPECTED_AMI_ID="REPLACE_APPROVED_AMI_ID" \
 OPSFORGE_EXPECTED_K3S_VERSION=<approved-k3s-version> \
-OPSFORGE_EXPECTED_POSTGRES_IMAGE_REVISION=<sha256-image-digest> \
-OPSFORGE_CLUSTER_CONTEXT=<staging-context> \
+OPSFORGE_EXPECTED_POSTGRES_IMAGE_REVISION="REPLACE_SHA256_IMAGE_DIGEST" \
+OPSFORGE_CLUSTER_CONTEXT="REPLACE_STAGING_CONTEXT" \
 OPSFORGE_ENVIRONMENT=staging \
 ./scripts/validate-single-node-readiness.sh
 ```
@@ -294,8 +295,7 @@ sudo k3s etcd-snapshot ls
 ```
 
 The K3s data path must resolve to the retained data filesystem, not the root
-volume; `RequiresMountsFor` must name that path; and both local and S3 snapshot
-inventory must be visible. These commands inspect state only.
+volume; `RequiresMountsFor` must name that path; and local snapshot inventory must be visible. The local K3s command does not list the host-uploaded S3 objects; use the read-only validator or an authorized S3 inventory check for remote copies. These commands inspect state only.
 
 ## Staging-First Activation
 
@@ -309,7 +309,7 @@ Use this order:
    or vault manually in the AWS console.
 2. Verify the retained data mount and systemd dependency before installing the
    pinned K3s version.
-3. Configure K3s embedded-etcd snapshots and upload the encrypted matching
+3. Verify the host snapshot timer and uploader, and upload the encrypted matching
    server-token recovery package.
 4. Configure AWS Backup and wait for a successful source recovery point and a
    successful cross-Region copy.

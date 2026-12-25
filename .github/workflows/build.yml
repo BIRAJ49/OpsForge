@@ -2,14 +2,14 @@ name: Build and stage release
 
 on:
   push:
-    branches: [staging]
+    branches: [staging, main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: opsforge-staging-release
+  group: opsforge-source-release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -20,20 +20,28 @@ env:
 
 jobs:
   preflight:
-    name: Require protected staging
+    name: Require the configured protected release branch
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.ref == 'refs/heads/staging' && vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true') ||
+      (github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_ONLY_GITOPS == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Reject manual runs from other refs
+      - name: Reject runs from inactive release branches
+        env:
+          PRODUCTION_ONLY: ${{ vars.ENABLE_PRODUCTION_ONLY_GITOPS }}
         run: |
-          if [[ "$GITHUB_REF" != "refs/heads/staging" ]]; then
-            echo "Releases may only run from refs/heads/staging." >&2
+          expected=staging
+          if [[ "$PRODUCTION_ONLY" == true ]]; then expected=main; fi
+          if [[ "$GITHUB_REF" != "refs/heads/$expected" ]]; then
+            echo "Releases may only run from refs/heads/$expected in the configured mode." >&2
             exit 1
           fi
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
 
   validate:
-    name: Revalidate staging commit
+    name: Revalidate release commit
     needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -165,21 +173,33 @@ jobs:
           severity: HIGH,CRITICAL
           format: table
           exit-code: 1
-      - name: Verify merged staging PR Sonar and required CI gates
+      - name: Verify merged release PR Sonar and required CI gates
         env:
           GH_TOKEN: ${{ github.token }}
+          PRODUCTION_ONLY: ${{ vars.ENABLE_PRODUCTION_ONLY_GITOPS }}
         run: |
-          [[ "$GITHUB_REF" == refs/heads/staging ]]
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq "[.[] | select(.base.ref == \"staging\" and .head.ref == \"dev\" and .merged_at != null and .merge_commit_sha == \"$GITHUB_SHA\")] | if length == 1 then .[0].number else empty end")
+          branch=staging
+          if [[ "$PRODUCTION_ONLY" == true ]]; then branch=main; fi
+          [[ "$GITHUB_REF" == "refs/heads/$branch" ]]
+          read -r -a parents <<<"$(git rev-list --parents -n 1 "$GITHUB_SHA")"
+          [[ "${#parents[@]}" == 3 ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq '.object.sha')
+          [[ "$current" == "$GITHUB_SHA" ]]
+          candidates=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
+          pr=$(jq -er --arg branch "$branch" --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            [.[] | select(.base.ref == $branch and .head.ref == "dev" and
+              .head.repo.full_name == $repo and .merged_at != null and .merge_commit_sha == $sha)]
+            | if length == 1 then .[0].number else error("expected exactly one merged release PR") end
+          ' <<<"$candidates")
           [[ "$pr" =~ ^[0-9]+$ ]]
           evidence=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json mergeCommit,headRefOid,statusCheckRollup)
-          jq -e --arg sha "$GITHUB_SHA" --arg head "$(git rev-parse "$GITHUB_SHA^2")" '
+          jq -e --arg sha "$GITHUB_SHA" --arg head "${parents[2]}" '
             .mergeCommit.oid == $sha and .headRefOid == $head and
             any(.statusCheckRollup[]; .name == "SonarQube quality gate" and .conclusion == "SUCCESS") and
             any(.statusCheckRollup[]; .name == "CI and security gate" and .conclusion == "SUCCESS")
           ' <<<"$evidence" >/dev/null
           [[ "$(git rev-parse "$GITHUB_SHA^{tree}")" == "$(git rev-parse "$GITHUB_SHA^2^{tree}")" ]]
-          echo "Verified mandatory Sonar and CI gates on merged staging PR #$pr. This plan supports Sonar PR scans, not branch scans."
+          echo "Verified mandatory Sonar and CI gates on merged release PR #$pr."
 
   build_scan:
     name: Build and scan immutable images
@@ -370,9 +390,139 @@ jobs:
           sbom-path: release-images/frontend-sbom.cdx.json
           push-to-registry: true
 
+  record_production_candidate:
+    name: Record immutable production candidate
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_ONLY_GITOPS == 'true'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Record the attested pair and exact source tree
+        env:
+          BACKEND_DIGEST: ${{ needs.publish.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend_digest }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$BACKEND_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$FRONTEND_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          jq -n --arg sha "$GITHUB_SHA" --arg tree "$(git rev-parse 'HEAD^{tree}')" \
+            --arg backend "$BACKEND_DIGEST" --arg frontend "$FRONTEND_DIGEST" \
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{release_sha:$sha,source_tree:$tree,backend_digest:$backend,frontend_digest:$frontend,run_id:$run,run_attempt:$attempt}' \
+            > production-candidate.json
+          echo "Candidate published; production deployment requires an independently reviewed GitOps PR." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload production candidate evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: production-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: production-candidate.json
+          if-no-files-found: error
+          retention-days: 90
+
+  promote_production:
+    name: Open reviewed production GitOps PR
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      vars.ENABLE_PRODUCTION_ONLY_GITOPS == 'true' &&
+      vars.ENABLE_GITOPS_PRODUCTION_PROMOTION == 'true'
+    needs: [publish, record_production_candidate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    env:
+      GITOPS_REPOSITORY: BIRAJ49/OpsForge-GitOps
+      GITOPS_BRANCH: promote/production/${{ github.sha }}
+    steps:
+      - name: Refuse a superseded source release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          [[ "$current" == "$GITHUB_SHA" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: source
+      - name: Create repository-scoped GitOps App token
+        id: app_token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        with:
+          client-id: ${{ secrets.GITOPS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          owner: BIRAJ49
+          repositories: OpsForge-GitOps
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BIRAJ49/OpsForge-GitOps
+          ref: main
+          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: false
+          fetch-depth: 0
+          path: gitops
+      - name: Prepare immutable production digests
+        working-directory: gitops
+        env:
+          BACKEND_DIGEST: ${{ needs.publish.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend_digest }}
+        run: ../source/.github/scripts/prepare-production-gitops.sh "$BACKEND_DIGEST" "$FRONTEND_DIGEST"
+      - name: Push digest-only branch and open a reviewed PR
+        working-directory: gitops
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          if git diff --quiet; then
+            echo "Production already references both approved digests." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$GITOPS_BRANCH" =~ ^promote/production/[0-9a-f]{40}$ ]]
+          open_prs=$(gh api --method GET "repos/$GITOPS_REPOSITORY/pulls" -f state=open -f base=main)
+          other=$(jq -er --arg branch "$GITOPS_BRANCH" '
+            [.[] | select((.head.ref | startswith("promote/production/")) and .head.ref != $branch)] | length
+          ' <<<"$open_prs")
+          if [[ "$other" != 0 ]]; then
+            echo "An earlier production promotion awaits operator review; resolve it before creating a new one." >&2
+            exit 1
+          fi
+          gh auth setup-git
+          existing=$(git ls-remote --heads origin "refs/heads/$GITOPS_BRANCH")
+          if [[ -n "$existing" ]]; then
+            git fetch origin "refs/heads/$GITOPS_BRANCH:refs/remotes/origin/$GITOPS_BRANCH"
+            git diff --quiet "origin/$GITOPS_BRANCH" -- || {
+              echo "Existing promotion branch differs from the expected tree; do not force-push it." >&2
+              exit 1
+            }
+          else
+            git config user.name "opsforge-gitops[bot]"
+            git config user.email "opsforge-gitops[bot]@users.noreply.github.com"
+            git switch -c "$GITOPS_BRANCH"
+            git add applications/opsforge/overlays/production/kustomization.yaml
+            git diff --cached --check
+            git commit -m "promote(production): OpsForge $GITHUB_SHA"
+            git push --set-upstream origin "$GITOPS_BRANCH"
+          fi
+          existing_pr=$(jq -r --arg branch "$GITOPS_BRANCH" '
+            [.[] | select(.head.ref == $branch and .head.repo.full_name == "BIRAJ49/OpsForge-GitOps")][0].html_url // empty
+          ' <<<"$open_prs")
+          if [[ -n "$existing_pr" ]]; then
+            echo "Existing production promotion: $existing_pr" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url=$(gh pr create --repo "$GITOPS_REPOSITORY" --base main --head "$GITOPS_BRANCH" \
+              --title "promote(production): OpsForge $GITHUB_SHA" \
+              --body "Exact main release $GITHUB_SHA. GitOps policy must verify both attestations; merge requires operator approval. This workflow does not merge the PR.")
+            echo "Production promotion requires review: $url" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   deploy_staging:
     name: Deploy verified images to staging EC2
-    if: github.ref == 'refs/heads/staging' && vars.ENABLE_GITOPS_STAGING_PROMOTION == 'true'
+    if: github.ref == 'refs/heads/staging' && vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true' && vars.ENABLE_GITOPS_STAGING_PROMOTION == 'true'
     needs: [publish, promote_staging]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -421,9 +571,15 @@ jobs:
           parameters=$(jq -cn --arg release "$GITHUB_SHA" --arg backend "$BACKEND_DIGEST" \
             --arg frontend "$FRONTEND_DIGEST" \
             '{ReleaseSha: [$release], BackendDigest: [$backend], FrontendDigest: [$frontend]}')
-          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
-            --document-name OpsForge-VerifyGitOpsStaging --timeout-seconds 120 \
-            --parameters "$parameters" --query Command.CommandId --output text)
+          if ! command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+              --document-name OpsForge-VerifyGitOpsStaging --timeout-seconds 120 \
+              --parameters "$parameters" --query Command.CommandId --output text 2>"$RUNNER_TEMP/ssm-error"); then
+            cat "$RUNNER_TEMP/ssm-error" >&2
+            if grep -q InvalidInstanceId "$RUNNER_TEMP/ssm-error"; then
+              echo "::error::Staging instance $INSTANCE_ID in $AWS_REGION is stopped or its SSM agent is offline. Start it, wait until Systems Manager shows it Online, then rerun this job."
+            fi
+            exit 1
+          fi
           echo "SSM command ID $command_id"
           for _attempt in {1..180}; do
             status=$(aws ssm list-command-invocations --command-id "$command_id" \
@@ -471,14 +627,15 @@ jobs:
           overwrite: false
 
   promote_staging:
-    name: Open or update staging promotion PR
+    name: Promote staging images through GitOps
     if: >-
       github.ref == 'refs/heads/staging' &&
+      vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true' &&
       vars.ENABLE_GITOPS_STAGING_PROMOTION == 'true' &&
       needs.publish.result == 'success'
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -622,6 +779,7 @@ jobs:
           git commit -m "promote(staging): OpsForge $GITHUB_SHA"
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Push the branch and open or update its pull request
+        id: pull_request
         if: steps.update.outputs.changed == 'true' || steps.branch.outputs.exists == 'true'
         working-directory: gitops
         env:
@@ -646,9 +804,55 @@ jobs:
               --title "promote(staging): OpsForge" \
               --body "$body"
           else
-            gh pr create --repo "$repository" \
+            pr_url=$(gh pr create --repo "$repository" \
               --base main \
               --head "$GITOPS_BRANCH" \
               --title "promote(staging): OpsForge" \
-              --body "$body"
+              --body "$body")
+            existing_pr=${pr_url##*/}
           fi
+          [[ "$existing_pr" =~ ^[0-9]+$ ]]
+          echo "number=$existing_pr" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Merge the promotion PR once the GitOps policy gate passes
+        if: steps.pull_request.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          PR_NUMBER: ${{ steps.pull_request.outputs.number }}
+          PR_HEAD: ${{ steps.pull_request.outputs.head }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          repository="$GITOPS_OWNER/$GITOPS_REPOSITORY"
+          # GitOps main requires "GitOps policy gate", which only lets this App change image
+          # digests. Merge exactly the commit pushed above, and only after that gate passes.
+          deadline=$((SECONDS + 1200))
+          while (( SECONDS < deadline )); do
+            pull=$(gh api "repos/$repository/pulls/$PR_NUMBER")
+            if [[ "$(jq -r '.merged' <<<"$pull")" == "true" ]]; then
+              echo "GitOps PR #$PR_NUMBER is already merged."
+              exit 0
+            fi
+            if [[ "$(jq -r '.state' <<<"$pull")" != "open" || "$(jq -r '.head.sha' <<<"$pull")" != "$PR_HEAD" ]]; then
+              echo "GitOps PR #$PR_NUMBER was closed or changed while waiting. Rerun this job." >&2
+              exit 1
+            fi
+            if result=$(gh api --method PUT "repos/$repository/pulls/$PR_NUMBER/merge" \
+                -f merge_method=merge -f sha="$PR_HEAD" 2>&1); then
+              echo "Merged GitOps PR #$PR_NUMBER. Argo CD rolls out the new staging images."
+              exit 0
+            fi
+            case "$result" in
+              *"is failing"*)
+                echo "The GitOps policy gate failed on PR #$PR_NUMBER: $result" >&2
+                exit 1
+                ;;
+              *"out of date"*|*"not up to date"*)
+                echo "GitOps main moved while PR #$PR_NUMBER waited. Rerun this job." >&2
+                exit 1
+                ;;
+            esac
+            echo "Waiting for the GitOps policy gate on PR #$PR_NUMBER: $result"
+            sleep 15
+          done
+          echo "GitOps PR #$PR_NUMBER could not be merged within 20 minutes." >&2
+          exit 1

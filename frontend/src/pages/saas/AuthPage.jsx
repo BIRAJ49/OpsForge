@@ -198,11 +198,16 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
               </label>
             ) : null}
             {['login', 'signup'].includes(view) || (view === 'reset' && resetCodeVerified) ? (
-              <label className="grid gap-1.5">
-                <span className="forge-label">{view === 'reset' ? 'New password' : 'Password'}</span>
-                <input name="password" type="password" autoComplete={view === 'login' ? 'current-password' : 'new-password'} required minLength={8} className="forge-field h-11" />
-                {view !== 'login' && <span className="text-xs text-slate-400">At least 8 characters.</span>}
-              </label>
+              <div className="grid gap-1.5">
+                <label className="grid gap-1.5">
+                  <span className="forge-label">{view === 'reset' ? 'New password' : 'Password'}</span>
+                  <input name="password" type="password" autoComplete={view === 'login' ? 'current-password' : 'new-password'} required minLength={8} className="forge-field h-11" />
+                  {view !== 'login' && <span className="text-xs text-slate-400">At least 8 characters.</span>}
+                </label>
+                {view === 'login' && (
+                  <button type="button" onClick={() => switchView('forgot')} className="auth-login-link auth-login-link--recovery justify-self-end text-sm">Forgot your password?</button>
+                )}
+              </div>
             ) : null}
             {view === 'signup' || (view === 'reset' && resetCodeVerified) ? (
               <label className="grid gap-1.5">
@@ -220,7 +225,6 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
                 <span>New to OpsForge?</span>
                 <button type="button" onClick={() => switchView('signup')} className="auth-login-link auth-login-link--register">Create an account</button>
               </div>
-              <button type="button" onClick={() => switchView('forgot')} className="auth-login-link auth-login-link--recovery">Forgot your password?</button>
             </div>
           ) : (
             <div className="mt-6 grid gap-3 border-t border-slate-800 pt-5 text-sm text-slate-400">

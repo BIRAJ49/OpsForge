@@ -1,0 +1,424 @@
+"""Independent authenticated chatbot endpoints; no operational mutations."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import delete, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.permissions import get_current_user, rate_limit, request_meta
+from app.core.response import success_response
+from app.models.chatbot import ChatConversation, ChatTurn
+from app.models.user import User
+from app.schemas.chatbot import ContextRequest, ConversationCreate, MessageCreate
+from app.services.audit_service import record_audit
+from app.services.chatbot.context import conversation_scope, redact, resolve_scope
+from app.services.chatbot.inference import model_configured
+from app.services.chatbot.orchestrator import answer_question
+from app.services.chatbot.tools.operations import collect_records
+from app.services.chatbot.tools.ci import resolve_ci_access
+
+router = APIRouter(tags=["OpsMind"])
+
+
+def _enabled():
+    if not settings.CHATBOT_ENABLED:
+        raise HTTPException(404, "OpsMind is disabled")
+
+
+def _owned(db: Session, user: User, conversation_id: UUID | str):
+    conversation = db.get(ChatConversation, str(conversation_id))
+    if conversation is None or conversation.owner_id != user.id:
+        raise HTTPException(404, "Conversation not found")
+    conversation_scope(db, user, conversation)
+    return conversation
+
+
+def _conversation_data(conversation: ChatConversation):
+    return {
+        "id": conversation.id,
+        "title": conversation.title,
+        "project_id": conversation.project_id,
+        "environment": conversation.environment,
+        "file_id": conversation.file_id,
+        "created_at": conversation.created_at,
+        "updated_at": conversation.updated_at,
+    }
+
+
+def _turn_data(turn: ChatTurn):
+    return {
+        "id": turn.id,
+        "client_message_id": turn.client_message_id,
+        "question": turn.question,
+        "context": turn.context_request or ContextRequest().model_dump(),
+        "status": turn.status,
+        "response": turn.response,
+        "created_at": turn.created_at,
+        "completed_at": turn.completed_at,
+    }
+
+
+def _audit(db, request, user, action, resource_id, status="success"):
+    ip, agent = request_meta(request)
+    record_audit(
+        db,
+        user_id=user.id,
+        action=action,
+        resource_type="chatbot",
+        resource_id=resource_id,
+        ip_address=ip,
+        user_agent=agent[:500] if agent else None,
+        status=status,
+    )
+
+
+@router.get("/capabilities")
+def capabilities(current_user: User = Depends(get_current_user)):
+    return success_response(
+        "OpsMind capabilities",
+        {
+            "enabled": settings.CHATBOT_ENABLED,
+            "model_configured": settings.CHATBOT_ENABLED and model_configured(),
+            "project_context": settings.CHATBOT_ENABLED,
+            "generated_file_context": settings.CHATBOT_ENABLED,
+            "live_telemetry": settings.CHATBOT_ENABLED
+            and settings.CHATBOT_RUNTIME_ENABLED,
+            "stored_operational_context": settings.CHATBOT_ENABLED,
+            "runtime_requires_verified_application": True,
+            "mutations": False,
+        },
+    )
+
+
+@router.post(
+    "/conversations",
+    dependencies=[Depends(_enabled), Depends(rate_limit("chatbot-create", 30, 60))],
+)
+def create_conversation(
+    payload: ConversationCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    project, _ = resolve_scope(db, current_user, payload.project_id, payload.file_id)
+    conversation = ChatConversation(
+        id=str(uuid4()),
+        owner_id=current_user.id,
+        project_id=payload.project_id,
+        environment=project.environment.value if project is not None else None,
+        file_id=payload.file_id,
+        title=redact(payload.title),
+    )
+    db.add(conversation)
+    db.flush()
+    _audit(db, request, current_user, "OpsMind conversation created", conversation.id)
+    db.commit()
+    return success_response(
+        "Conversation created", _conversation_data(conversation), 201
+    )
+
+
+@router.get("/conversations", dependencies=[Depends(_enabled)])
+def list_conversations(
+    offset: int = Query(0, ge=0, le=10000),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    conversations = db.scalars(
+        select(ChatConversation)
+        .where(ChatConversation.owner_id == current_user.id)
+        .order_by(ChatConversation.updated_at.desc(), ChatConversation.id)
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    visible = []
+    for conversation in conversations:
+        try:
+            conversation_scope(db, current_user, conversation)
+        except HTTPException:
+            continue
+        visible.append(_conversation_data(conversation))
+    return success_response("Conversations loaded", visible)
+
+
+@router.get("/conversations/{conversation_id}", dependencies=[Depends(_enabled)])
+def get_conversation(
+    conversation_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return success_response(
+        "Conversation loaded",
+        _conversation_data(_owned(db, current_user, conversation_id)),
+    )
+
+
+@router.get(
+    "/conversations/{conversation_id}/messages", dependencies=[Depends(_enabled)]
+)
+def list_messages(
+    conversation_id: UUID,
+    offset: int = Query(0, ge=0, le=10000),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    conversation = _owned(db, current_user, conversation_id)
+    turns = db.scalars(
+        select(ChatTurn)
+        .where(ChatTurn.conversation_id == conversation.id)
+        .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return success_response(
+        "Messages loaded", [_turn_data(turn) for turn in reversed(turns)]
+    )
+
+
+@router.get(
+    "/conversations/{conversation_id}/turns/{turn_id}", dependencies=[Depends(_enabled)]
+)
+def get_turn(
+    conversation_id: UUID,
+    turn_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    conversation = _owned(db, current_user, conversation_id)
+    turn = db.get(ChatTurn, str(turn_id))
+    if turn is None or turn.conversation_id != conversation.id:
+        raise HTTPException(404, "Turn not found")
+    return success_response("Turn loaded", _turn_data(turn))
+
+
+def _operational_inputs(db, project, current_user, context):
+    if context.source == "ci":
+        return None, resolve_ci_access(db, project, current_user)
+    if context.source in {"deployments", "incidents", "security"}:
+        records = collect_records(db, project, context.source, context.record_id)
+        if context.record_id is not None and records[0]["status"] != "ok":
+            raise HTTPException(404, "Operational record not found")
+        return records, None
+    if context.source in {"gitops", "kubernetes", "monitoring", "logs"}:
+        return collect_records(db, project, "deployments"), None
+    return None, None
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    dependencies=[
+        Depends(_enabled),
+        Depends(rate_limit("chatbot-turn", 15, 60)),
+    ],
+)
+def post_message(
+    conversation_id: UUID,
+    payload: MessageCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    conversation = _owned(db, current_user, conversation_id)
+    conversation_key = conversation.id
+    project, file = conversation_scope(db, current_user, conversation)
+    question = redact(payload.message)
+    client_key = str(payload.client_message_id)
+    context_request = payload.context.model_dump()
+    existing = db.scalar(
+        select(ChatTurn).where(
+            ChatTurn.conversation_id == conversation_key,
+            ChatTurn.client_message_id == client_key,
+        )
+    )
+    if existing is not None:
+        if (
+            existing.question != question
+            or (existing.context_request or ContextRequest().model_dump())
+            != context_request
+        ):
+            raise HTTPException(409, "Message ID already used")
+        return success_response("Existing turn", _turn_data(existing))
+
+    if project is None and payload.context.source != "configuration":
+        raise HTTPException(400, "Select a project for operational evidence")
+    history_rows = db.scalars(
+        select(ChatTurn)
+        .where(
+            ChatTurn.conversation_id == conversation_key,
+            ChatTurn.status.in_(["completed", "degraded"]),
+        )
+        .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc())
+        .limit(3)
+    ).all()
+    history = [
+        {
+            "question": redact(row.question)[:1000],
+            "answer": redact((row.response or {}).get("answer", ""))[:1500],
+        }
+        for row in reversed(history_rows)
+    ]
+    now = datetime.now(UTC)
+    turn_key = str(uuid4())
+    claim = db.execute(
+        update(ChatConversation)
+        .where(
+            ChatConversation.id == conversation_key,
+            ChatConversation.owner_id == current_user.id,
+            or_(
+                ChatConversation.active_turn_id.is_(None),
+                ChatConversation.lease_until <= now,
+            ),
+        )
+        .values(
+            active_turn_id=turn_key,
+            lease_until=now
+            + timedelta(
+                seconds=2 * settings.CHATBOT_REQUEST_TIMEOUT_SECONDS
+                + settings.CHATBOT_RUNTIME_BUDGET_SECONDS
+                + 30
+            ),
+            updated_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "A turn is already running")
+
+    # Mark stale interrupted turns before starting another turn.
+    db.execute(
+        update(ChatTurn)
+        .where(
+            ChatTurn.conversation_id == conversation_key,
+            ChatTurn.status == "running",
+        )
+        .values(status="interrupted", completed_at=now)
+    )
+    turn = ChatTurn(
+        id=turn_key,
+        conversation_id=conversation_key,
+        client_message_id=client_key,
+        question=question,
+        context_request=context_request,
+        status="running",
+    )
+    db.add(turn)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Message already exists") from None
+
+    # Load fresh, scoped evidence; release the database transaction before inference.
+    try:
+        conversation = _owned(db, current_user, conversation_key)
+        project, file = conversation_scope(db, current_user, conversation)
+        records, ci_access = _operational_inputs(
+            db, project, current_user, payload.context
+        )
+        # Eagerly load all required attributes before exiting the DB transaction.
+        for obj in (project, file):
+            if obj is not None:
+                db.expunge(obj)
+        db.rollback()
+        result = answer_question(
+            question, project, file, history, payload.context, records, ci_access
+        )
+    except HTTPException:
+        _release_failed_turn(db, conversation_key, turn_key)
+        raise
+    except Exception:
+        _release_failed_turn(db, conversation_key, turn_key)
+        raise HTTPException(503, "OpsMind unavailable") from None
+
+    # Recheck permissions and lease after the network call. A deleted/revoked
+    # conversation or superseded lease cannot accept a late answer.
+    try:
+        conversation = _owned(db, current_user, conversation_key)
+        conversation_scope(db, current_user, conversation)
+        if not current_user.is_active or not current_user.is_verified:
+            raise HTTPException(403, "Access revoked")
+        if conversation.active_turn_id != turn_key:
+            raise HTTPException(409, "Turn is no longer active")
+        finished = datetime.now(UTC)
+        released = db.execute(
+            update(ChatConversation)
+            .where(
+                ChatConversation.id == conversation_key,
+                ChatConversation.owner_id == current_user.id,
+                ChatConversation.active_turn_id == turn_key,
+                ChatConversation.lease_until > finished,
+            )
+            .values(active_turn_id=None, lease_until=None, updated_at=finished)
+            .execution_options(synchronize_session=False)
+        )
+        if released.rowcount != 1:
+            raise HTTPException(409, "Turn is no longer active")
+        turn = db.get(ChatTurn, turn_key)
+        if turn is None or turn.status != "running":
+            raise HTTPException(409, "Turn is no longer active")
+        turn.status = result["status"]
+        turn.response = result
+        turn.completed_at = finished
+        _audit(
+            db,
+            request,
+            current_user,
+            "OpsMind turn completed",
+            turn_key,
+            result["status"],
+        )
+        db.commit()
+    except HTTPException:
+        _release_failed_turn(db, conversation_key, turn_key)
+        raise
+    return success_response("OpsMind turn completed", _turn_data(turn), 201)
+
+
+def _release_failed_turn(db: Session, conversation_id: str, turn_id: str):
+    db.rollback()
+    now = datetime.now(UTC)
+    db.execute(
+        update(ChatConversation)
+        .where(
+            ChatConversation.id == conversation_id,
+            ChatConversation.active_turn_id == turn_id,
+        )
+        .values(active_turn_id=None, lease_until=None, updated_at=now)
+    )
+    db.execute(
+        update(ChatTurn)
+        .where(
+            ChatTurn.id == turn_id,
+            ChatTurn.status == "running",
+        )
+        .values(status="interrupted", completed_at=now)
+    )
+    db.commit()
+
+
+@router.delete("/conversations/{conversation_id}", dependencies=[Depends(_enabled)])
+def delete_conversation(
+    conversation_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Ownership alone permits deletion without disclosing old project evidence.
+    conversation = db.get(ChatConversation, str(conversation_id))
+    if conversation is None or conversation.owner_id != current_user.id:
+        raise HTTPException(404, "Conversation not found")
+    db.execute(delete(ChatTurn).where(ChatTurn.conversation_id == conversation.id))
+    db.delete(conversation)
+    _audit(
+        db, request, current_user, "OpsMind conversation deleted", str(conversation_id)
+    )
+    db.commit()
+    return success_response("Conversation deleted")

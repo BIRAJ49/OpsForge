@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     KUBERNETES_DEFAULT_NAMESPACE: str = "opsforge"
     KUBERNETES_PRODUCTION_NAMESPACE: str = "opsforge-prod"
     KUBERNETES_PRODUCTION_TYPE: str = "k3s-ec2"
+    # Enable only after the staging isolation gate and resource budget approval.
+    PROJECT_NAMESPACE_PROVISIONING_ENABLED: bool = False
+    GITOPS_ROLLBACK_ENABLED: bool = False
+    PROJECT_INGRESS_NAMESPACE: str = "ingress-nginx"
+    PROJECT_NAMESPACE_QUOTA: dict[str, str] = Field(default_factory=dict)
+    PROJECT_CONTAINER_LIMITS: dict[str, dict[str, str]] = Field(default_factory=dict)
 
     ARGOCD_SERVER: str | None = None
     ARGOCD_TOKEN: str | None = None
@@ -87,6 +93,14 @@ class Settings(BaseSettings):
     OPENROUTER_FALLBACK_MODELS: str = "meta-llama/llama-3.1-8b-instruct:free,mistralai/mistral-7b-instruct:free,google/gemma-2-9b-it:free"
     OPENROUTER_USE_FREE_FALLBACKS: bool = True
     OPENROUTER_MAX_MODEL_ATTEMPTS: int = 12
+    # Independent chatbot configuration. No external provider fallback.
+    CHATBOT_ENABLED: bool = False
+    CHATBOT_RUNTIME_ENABLED: bool = False
+    CHATBOT_RUNTIME_BUDGET_SECONDS: int = Field(default=10, ge=2, le=20)
+    CHATBOT_MODEL_BASE_URL: str = ""
+    CHATBOT_MODEL_NAME: str = ""
+    CHATBOT_MODEL_API_KEY: str | None = None
+    CHATBOT_REQUEST_TIMEOUT_SECONDS: int = Field(default=25, ge=1, le=60)
     PROJECT_ANALYZER_MODE: str = "rule_based"
     MAX_UPLOAD_SIZE_MB: int = 50
     MAX_UPLOAD_FILE_SIZE_MB: int = 100
@@ -102,6 +116,7 @@ class Settings(BaseSettings):
         "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090"
     )
     PROMETHEUS_QUERY_TIMEOUT_SECONDS: int = 12
+    PROJECT_HTTP_METRICS_ENABLED: bool = False
     LOGS_MODE: str = "mock"
     LOKI_URL: str = "http://loki.monitoring.svc.cluster.local:3100"
     LOKI_QUERY_TIMEOUT_SECONDS: int = 12

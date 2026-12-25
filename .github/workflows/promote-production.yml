@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   promotion:
+    if: vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true'
     name: Verify the exact staged release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -71,7 +72,7 @@ jobs:
 
   deploy_production:
     name: Deploy verified images to production EC2
-    if: github.ref == 'refs/heads/main' && vars.ENABLE_EC2_PRODUCTION_DEPLOYMENT == 'true'
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true' && vars.ENABLE_EC2_PRODUCTION_DEPLOYMENT == 'true'
     needs: promotion
     runs-on: ubuntu-24.04
     timeout-minutes: 18

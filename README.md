@@ -1,361 +1,167 @@
 # OpsForge
 
-OpsForge is a DevOps dashboard for creating or uploading projects, checking the stack, generating deployment files, pushing them to GitHub, deploying with Argo CD, and keeping an eye on Kubernetes, logs, scans, and incidents.
+OpsForge is a DevOps workspace that turns project requirements or existing source
+repositories into reviewable deployment files. It also provides project history,
+GitHub publishing, GitOps integration, Kubernetes inspection, telemetry, incident
+analysis, security scan records and controlled healing actions.
 
-Legacy deployment endpoint (the current single-node target may be intentionally
-stopped and is not the production-grade target described below):
+**Generating files is not deploying software.** Uploading a ZIP or importing a
+GitHub repository reads and analyzes project metadata; it does not run its build,
+install dependencies, execute repository scripts or trigger OpsForge's own CI.
+Generated files need review before use.
 
-```text
-https://opsforge.birajadhikari49.com.np
+## Start here
+
+| Goal | Guide |
+| --- | --- |
+| Understand components, data flow and boundaries | [Architecture](docs/architecture.md) |
+| Run the frontend | [Frontend development](frontend/README.md) |
+| Run the backend, configure integrations or test the API | [Backend development](backend/README.md) |
+| Find API methods and paths | [API reference](docs/api-reference.md) |
+| Understand AI assistance, dataset collection and model evaluation | [AI and datasets](docs/ai-and-dataset.md) |
+| Promote an OpsForge release | [Release and promotion procedure](docs/release-process.md) |
+| Configure CI/security checks and protections | [GitHub rulesets](docs/github-rulesets.md) |
+| Operate dedicated EC2 staging | [Staging GitOps](deploy/ec2-staging/README.md) |
+| Operate EC2 production | [Production Compose](deploy/ec2-production/README.md), [runbook](docs/production-runbook.md) |
+| Understand current vs target infrastructure | [Platform architecture](docs/production-platform.md), [GitOps roadmap](docs/gitops-production-roadmap.md) |
+| Plan hardened K3s infrastructure | [Terraform](infra/terraform/README.md), [K3s recovery](docs/single-node-k3s-operations.md), [cost controls](docs/production-costs.md) |
+
+The separate [OpsForge-GitOps repository](https://github.com/BIRAJ49/OpsForge-GitOps)
+owns canonical Kubernetes desired state. The hardened K3s/Terraform platform is
+a distinct target, not a description of the dedicated lean staging or existing
+production Compose runtime.
+
+## Product capabilities
+
+- Guest manual generation (three generations per guest usage identity); authenticated
+  users have saved projects. Registration, email verification, login, password reset,
+  refresh and logout are supported.
+- Analyze ZIP uploads or GitHub repository archives: framework, roots, dependencies,
+  scripts, ports, services, environment-variable names, existing/missing DevOps files
+  and warnings. Review and adjust the project profile before generating.
+- Generate selected Dockerfiles, Compose, GitHub Actions, Kubernetes, Helm, Argo CD,
+  Terraform, security configuration, example environment files and documentation.
+  Preview, copy, regenerate, download individual files, ZIP or PDF.
+- Connect GitHub at the user level and select an existing destination branch or a new
+  branch based on it. GitHub branch protection can reject a direct write. A generated
+  workflow for an analyzed project is opt-in; it runs in the destination repository
+  after the relevant GitHub event, not during analysis.
+- Register and inspect tenant Argo CD applications; inspect allowed Kubernetes
+  namespaces, resources, pod logs and events. Integrations require configured
+  credentials and available infrastructure. A saved deployment/action record alone
+  does not prove a workload changed.
+- View Prometheus metrics and Loki logs when configured; explicit demo/fallback modes
+  are not live measurements. Rule-based incident diagnosis and optional AI suggestions
+  remain advisory. Local on-demand Trivy scanning is disabled by default; application
+  release scanning is handled separately by CI.
+- Admin workspace: users, projects, deployment/incident visibility, usage, audit logs
+  and platform settings. The API enforces ownership and role checks.
+
+## Application architecture
+
+React 19 + Vite + Tailwind CSS frontend; FastAPI / Python 3.12 API; PostgreSQL 16,
+SQLAlchemy and Alembic; Redis; GitHub/GHCR, Kubernetes, Argo CD, Prometheus/Loki
+adapters. Nginx serves the built SPA and proxies `/api/` in container deployments.
+Motion, Recharts and optional React Three Fiber are presentation layers; 3D status
+is not a network topology. See [architecture](docs/architecture.md) for trust
+boundaries and runtime differences.
+
+## Local development
+
+### Full stack with Docker Compose
+
+Prerequisites: Docker with Compose, Git and enough disk space for images. From
+the repository root, create local files **only if they do not already exist**:
+
+```bash
+test -f .env || cp .env.example .env
+test -f backend/.env || cp backend/.env.example backend/.env
 ```
 
-## What Is Completed
+Set a unique, URL-safe hex `POSTGRES_PASSWORD` in the root `.env`. Set a unique
+`JWT_SECRET_KEY` and `ADMIN_PASSWORD` in `backend/.env`. Keep the files private;
+never commit credentials. Compose supplies the database and Redis connection
+strings to the backend and runs the one-shot migration before the API.
 
-- Authentication with user and admin roles
-- Manual DevOps project generation
-- Project upload and GitHub repository analysis
-- Project recommendations from rules, with AI assistance when configured
-- Secret masking during project analysis
-- Docker, Compose, Kubernetes, Helm, Argo CD, GitHub Actions, Terraform, Trivy, and README file generation
-- Generated file preview, copy, regenerate, individual download, and ZIP download
-- GitHub OAuth connection and generated file push
-- OpsForge deployment on EC2 with K3s
-- Argo CD GitOps application registration and sync
-- Kubernetes pods, services, events, logs, and incident data in the dashboard
-- Prometheus, Grafana, and Loki installed for observability
-- Trivy image security scanning
-- Incident suggestions from rules, with AI assistance when configured
-- Healing action request and execution flow
-- Admin dashboard for user management, project visibility, usage, and audit logs
-- GitHub Actions workflow for OpsForge image builds and deployment
-- Custom domain and HTTPS using cert-manager and Let's Encrypt
-
-The feature list above describes implemented application capabilities and the
-legacy K3s deployment. The production delivery architecture is implemented in
-this working tree and in the separate `BIRAJ49/OpsForge-GitOps` repository, but
-it is not active until the documented repository settings, secrets, first new
-release, and Argo CD cutover have been completed.
-
-## Dashboard interaction system
-
-- User and admin workspaces share the same navigation, typography, metrics, responsive tables and dashboard surface styles. Use Ctrl/Cmd+K to navigate to permitted pages; the desktop sidebar can also be collapsed.
-- Motion (Framer Motion) animates small metric transitions and respects the reduced-motion preference. Existing Recharts charts still present the actual operational series.
-- Kubernetes includes a namespace-filtered 2D workload inventory and optional, lazy-loaded Three.js / React Three Fiber 3D status grid. The 3D view renders on demand and the 2D inventory remains usable without WebGL. It is not a network topology.
-- Operational views distinguish samples, loading states, unavailable results, and connected data. Deployment events are drawn from saved deployments instead of a hard-coded timeline.
-
-## Screenshots
-
-### Landing Page
-
-OpsForge is deployed behind HTTPS and shows the main user flows: file generation, GitOps deployment, monitoring, scanning, and incident handling.
-
-![OpsForge landing page](screenshoot/01-landing.png)
-
-### Login
-
-The app supports separate user and admin accounts.
-
-![OpsForge login page](screenshoot/02-login.png)
-
-### User Dashboard
-
-Users can create projects, upload existing code, and open their saved work from the dashboard.
-
-![OpsForge user dashboard](screenshoot/03-user-dashboard.png)
-
-### Manual Project Generation
-
-Users choose a category, difficulty level, and requirements before generating files.
-
-![OpsForge create project page](screenshoot/04-create-project.png)
-
-### AI Project Analyzer
-
-Uploaded projects are analyzed as metadata. OpsForge detects stack details, ports, package managers, existing DevOps files, missing files, security warnings, and next steps. Neither upload nor generation executes project code or invokes CI. GitHub Actions generation is optional for uploaded projects; the generated workflow runs in the destination repository, and publishing is restricted to that repository’s default branch.
-
-![OpsForge project analysis result](screenshoot/05-project-analysis.png)
-
-### Generated DevOps Files
-
-OpsForge generates Docker, CI/CD, Kubernetes, Helm, Argo CD, Terraform, Trivy, env example, and deployment docs.
-
-![OpsForge generated files](screenshoot/06-generated-files.png)
-
-### File Preview
-
-Each generated file has an isolated preview page with copy and download actions.
-
-![OpsForge generated file preview](screenshoot/07-file-preview.png)
-
-### GitHub Actions CI/CD
-
-OpsForge includes a GitHub Actions pipeline that tests the application, builds each image once, approves the exact image archives through one centralized security gate, publishes only those archives to GHCR with SBOMs and attestations, and opens a reviewed digest-only GitOps promotion pull request.
-
-![OpsForge GitHub Actions CI/CD deployment](screenshoot/08-github-actions-cd.png)
-
-## Core Workflow
-
-```text
-User creates or uploads a project
-        ↓
-OpsForge analyzes the stack and requirements
-        ↓
-OpsForge generates DevOps files
-        ↓
-User previews, copies, downloads, or regenerates files
-        ↓
-User pushes files to GitHub through GitHub OAuth
-        ↓
-GitHub Actions in the user’s repository builds and publishes container images (if a workflow is selected)
-        ↓
-Argo CD syncs Kubernetes manifests from Git
-        ↓
-OpsForge shows Kubernetes, logs, security, incidents, and healing actions
+```bash
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
+curl -fsS http://localhost/api/health/ready
 ```
 
-## CI/CD
+Open http://localhost (default `OPSFORGE_HTTP_PORT=80`). If you change the public
+port, set `FRONTEND_URL` and `CORS_ORIGINS` to the matching origin. The root Compose
+API listens internally on port 8000; access it via the frontend's same-origin
+`/api` proxy. For a directly exposed local API, use the
+[backend-only Compose setup](backend/README.md). Stop with `docker compose stop`;
+do not use `down -v` unless local data deletion is intentional.
 
-**EC2 release flow:** feature branches → `dev` → `staging` → `main`. Deploy and manually validate staging before promoting the exact signed image digests to production. See [the EC2 staging promotion guide](deploy/ec2-staging/README.md).
+### Separate frontend and API
 
-OpsForge has a GitHub Actions workflow for this repo:
-
-- Runs backend tests
-- Builds the frontend
-- Builds backend and frontend images once in an unprivileged job
-- Runs dependency, SonarQube, secret, IaC, and container scanning behind one fail-closed `CI and security gate`
-- Passes immutable artifact IDs, SHA-256 checksums, and SBOMs in a verified release bundle
-- Pushes only the scanned image archives to GitHub Container Registry; release never rebuilds
-- Publishes commit-SHA images and promotes immutable digests
-- Generates CycloneDX SBOMs and build attestations
-- Opens or updates a reviewed staging-only GitOps promotion pull request
-
-Workflow file:
-
-```text
-.github/workflows/pr-check.yml
-.github/workflows/build.yml
-```
-
-Images:
-
-```text
-ghcr.io/biraj49/opsforge-backend:<commit-sha>
-ghcr.io/biraj49/opsforge-frontend:<commit-sha>
-```
-
-The release workflow never writes application state directly to the cluster. It pushes verified images to GHCR and can open a digest-only staging pull request in the dedicated GitOps repository; Argo CD reconciles merged Git state. Production requires a later, reviewed promotion of the same digest. GitHub Actions does not run scheduled scanners or uptime checks; use independent synthetic monitoring for production availability.
-
-## GitOps And Kubernetes
-
-The legacy deployment runs on EC2 using K3s and Nginx Ingress. The canonical
-OpsForge desired state now lives in `BIRAJ49/OpsForge-GitOps` under
-`applications/opsforge`; Argo CD, rather than this application's API or GitHub
-Actions, is the normal deployment authority.
-
-Completed capabilities:
-
-- Argo CD application creation from OpsForge
-- Application sync status tracking
-- Kubernetes resource visibility
-- Pod logs and events
-- Namespace separation for platform and user apps
-- Basic self-healing actions such as restart requests and execution
-
-## Observability
-
-The cluster includes:
-
-- Prometheus for metrics
-- Grafana for dashboards
-- Loki and Grafana Alloy for logs
-
-OpsForge also has monitoring pages for cluster metrics and workload data.
-
-## Security Scanning
-
-The GitHub Actions `CI and security gate` centralizes dependency, SonarQube,
-workflow, secret, IaC, and exact-image scanning. Main releases repeat the
-checks, create validated CycloneDX SBOMs, and publish only the scanned image
-archives. The production backend does not embed Trivy; its optional synchronous
-scan endpoint is disabled until it can run in an isolated worker.
-
-## Incident Analysis And Healing
-
-OpsForge detects unhealthy Kubernetes workloads and suggests fixes using rules, with AI assistance when configured. Users can create incidents and request restarts. Admin approval is used for risky actions.
-
-## Admin Dashboard
-
-The admin dashboard is intentionally separated from normal user project creation flows.
-
-Admins can:
-
-- View platform overview
-- View users
-- Disable users
-- View user-created projects
-- Review system usage
-- Review audit logs
-
-Admins use the admin area instead of the normal project creation and upload flow.
-
-## Audit Logs
-
-OpsForge records important actions:
-
-- User login/logout
-- Project creation and deletion
-- Project upload and analysis
-- File generation
-- GitHub connection and file push
-- GitOps registration and sync
-- Security scan
-- Incident analysis
-- Healing action request, approval, and execution
-- Admin user actions
-
-## Tech Stack
-
-Frontend:
-
-- React
-- Vite
-- Tailwind CSS
-- Lucide icons
-
-Backend:
-
-- FastAPI
-- SQLAlchemy
-- Alembic
-- PostgreSQL
-- Redis
-
-DevOps:
-
-- Docker
-- GitHub Actions
-- GitHub Container Registry
-- Kubernetes / K3s
-- Argo CD
-- Nginx Ingress
-- cert-manager
-- Let's Encrypt
-- Prometheus
-- Grafana
-- Loki
-- Trivy
-
-## Local Development
-
-### Frontend
+See [backend/README.md](backend/README.md) to run the API on port 8000, then:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Frontend runs at:
+Vite starts at http://localhost:5173. Follow [frontend/README.md](frontend/README.md)
+for the API base URL, checks and route conventions.
+
+## Release flow (OpsForge itself)
 
 ```text
-http://localhost:5173
+feature PR → dev → reviewed dev-to-staging merge commit
+           → staging revalidation → build/scan once → publish and attest GHCR digests
+           → policy-gated GitOps staging PR, merged by CI → Argo CD reconciliation
+           → read-only SSM verification + public probe → immutable release manifest
+           → reviewed staging-to-main merge commit
+           → verify exact tree, manifest and attestations
+           → production SSM deployment of the same digests (when enabled)
 ```
 
-### Backend
+The source repo's required check is **CI and security gate**. The application
+workflows are event-driven (PRs, protected branch pushes and manual dispatch);
+they are not run on user project uploads. Production never rebuilds a staging
+image. Use [the promotion procedure](docs/release-process.md) to handle failed
+checks, expired manifests, Cloudflare challenges and history synchronization.
 
-```bash
-cd backend
-cp .env.example .env
-```
+## Environments and operational truth
 
-Set `POSTGRES_PASSWORD` in `backend/.env` to a unique password, then run
-`docker compose up --build` from `backend/`. For the full stack, copy the root
-`.env.example` to `.env` and set `POSTGRES_PASSWORD` there. Keep
-`backend/.env` for the backend settings, then run the same command from the
-repository root.
+| Environment | Delivery/runtime |
+| --- | --- |
+| Local | Docker Compose or separate Python/Vite processes |
+| Dedicated staging | Lean single-node EC2 K3s + Argo CD; isolated PostgreSQL/Redis; Cloudflare staging tunnel |
+| Existing production | EC2 Docker Compose; protected-main promotion invokes the production SSM document; pre-release PostgreSQL backup |
+| Hardened target | Reviewed Terraform, retained encrypted EBS, K3s GitOps, off-host backup and recovery; not automatically activated by source merges |
+| AI dataset collector | Independent EC2 process that writes screened dataset patches to Google Drive; not an OpsForge application deployment |
 
-Backend API runs at:
+Configured application hostnames: [production](https://opsforge.birajadhikari49.com.np)
+and [staging](https://opsforge-staging.birajadhikari49.com.np). These are expected
+routes, not proof of uptime. Instances can be intentionally stopped. Verify the
+correct AWS account/region and current readiness before claiming either is live.
+Never start an unrelated cluster or the dataset collector to deploy the app.
 
-```text
-http://localhost:8000/api
-```
+## Screenshots
 
-For local non-Docker backend development, see:
+Historical UI examples, not a guarantee of the current deployed layout or data:
 
-```text
-backend/README.md
-```
+| | |
+| --- | --- |
+| ![Landing page](screenshoot/01-landing.png) | ![Authentication](screenshoot/02-login.png) |
+| ![User dashboard](screenshoot/03-user-dashboard.png) | ![Manual generation](screenshoot/04-create-project.png) |
+| ![Project analysis](screenshoot/05-project-analysis.png) | ![Generated files](screenshoot/06-generated-files.png) |
+| ![File preview](screenshoot/07-file-preview.png) | ![Earlier CI/CD run](screenshoot/08-github-actions-cd.png) |
 
-## Deployment
+## Security and limitations
 
-OpsForge is deployed on EC2 with K3s.
-
-Platform namespace:
-
-```text
-opsforge-system
-```
-
-The application-repository resources below are a temporary compatibility copy
-for the existing root and must not receive new releases:
-
-```text
-deploy/k8s/opsforge/
-```
-
-Emergency restarts create runtime drift and are not a release mechanism. Normal rollback or redeployment is a reviewed Git revert or digest change in the GitOps repository. If an operator performs an emergency restart, record it and verify that Argo CD returns the application to `Synced` and `Healthy`:
-
-```bash
-kubectl rollout restart deployment/opsforge-backend -n opsforge-system
-kubectl rollout restart deployment/opsforge-frontend -n opsforge-system
-```
-
-Check rollout status:
-
-```bash
-kubectl rollout status deployment/opsforge-backend -n opsforge-system
-kubectl rollout status deployment/opsforge-frontend -n opsforge-system
-```
-
-## Environment Variables
-
-Use `.env.example` files as references. Real secrets should not be committed.
-
-Important backend values include:
-
-```text
-DATABASE_URL
-REDIS_URL
-JWT_SECRET_KEY
-ADMIN_EMAIL
-ADMIN_PASSWORD
-GITHUB_OAUTH_CLIENT_ID
-GITHUB_OAUTH_CLIENT_SECRET
-OPENROUTER_API_KEY
-RESEND_API_KEY
-SMTP_FROM_EMAIL
-```
-
-## Remaining Work
-
-- Merge and protect both repositories with the exact required aggregate checks,
-  CODEOWNER review, stale-review dismissal, resolved conversations, and no
-  administrator bypass.
-- Configure SonarQube, the repository-scoped GitHub App, private GHCR read
-  access, AWS Secrets Manager values, workload identity, and Argo private-repo
-  credentials; disable the external GitGuardian PR check if one visible gate is
-  required.
-- Produce the first new scanned/attested release, validate it in staging, and
-  promote the exact digests through a reviewed production GitOps PR.
-- Perform the documented non-cascading Argo ownership/data cutover. Only then
-  remove the legacy `deploy/k8s` and GitOps `production/` compatibility trees.
-- Replace or explicitly accept the stopped single-node, local-storage platform;
-  a genuine production target needs multi-zone compute, managed PostgreSQL and
-  Redis, off-node telemetry, and tested backup/restore.
-- Remove routine direct Argo/Kubernetes mutation from the dashboard and harden
-  generated delivery templates before treating user-generated workloads as
-  trusted production artifacts.
-
-## Project Summary
-
-OpsForge brings the main project operations into one place: analysis, file generation, GitHub push, image delivery, GitOps deployment, Kubernetes visibility, security scans, incident review, and controlled healing actions.
+Never commit `.env`, OAuth/PAT values, kubeconfigs, backups, Terraform state or
+model credentials. File analysis and masking are defense-in-depth, not a proof
+that uploaded source or generated output is safe. The user workload environment
+must not be treated as a production isolation boundary without dedicated
+credentials, policies and validation. The single-node environments are non-HA;
+production-grade availability, recovery evidence, independently reviewable
+promotion, external secrets and tighter cluster RBAC remain explicit engineering
+requirements. See [platform roadmap](docs/gitops-production-roadmap.md).

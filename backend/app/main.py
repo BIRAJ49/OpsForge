@@ -13,6 +13,7 @@ from app.api.routes import (
     ai_assistant,
     audit_logs,
     auth,
+    chatbot,
     deployments,
     generated_files,
     github,
@@ -26,6 +27,7 @@ from app.api.routes import (
     logs,
     monitoring,
     project_analysis,
+    project_evidence,
     projects,
     security,
     users,
@@ -155,6 +157,7 @@ for router in [
     gitops.router,
     kubernetes.router,
     monitoring.router,
+    project_evidence.router,
     logs.router,
     incidents.router,
     ai_assistant.router,
@@ -165,6 +168,11 @@ for router in [
     healing.router,
 ]:
     app.include_router(router, prefix=settings.API_PREFIX)
+
+app.include_router(chatbot.router, prefix=settings.API_PREFIX + "/opsmind")
+app.include_router(
+    chatbot.router, prefix=settings.API_PREFIX + "/chatbot", include_in_schema=False
+)
 
 
 @app.get("/api/health")

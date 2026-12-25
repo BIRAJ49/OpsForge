@@ -256,6 +256,20 @@ describe('redesigned pages', () => {
     expect(container.querySelector('#result-page')).toBeTruthy()
   })
 
+  it('places password recovery immediately after the password field and before login', async () => {
+    await render(createElement(AuthPage, { mode: 'login', onAuthenticated: vi.fn() }))
+    const password = container.querySelector('input[name="password"]')
+    const recovery = buttonStarting('Forgot your password?')
+    const form = password.closest('form')
+    expect(password.closest('label').nextElementSibling).toBe(recovery)
+    expect(recovery.closest('form')).toBe(form)
+    expect(recovery.type).toBe('button')
+    expect(recovery.parentElement.nextElementSibling).toBe(form.querySelector('button[type="submit"]'))
+    expect(buttonStarting('Create an account').closest('form')).toBeNull()
+    await click(recovery)
+    expect(container.querySelector('h1').textContent).toBe('Reset your password')
+  })
+
   it('moves through the sign-up, verification and password reset views', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue(enveloped({}))
     await render(createElement(AuthPage, { mode: 'signup', onAuthenticated: vi.fn() }))
@@ -372,7 +386,9 @@ describe('redesigned pages', () => {
     expect(container.querySelectorAll('.stat-strip')).toHaveLength(2)
     expect(container.textContent).toContain('Latest: checkout-api')
 
-    await render(createElement(Monitoring))
+    await render(createElement(Monitoring, { user: { role: 'ADMIN' } }))
+    await settle()
+    await click(buttonStarting('Cluster overview'))
     await settle()
     expect(Array.from(container.querySelectorAll('.dashboard-metric-value'), node => node.textContent)).toEqual(['41%', '63%', '120', '2'])
 
