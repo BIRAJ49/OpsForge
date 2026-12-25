@@ -4,6 +4,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { useReducedMotion } from 'framer-motion'
 import { Button } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import ProjectAlertIncidents from '../components/monitoring/ProjectAlertIncidents'
 import { ChartCard, ChartTooltip } from '../components/ui/ChartCard'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { StatusBadge } from '../components/ui/StatusBadge'
@@ -185,13 +186,7 @@ export default function ProjectMonitoring() {
       <div className="grid gap-6 xl:grid-cols-2">
         {telemetryMetrics.map(definition => <ProjectMetricChart key={definition.key} metric={snapshot?.metrics?.[definition.key]} definition={definition} loading={mode === 'loading'} />)}
       </div>
-      <Card>
-        <CardHeader title="Active project alerts" description="Firing alerts assigned to the selected project's namespace." />
-        <CardContent><Table label="Project alerts" columns={[
-          { key: 'name', header: 'Alert' }, { key: 'severity', header: 'Severity', render: row => <StatusBadge status={row.severity} /> },
-          { key: 'service', header: 'Service' }, { key: 'summary', header: 'Summary' },
-        ]} data={snapshot?.alerts || []} loading={mode === 'loading'} emptyMessage={snapshot?.alerts_mode === 'prometheus' ? 'No firing project alerts.' : 'Project alert data unavailable.'} /></CardContent>
-      </Card>
+      <ProjectAlertIncidents key={`${projectId}:${reload}`} projectId={projectId} alerts={snapshot?.alerts || []} alertsMode={snapshot?.alerts_mode} loading={mode === 'loading'} />
     </section>
   )
 }

@@ -1,0 +1,49 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: opsforge-project-alerts
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: opsforge.project.availability
+      rules:
+        - alert: OpsForgeProjectReplicasUnavailable
+          expr: |
+            max by (namespace, deployment) (
+              kube_deployment_spec_replicas{namespace=~"opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)"}
+            )
+            >
+            max by (namespace, deployment) (
+              kube_deployment_status_replicas_available{namespace=~"opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)"}
+            )
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Project deployment has unavailable replicas.
+        - alert: OpsForgeProjectStatefulSetNotReady
+          expr: |
+            max by (namespace, statefulset) (
+              kube_statefulset_replicas{namespace=~"opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)"}
+            )
+            >
+            max by (namespace, statefulset) (
+              kube_statefulset_status_replicas_ready{namespace=~"opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)"}
+            )
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Project StatefulSet has replicas that are not ready.
+        - alert: OpsForgeProjectContainerRestarting
+          expr: |
+            max by (namespace, pod, container) (
+              increase(kube_pod_container_status_restarts_total{namespace=~"opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)"}[15m])
+            ) > 2
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Project container repeatedly restarted.
