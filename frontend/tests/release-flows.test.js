@@ -10,7 +10,6 @@ import { WorkspaceLayout } from '../src/components/layout/Sidebar'
 import { Button, ButtonLink } from '../src/components/ui/Button'
 import { Modal } from '../src/components/ui/Modal'
 import { navigationPath } from '../src/config/navigation'
-import AIAssistant from '../src/pages/AIAssistant'
 import Incidents from '../src/pages/Incidents'
 import Infrastructure from '../src/pages/Infrastructure'
 import AdminDashboard from '../src/pages/saas/AdminDashboard'
@@ -192,6 +191,8 @@ describe('release workspace flows', () => {
     const desktop = container.querySelector('aside')
     expect(desktop.querySelector('a[aria-current="page"]').textContent).toBe('Projects')
     expect(desktop.querySelector('a[href="/profile"]').textContent).toContain('Test Operator')
+    expect(desktop.querySelectorAll('a[href="/app/opsmind"]')).toHaveLength(1)
+    expect(desktop.querySelector('a[href="/app/ai-assistant"]')).toBeNull()
     await click(button('Open navigation'))
 
     const drawer = container.querySelector('dialog')
@@ -355,6 +356,37 @@ describe('release workspace flows', () => {
     expect(container.querySelector('h1').textContent).toBe('Project unavailable')
     expect(container.querySelector('[role="alert"]').textContent).toBe('Could not load the generated project.')
     expect(container.querySelector('a[href="/generate"]').textContent).toBe('Generate a project')
+  })
+
+  it.each(['/app/ai-assistant', '/app/chatbot'])('redirects %s to OpsMind and preserves project context', async (legacyPath) => {
+    localStorage.setItem('opsforge_user', JSON.stringify(user))
+    const context = '?project=7&source=incidents&record=8'
+    const get = vi.spyOn(api, 'get').mockResolvedValue(enveloped({ enabled: false }))
+    window.history.replaceState({}, '', legacyPath + context)
+    try {
+      await act(async () => root.render(createElement(App)))
+      await act(async () => vi.dynamicImportSettled())
+      expect(window.location.pathname).toBe('/app/opsmind')
+      expect(window.location.search).toBe(context)
+      expect(container.querySelector('h1').textContent).toBe('OpsMind')
+      expect(container.textContent).not.toContain('Sample review')
+      expect(get).toHaveBeenCalledWith('/opsmind/capabilities')
+      expect(document.title).toBe('OpsMind – OpsForge')
+    } finally {
+      window.history.replaceState({}, '', '/')
+    }
+  })
+
+  it('keeps the legacy AI Assistant URL protected', async () => {
+    const get = vi.spyOn(api, 'get')
+    window.history.replaceState({}, '', '/app/ai-assistant')
+    try {
+      await act(async () => root.render(createElement(App)))
+      expect(container.querySelector('h1').textContent).toBe('Sign in to continue')
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, '', '/')
+    }
   })
 
   it('shows an explicit not-found page for an unknown URL', async () => {
@@ -802,8 +834,5 @@ describe('release workspace flows', () => {
     expect(container.querySelector('.workflow-options button[aria-pressed="true"]').textContent).toContain('Describe the project')
     await click(container.querySelectorAll('.workflow-options button')[2])
     expect(container.querySelector('.workflow-options button[aria-pressed="true"]').textContent).toContain('Review the output')
-
-    await render(createElement(AIAssistant))
-    expect(container.querySelector('a[href="/app/incidents"]').textContent).toBe('Open incidents')
   })
 })

@@ -31,7 +31,6 @@ const Monitoring = lazy(() => import('./pages/Monitoring'))
 const Logs = lazy(() => import('./pages/Logs'))
 const Incidents = lazy(() => import('./pages/Incidents'))
 const HealingActions = lazy(() => import('./pages/HealingActions'))
-const AIAssistant = lazy(() => import('./pages/AIAssistant'))
 const OpsMindPage = lazy(() => import('./features/chatbot/ChatbotPage'))
 const Security = lazy(() => import('./pages/Security'))
 const Infrastructure = lazy(() => import('./pages/Infrastructure'))
@@ -228,7 +227,7 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
           <Route path="/app/healing-actions" element={<ProtectedRoute user={user} userOnly><HealingActions user={user} /></ProtectedRoute>} />
           <Route path="/app/opsmind" element={<ProtectedRoute user={user} userOnly><OpsMindPage /></ProtectedRoute>} />
           <Route path="/app/chatbot" element={<ProtectedRoute user={user} userOnly><LegacyOpsMindRoute /></ProtectedRoute>} />
-          <Route path="/app/ai-assistant" element={<ProtectedRoute user={user} userOnly><AIAssistant /></ProtectedRoute>} />
+          <Route path="/app/ai-assistant" element={<ProtectedRoute user={user} userOnly><LegacyOpsMindRoute /></ProtectedRoute>} />
           <Route path="/app/security" element={<ProtectedRoute user={user} userOnly><Security /></ProtectedRoute>} />
           <Route path="/app/infrastructure" element={<ProtectedRoute user={user} userOnly><Infrastructure /></ProtectedRoute>} />
           <Route path="/app/settings" element={<ProtectedRoute user={user} userOnly><Settings /></ProtectedRoute>} />
