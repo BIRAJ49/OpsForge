@@ -10,6 +10,8 @@ from kubernetes.client import ApiException
 from app.core.config import settings
 
 PLATFORM_NAMESPACE = "opsforge-system"
+NAMESPACE_NAME_LABEL = "kubernetes.io/metadata.name"
+LEGACY_ISOLATION_REQUIRED = "Legacy project requires an isolated deployment target"
 PROJECT_NAMESPACE_PATTERN = re.compile(
     r"opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)"
 )
@@ -72,9 +74,7 @@ def project_labels(project) -> dict[str, str]:
 
 def namespace_manifest(project) -> dict:
     if not is_isolated_project(project):
-        raise HTTPException(
-            409, "Legacy project requires an isolated deployment target"
-        )
+        raise HTTPException(409, LEGACY_ISOLATION_REQUIRED)
     return {
         "apiVersion": "v1",
         "kind": "Namespace",
@@ -111,15 +111,13 @@ def network_policy_manifest(project) -> dict:
                         {
                             "namespaceSelector": {
                                 "matchLabels": {
-                                    "kubernetes.io/metadata.name": settings.PROJECT_INGRESS_NAMESPACE
+                                    NAMESPACE_NAME_LABEL: settings.PROJECT_INGRESS_NAMESPACE
                                 }
                             }
                         },
                         {
                             "namespaceSelector": {
-                                "matchLabels": {
-                                    "kubernetes.io/metadata.name": "monitoring"
-                                }
+                                "matchLabels": {NAMESPACE_NAME_LABEL: "monitoring"}
                             }
                         },
                     ]
@@ -131,9 +129,7 @@ def network_policy_manifest(project) -> dict:
                     "to": [
                         {
                             "namespaceSelector": {
-                                "matchLabels": {
-                                    "kubernetes.io/metadata.name": "kube-system"
-                                }
+                                "matchLabels": {NAMESPACE_NAME_LABEL: "kube-system"}
                             }
                         }
                     ],
@@ -261,6 +257,30 @@ def _verify_resource(project, actual, manifest: dict) -> None:
         raise HTTPException(409, "Project isolation policy could not be verified")
 
 
+def _require_network_policy(project, networking, policy: dict) -> None:
+    """Only a trusted platform operator may install the baseline policy."""
+    try:
+        actual = networking.read_namespaced_network_policy(
+            policy["metadata"]["name"], project.namespace
+        )
+    except ApiException as exc:
+        if exc.status == 404:
+            raise HTTPException(
+                409, "Project network policy requires operator provisioning"
+            ) from exc
+        raise
+    _verify_resource(project, actual, policy)
+
+
+def _ensure_resource(project, desired, read, create) -> None:
+    actual = _read_or_create(
+        lambda: read(desired["metadata"]["name"], project.namespace),
+        lambda body: create(project.namespace, body=body),
+        desired,
+    )
+    _verify_resource(project, actual, desired)
+
+
 def ensure_project_namespace(project) -> str:
     """Provision only an explicitly registered, server-owned dedicated namespace."""
     if not settings.PROJECT_NAMESPACE_PROVISIONING_ENABLED:
@@ -280,12 +300,8 @@ def ensure_project_namespace(project) -> str:
         )
         _verify_namespace(project, namespace)
 
+        _require_network_policy(project, networking, policy)
         for desired, read, create in (
-            (
-                policy,
-                networking.read_namespaced_network_policy,
-                networking.create_namespaced_network_policy,
-            ),
             (
                 quota,
                 core.read_namespaced_resource_quota,
@@ -297,13 +313,7 @@ def ensure_project_namespace(project) -> str:
                 core.create_namespaced_limit_range,
             ),
         ):
-            name = desired["metadata"]["name"]
-            actual = _read_or_create(
-                lambda: read(name, target),
-                lambda body: create(target, body=body),
-                desired,
-            )
-            _verify_resource(project, actual, desired)
+            _ensure_resource(project, desired, read, create)
     except ApiException as exc:
         raise HTTPException(502, "Project namespace provisioning failed") from exc
     return target

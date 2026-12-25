@@ -20,6 +20,8 @@ from app.services.namespace_service import (
 )
 
 
+ARGO_GROUP = "argoproj.io"
+APPLICATION_NOT_FOUND = "Application not found"
 GITOPS_UNAVAILABLE = "GitOps unavailable"
 GITOPS_FAILURE = "GitOps operation failed"
 LOCAL_CLUSTER = "https://kubernetes.default.svc"
@@ -202,7 +204,7 @@ def application_belongs_to_project(application: dict, project: Project) -> bool:
 
 def _require_owned_application(application: dict | None, project: Project) -> dict:
     if not application:
-        raise HTTPException(404, "Application not found")
+        raise HTTPException(404, APPLICATION_NOT_FOUND)
     if not application_belongs_to_project(application, project):
         raise HTTPException(409, "Application ownership could not be verified")
     return application
@@ -285,38 +287,37 @@ def application_manifest(
     }
 
 
+def _create_app_project(api, params: dict, name: str, manifest: dict) -> dict:
+    try:
+        return api.create_namespaced_custom_object(**params, body=manifest)
+    except ApiException as exc:
+        if exc.status != 409:
+            raise HTTPException(502, "Project Argo CD scope creation failed") from exc
+    try:
+        return api.get_namespaced_custom_object(**params, name=name)
+    except ApiException as exc:
+        raise HTTPException(502, "Project Argo CD scope verification failed") from exc
+
+
 def _ensure_isolated_app_project(
     api, project: Project, *, create: bool = False
 ) -> None:
     manifest = isolated_app_project_manifest(project)
     params = {
-        "group": "argoproj.io",
+        "group": ARGO_GROUP,
         "version": "v1alpha1",
         "namespace": settings.ARGOCD_NAMESPACE,
         "plural": "appprojects",
     }
+    name = app_name(project)
     try:
-        actual = api.get_namespaced_custom_object(**params, name=app_name(project))
+        actual = api.get_namespaced_custom_object(**params, name=name)
     except ApiException as exc:
         if exc.status != 404 or not create:
             raise HTTPException(
                 502 if exc.status != 404 else 409, "Project Argo CD scope unavailable"
             ) from exc
-        try:
-            actual = api.create_namespaced_custom_object(**params, body=manifest)
-        except ApiException as create_error:
-            if create_error.status != 409:
-                raise HTTPException(
-                    502, "Project Argo CD scope creation failed"
-                ) from create_error
-            try:
-                actual = api.get_namespaced_custom_object(
-                    **params, name=app_name(project)
-                )
-            except ApiException as read_error:
-                raise HTTPException(
-                    502, "Project Argo CD scope verification failed"
-                ) from read_error
+        actual = _create_app_project(api, params, name, manifest)
     labels = actual.get("metadata", {}).get("labels") or {}
     if actual.get("spec") != manifest["spec"] or any(
         labels.get(key) != value for key, value in project_labels(project).items()
@@ -330,7 +331,7 @@ def _get_application_from_kubernetes(name: str) -> dict | None:
         raise HTTPException(503, GITOPS_UNAVAILABLE)
     try:
         data = api.get_namespaced_custom_object(
-            group="argoproj.io",
+            group=ARGO_GROUP,
             version="v1alpha1",
             namespace=settings.ARGOCD_NAMESPACE,
             plural="applications",
@@ -348,7 +349,7 @@ def list_applications_from_kubernetes() -> list[dict]:
     if not api:
         raise HTTPException(503, GITOPS_UNAVAILABLE)
     data = api.list_namespaced_custom_object(
-        group="argoproj.io",
+        group=ARGO_GROUP,
         version="v1alpha1",
         namespace=settings.ARGOCD_NAMESPACE,
         plural="applications",
@@ -368,7 +369,7 @@ def create_or_update_application(project: Project, path: str = "k8s") -> dict:
         _ensure_isolated_app_project(api, project, create=True)
     try:
         api.create_namespaced_custom_object(
-            group="argoproj.io",
+            group=ARGO_GROUP,
             version="v1alpha1",
             namespace=settings.ARGOCD_NAMESPACE,
             plural="applications",
@@ -387,7 +388,7 @@ def create_or_update_application(project: Project, path: str = "k8s") -> dict:
         manifest["metadata"]["resourceVersion"] = existing["resource_version"]
         try:
             api.patch_namespaced_custom_object(
-                group="argoproj.io",
+                group=ARGO_GROUP,
                 version="v1alpha1",
                 namespace=settings.ARGOCD_NAMESPACE,
                 plural="applications",
@@ -490,7 +491,7 @@ async def sync(project: Project) -> dict:
         raise HTTPException(503, GITOPS_UNAVAILABLE)
     application = await status(project)
     if not application.get("registered"):
-        raise HTTPException(404, "Application not found")
+        raise HTTPException(404, APPLICATION_NOT_FOUND)
     if is_isolated_project(project):
         verify_project_namespace(project)
         api = _custom_api()
@@ -531,7 +532,7 @@ def refresh(project: Project) -> dict:
         raise HTTPException(409, "Application version could not be verified")
     try:
         api.patch_namespaced_custom_object(
-            group="argoproj.io",
+            group=ARGO_GROUP,
             version="v1alpha1",
             namespace=settings.ARGOCD_NAMESPACE,
             plural="applications",
@@ -545,7 +546,7 @@ def refresh(project: Project) -> dict:
         )
     except ApiException as exc:
         if exc.status == 404:
-            raise HTTPException(404, "Application not found") from exc
+            raise HTTPException(404, APPLICATION_NOT_FOUND) from exc
         if exc.status == 409:
             raise HTTPException(409, "Application changed; retry refresh") from exc
         raise HTTPException(502, GITOPS_FAILURE) from exc
