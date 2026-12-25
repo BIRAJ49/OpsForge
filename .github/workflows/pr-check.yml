@@ -209,6 +209,8 @@ jobs:
           .github/scripts/test-staging-public-probe.sh
           shellcheck .github/scripts/release-branch-policy.sh .github/scripts/test-release-branch-policy.sh
           .github/scripts/test-release-branch-policy.sh
+          shellcheck .github/scripts/prepare-production-gitops.sh .github/scripts/test-prepare-production-gitops.sh
+          .github/scripts/test-prepare-production-gitops.sh
       - name: Validate EC2 deployment configuration
         shell: bash
         env:

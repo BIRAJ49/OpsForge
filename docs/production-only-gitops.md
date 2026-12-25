@@ -25,10 +25,11 @@ delivery contract.
   mode. Keep the staging branch and stopped host until recovery/decommission
   approval; do not delete the data. The staging verification workflow is not a
   production release gate. Never enable both production writers.
-- Production delivery requires a separate reviewed GitOps digest PR with
-  provenance for the exact main source revision and the protected production
-  approval boundary. Argo CD, not the source CI runner, reconciles the approved
-  desired state.
+- With `ENABLE_GITOPS_PRODUCTION_PROMOTION=true`, the separate protected
+  production job opens a digest-only GitOps PR for the exact main source
+  revision. It never merges the PR or directly mutates Kubernetes. Keep a
+  human approval boundary in the production environment and require GitOps
+  policy checks before merging; Argo CD reconciles the approved desired state.
 
 ## Existing-host activation checks
 
