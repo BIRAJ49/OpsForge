@@ -13,7 +13,7 @@ from app.core.permissions import (
     request_meta,
 )
 from app.core.response import success_response
-from app.services import monitoring_service
+from app.services import monitoring_service, project_workload_service
 
 router = APIRouter(prefix="/monitoring", tags=["monitoring"])
 
@@ -27,6 +27,18 @@ async def project_overview(
     project = project_for_user(project_id, db, current_user)
     return success_response(
         "Project monitoring loaded", await monitoring_service.project_overview(project)
+    )
+
+
+@router.get("/projects/{project_id}/workloads")
+def project_workloads(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    project = project_for_user(project_id, db, current_user)
+    return success_response(
+        "Project workloads loaded", project_workload_service.project_workloads(project)
     )
 
 

@@ -1,0 +1,5 @@
+# Project investigation evidence
+
+The authenticated, read-only `GET /api/monitoring/projects/{project_id}/evidence` endpoint returns the latest authorized Argo CD status, firing alerts, metadata for error/critical entries within the latest 50 Loki log lines (one-hour source window, maximum 10 returned), and the latest 10 persisted project incidents. Scope ownership and namespace labels are verified before live reads. Sources report unavailable independently and never use sample data; raw log bodies are omitted. The packet is an on-demand observation, not a causal diagnosis or continuous incident collector.
+
+The monitoring page collects this information only on user request and provides project-scoped GitOps, Logs, Incidents and OpsMind navigation. The separate OpsMind feature can consume this authenticated evidence contract in its live-context phase. This PR does not send evidence to a model automatically, write incidents, retry, roll back, or change live resources. Review and validate the scope, latency, data redaction and live results in staging before public use.

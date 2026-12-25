@@ -1,6 +1,6 @@
 # OpsMind — detailed DevOps intelligence architecture
 
-**Status:** Target architecture; Phase 1 foundation implementation included in the proposed patch
+**Status:** Target architecture; Phase 1 foundation and Phase 2 operational evidence included in the proposed patch
 **Date:** 2026-12-24
 **Repository:** `OpsForge`
 **Repository baseline reviewed:** `0ce7a51` (branch `fix/login-footer-actions`)
@@ -546,6 +546,31 @@ Pilot demonstrations:
 
 The initial implementation uses two additive persistence tables (conversations and paired turns), rather than separate message/evidence/feedback tables; each completed turn stores the bounded answer and evidence references as JSON. It supports a feature-gated protected route, conversation CRUD, server-bound project plus optional generated-file scope, recent history, synchronous advisory turns, idempotency and a bounded active-turn lease. The generated file preview links to the new route. No existing AI route or provider configuration changes.
 
-For this first delivery, message pagination uses bounded offset/limit; the UI shows the most recent page. Live CI, deployment, GitOps, Kubernetes, logs and monitoring adapters, knowledge retrieval, actual model training, automated retention cleanup, cancellation/streaming, patch validation and approved remedial actions remain future work. The model endpoint is independently configured and not enabled by default. Secret filtering is defense-in-depth and does not guarantee detection of arbitrary secrets; a production rollout requires a reviewed data-loss-prevention policy, approved inference environment and operational verification. Existing project/file authorization is checked before context retrieval and again before storing model results. No raw generated file content is retained in chatbot evidence, although an answer or question may contain excerpts, so chat history remains private.
+For this first delivery, message pagination uses bounded offset/limit; the UI shows the most recent page. At the Phase 1 milestone, live CI, deployment, GitOps, Kubernetes, logs and monitoring adapters were deferred to Phase 2; knowledge retrieval, actual model training, automated retention cleanup, cancellation/streaming, patch validation and approved remedial actions are subsequent work. The model endpoint is independently configured and not enabled by default. Secret filtering is defense-in-depth and does not guarantee detection of arbitrary secrets; a production rollout requires a reviewed data-loss-prevention policy, approved inference environment and operational verification. Existing project/file authorization is checked before context retrieval and again before storing model results. No raw generated file content is retained in chatbot evidence, although an answer or question may contain excerpts, so chat history remains private.
 
 Phase 1 must not be considered deployed or production-certified solely because local tests pass. The first model check must use a private authorized inference endpoint, with model weights/adapter selected through evaluation.
+
+## 17. Phase 2 — operational evidence implementation notes
+
+The cumulative Phase 1+2 patch extends the same chatbot module. Each message selects one allowlisted source and optional bounded lookback (15, 30, or 60 minutes); deployment, incident, scan and CI-run requests may include an exact numeric record ID. Context is bound to the conversation project and is part of the idempotency contract. A new additive migration retains the safe context request; raw model tool payloads are not persisted in the evidence metadata. Existing AI and normal page workflows remain independent.
+
+| Source | Implemented evidence | Boundary |
+| --- | --- | --- |
+| Deployment | Latest three project/environment records, or specified owned record | Stored status/tag is not proof of health, digest verification or completed rollout. |
+| GitOps | Registered Argo CD application sync, health, revision and operation phase | Verify server-written project ID and managed-by labels, linked repository, application name and expected local destination. No sync or refresh. |
+| Kubernetes | Bounded tracked Deployment inventory, replicas and verified pods, readiness, restarts and container reasons | Verify tracking metadata and Deployment → ReplicaSet → Pod controller UIDs. Other workload kinds, historical/deleted pods and full event logs are not included. |
+| Monitoring | Prometheus CPU cores, memory MiB and container restart counts for verified current pods | Namespace and exact pod identities in every query; validate returned labels, units and actual time window. No cluster API server metrics masquerading as app traffic/latency. |
+| Logs | Bounded sanitized Loki log excerpts, exact namespace and verified current pod identities | Enforce actual timestamps, refuse fallback/sample data, cap payload and line count, withhold detected sensitive entries. No broad namespace queries. |
+| GitHub Actions | Caller-authorized linked repository workflow runs and failed-job/step metadata | No platform-token fallback, full log downloads, artifact access, workflow dispatch, push or branch mutation. Repository CI metadata has no guaranteed deployment-environment mapping. |
+| Incidents | Owned incident metadata and status | Records have no environment field; do not claim environment attribution or verified cause. |
+| Security | Owned scan status and severity counts | No scan execution, package-level patch claim, or environment attribution. |
+
+### Isolation decision
+
+The current project service assigns multiple projects to environment-level shared namespaces. A namespace by itself is therefore **not** a project security boundary. Runtime access requires a project-labelled Argo CD Application registered in the configured Argo namespace, exact local destination, and authorized tracked workloads. For deployment-owned pods the adapter checks both ReplicaSet and Pod controller UIDs. Missing, conflicting, unsupported or stale mappings fail closed or are labelled partial. Prometheus and Loki queries include exact verified pod names and namespace; returned data is filtered again. Windows are constrained to current pod creation timestamps, and rate metrics require five minutes of prior samples. These are bounded snapshots, not historical incident reconstruction. Configure the runtime adapters only where the cluster, Argo CD, Prometheus, and Loki endpoints refer to the same trusted cluster and telemetry label schema.
+
+Enable the independent flag CHATBOT_RUNTIME_ENABLED in a reviewed development environment only after confirming authorization and integration mapping; default false. CHATBOT_RUNTIME_BUDGET_SECONDS bounds source retrieval. Provider/connection availability is distinct from application scope verification. The existing Monitoring page still displays its existing cluster-level metrics; the chatbot never uses them as project evidence. Full project-specific application request rate, error rate, latency, alerts, historical pod identity, additional workload kinds, event details and CI failure-log downloads require separate verified mappings or safe adapters. Live cluster reads and GitHub network behavior require staging verification; mock tests and local builds are not evidence of a live connection.
+
+The UI adds context entry points on generated file preview, Deployments, GitOps, Kubernetes, Monitoring, Logs, Incidents and Security. Pages without an unambiguous project require the user to pick one in chat. Read-only operation is still enforced and no existing deployment/monitoring behavior is replaced.
+
+Next milestone: versioned approved DevOps knowledge retrieval and evaluation, then draft patch generation and deterministic validation. No deployment is undertaken by this patch.
