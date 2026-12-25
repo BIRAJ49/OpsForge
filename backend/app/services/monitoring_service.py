@@ -320,6 +320,8 @@ async def project_overview(project: Project) -> dict:
                 "sync_status",
                 "health_status",
                 "current_revision",
+                "last_synced_revision",
+                "failure_reason",
                 "operation_phase",
                 "last_sync_time",
             )

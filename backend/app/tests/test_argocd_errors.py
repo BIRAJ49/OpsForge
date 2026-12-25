@@ -186,6 +186,11 @@ def test_gitops_routes_delegate_to_argocd_service(client, admin_token, monkeypat
         AsyncMock(return_value={"mode": "kubernetes_crd", "items": []}),
     )
     monkeypatch.setattr(
+        gitops.gitops_lifecycle_service,
+        "registration_preflight",
+        AsyncMock(return_value={"revision": "a" * 40}),
+    )
+    monkeypatch.setattr(
         gitops.argocd_service,
         "create_or_update_application",
         lambda _project, path="k8s": {"status": "updated", "path": path},

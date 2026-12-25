@@ -563,6 +563,36 @@ describe('release workspace flows', () => {
     expect(button('Sync').disabled).toBe(false)
   })
 
+  it('previews an observed revision and creates a rollback PR only after confirmation', async () => {
+    const revision = 'a'.repeat(40)
+    const head = 'b'.repeat(40)
+    const preview = { revision, head, path: 'k8s', branch: 'main', repository, changes: [{ path: 'k8s/deploy.yaml', change: 'modified' }] }
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repository }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: true, scope_type: 'isolated', rollback_enabled: true, operation_phase: 'Failed', failure_reason: 'One or more resources failed to synchronize', last_synced_revision: revision, current_revision: head })
+      if (path.endsWith('/history')) return enveloped([{ revision, status: 'synced', rollback_candidate: true }])
+      if (path.endsWith('/rollback-preview')) return enveloped(preview)
+      return enveloped([])
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(enveloped({ status: 'pull_request_created', pull_request_url: 'https://github.com/example/shop/pull/32', pull_request_number: 32 }))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(container.textContent).toContain('One or more resources failed to synchronize')
+    expect(container.textContent).toContain('Last successful sync')
+    await click(button('Preview rollback'))
+    expect(get).toHaveBeenCalledWith('/projects/7/gitops/rollback-preview', { params: { revision } })
+    expect(container.textContent).toContain('k8s/deploy.yaml')
+    expect(post).not.toHaveBeenCalled()
+    await click(button('Create rollback PR'))
+    expect(post).not.toHaveBeenCalled()
+    await click(button('Create rollback PR'))
+    expect(post).toHaveBeenCalledWith('/projects/7/gitops/rollback', { revision, expected_head: head, expected_path: 'k8s', expected_repo: repository, expected_branch: 'main', confirmed: true })
+    expect(container.textContent).toContain('Review pull request #32 on GitHub')
+    expect(container.textContent).toContain('No deployment has been performed.')
+  })
+
   it('keeps healing result details private', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, action_type: 'restart', status: 'approved', parameters: {} }]))
     vi.spyOn(api, 'post').mockResolvedValue(enveloped({ id: 7, action_type: 'restart', status: 'executed', result: { message: 'internal diagnostic' } }))
