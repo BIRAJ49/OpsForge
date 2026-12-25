@@ -519,7 +519,7 @@ describe('release workspace flows', () => {
     vi.spyOn(api, 'get').mockImplementation(async path => {
       if (path === '/projects') return enveloped([{ id: 7, name: 'Test project' }])
       if (path === '/gitops/applications') return enveloped({ items: [], mode: 'fallback', error: 'internal diagnostic' })
-      if (path.endsWith('/status')) return enveloped({ app_name: 'test', sync_status: 'Unknown' })
+      if (path.endsWith('/status')) return enveloped({ registered: true, app_name: 'test', sync_status: 'Unknown' })
       return enveloped([])
     })
     const post = vi.spyOn(api, 'post')
@@ -538,6 +538,122 @@ describe('release workspace flows', () => {
     expect(container.textContent).not.toContain('internal diagnostic')
   })
 
+  it('registers a linked project only after asking for confirmation', async () => {
+    let registered = false
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', deployment_type: 'helm', github_repo_url: repository }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered, app_name: 'shop-dev', sync_status: registered ? 'Synced' : 'pending' })
+      return enveloped([])
+    })
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirm)
+    const post = vi.spyOn(api, 'post').mockImplementation(async () => {
+      registered = true
+      return enveloped({ status: 'created' })
+    })
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(button('Sync').disabled).toBe(true)
+    await click(button('Register application'))
+    expect(post).not.toHaveBeenCalled()
+    await click(button('Register application'))
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenCalledWith('/projects/7/gitops/application', null, { params: { path: 'helm' } })
+    expect(button('Sync').disabled).toBe(false)
+  })
+
+  it('previews an observed revision and creates a rollback PR only after confirmation', async () => {
+    const revision = 'a'.repeat(40)
+    const head = 'b'.repeat(40)
+    const preview = { revision, head, path: 'k8s', branch: 'main', repository, changes: [{ path: 'k8s/deploy.yaml', change: 'modified' }] }
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repository }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: true, scope_type: 'isolated', rollback_enabled: true, operation_phase: 'Failed', failure_reason: 'One or more resources failed to synchronize', last_synced_revision: revision, current_revision: head })
+      if (path.endsWith('/history')) return enveloped([{ revision, status: 'synced', rollback_candidate: true }])
+      if (path.endsWith('/rollback-preview')) return enveloped(preview)
+      return enveloped([])
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(enveloped({ status: 'pull_request_created', pull_request_url: 'https://github.com/example/shop/pull/32', pull_request_number: 32 }))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(container.textContent).toContain('One or more resources failed to synchronize')
+    expect(container.textContent).toContain('Last successful sync')
+    await click(button('Preview rollback'))
+    expect(get).toHaveBeenCalledWith('/projects/7/gitops/rollback-preview', { params: { revision } })
+    expect(container.textContent).toContain('k8s/deploy.yaml')
+    expect(post).not.toHaveBeenCalled()
+    await click(button('Create rollback PR'))
+    expect(post).not.toHaveBeenCalled()
+    await click(button('Create rollback PR'))
+    expect(post).toHaveBeenCalledWith('/projects/7/gitops/rollback', { revision, expected_head: head, expected_path: 'k8s', expected_repo: repository, expected_branch: 'main', confirmed: true })
+    expect(container.textContent).toContain('Review pull request #32 on GitHub')
+    expect(container.textContent).toContain('No deployment has been performed.')
+  })
+
+  it.each([
+    [{ scope_type: 'legacy' }, repository, 'requires migration', true],
+    [{ provisioning_enabled: false }, repository, 'awaiting platform approval', true],
+    [{}, null, 'Link a GitHub repository', true],
+    [{}, repository, 'No registered Argo CD application', false],
+  ])('explains registration prerequisites without offering unsafe actions', async (scope, repo, message, disabled) => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repo }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: false, ...scope })
+      return enveloped([])
+    })
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(container.textContent).toContain(message)
+    expect(button('Register application').disabled).toBe(disabled)
+    expect(button('Sync').disabled).toBe(true)
+    expect(button('Refresh app').disabled).toBe(true)
+  })
+
+  it('retries only a confirmed failed operation and reports action history failures', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repository }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: true, scope_type: 'isolated', operation_phase: 'Failed', rollback_enabled: false })
+      if (path.endsWith('/operations')) throw new Error('private diagnostic')
+      return enveloped([])
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(enveloped({ status: 'pending' }))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(container.textContent).toContain('Action history unavailable.')
+    await click(button('Retry sync'))
+    expect(post).not.toHaveBeenCalled()
+    await click(button('Retry sync'))
+    expect(post).toHaveBeenCalledWith('/projects/7/gitops/retry', null, { params: { confirmed: true } })
+    expect(container.textContent).toContain('Retry requested')
+    expect(container.textContent).not.toContain('private diagnostic')
+  })
+
+  it('keeps rollback preview failures non-destructive', async () => {
+    const revision = 'a'.repeat(40)
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repository }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: true, scope_type: 'isolated', rollback_enabled: true })
+      if (path.endsWith('/history')) return enveloped([{ revision, status: 'synced', rollback_candidate: true }])
+      if (path.endsWith('/rollback-preview')) throw new Error('private diagnostic')
+      return enveloped([])
+    })
+    const post = vi.spyOn(api, 'post')
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    await click(button('Preview rollback'))
+    expect(container.textContent).toContain('Could not preview rollback')
+    expect(button('Create rollback PR')).toBeUndefined()
+    expect(post).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('private diagnostic')
+  })
+
   it('keeps healing result details private', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, action_type: 'restart', status: 'approved', parameters: {} }]))
     vi.spyOn(api, 'post').mockResolvedValue(enveloped({ id: 7, action_type: 'restart', status: 'executed', result: { message: 'internal diagnostic' } }))
@@ -551,12 +667,12 @@ describe('release workspace flows', () => {
 
   it('keeps fallback log errors generic', async () => {
     vi.spyOn(api, 'get').mockImplementation(async path => {
-      if (path === '/projects') return enveloped([{ namespace: 'dev' }])
+      if (path === '/projects') return enveloped([{ namespace: 'opsforge-tenant-00000000000000000000000000000001-dev' }])
       if (path.startsWith('/logs/services')) return enveloped([])
       return enveloped({ mode: 'mock_fallback', error: 'internal diagnostic', rows: [] })
     })
     await render(createElement(Logs))
-    expect(container.textContent).toContain('Live logs are unavailable. Showing fallback logs.')
+    expect(container.textContent).toContain('Live project logs are unavailable.')
     expect(container.textContent).not.toContain('internal diagnostic')
   })
 

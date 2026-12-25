@@ -1,3 +1,4 @@
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -6,12 +7,12 @@ from app.models.project import Project
 from app.models.user import User, UserRole
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.utils.file_builder import normalize_project_name
-from app.services.namespace_service import user_app_namespace
+from app.services.namespace_service import is_isolated_project, new_project_namespace
 
 
 def create_project(db: Session, payload: ProjectCreate, user: User) -> Project:
     slug = normalize_project_name(payload.name)
-    namespace = user_app_namespace(payload.environment.value)
+    namespace = new_project_namespace(payload.environment.value)
     data = payload.model_dump()
     data.pop("name", None)
     project = Project(
@@ -19,7 +20,9 @@ def create_project(db: Session, payload: ProjectCreate, user: User) -> Project:
         name=slug,
         owner_id=user.id,
         namespace=namespace,
-        registry_image=settings.GHCR_IMAGE_FORMAT.replace("{project-name}", slug).replace("{tag}", "latest"),
+        registry_image=settings.GHCR_IMAGE_FORMAT.replace(
+            "{project-name}", slug
+        ).replace("{tag}", "latest"),
     )
     db.add(project)
     db.flush()
@@ -34,6 +37,14 @@ def list_projects(db: Session, user: User) -> list[Project]:
 
 
 def update_project(db: Session, project: Project, payload: ProjectUpdate) -> Project:
+    if (
+        is_isolated_project(project)
+        and payload.environment is not None
+        and payload.environment != project.environment
+    ):
+        raise HTTPException(
+            409, "Create a separate project to deploy to another environment"
+        )
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(project, key, value)
     if payload.name:

@@ -372,7 +372,9 @@ describe('redesigned pages', () => {
     expect(container.querySelectorAll('.stat-strip')).toHaveLength(2)
     expect(container.textContent).toContain('Latest: checkout-api')
 
-    await render(createElement(Monitoring))
+    await render(createElement(Monitoring, { user: { role: 'ADMIN' } }))
+    await settle()
+    await click(buttonStarting('Cluster overview'))
     await settle()
     expect(Array.from(container.querySelectorAll('.dashboard-metric-value'), node => node.textContent)).toEqual(['41%', '63%', '120', '2'])
 

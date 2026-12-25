@@ -5,6 +5,7 @@ from app.models.download import Download
 from app.models.email_token import EmailToken
 from app.models.generated_file import GeneratedFile
 from app.models.guest_usage import GuestUsage
+from app.models.gitops_operation import GitOpsOperation
 from app.models.healing_action import HealingAction
 from app.models.incident import Incident
 from app.models.integration import Integration
@@ -30,6 +31,7 @@ __all__ = [
     "EmailToken",
     "GeneratedFile",
     "GuestUsage",
+    "GitOpsOperation",
     "HealingAction",
     "Incident",
     "Integration",
