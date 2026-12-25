@@ -36,7 +36,7 @@ function DeploymentHealth({ application, resourceCount, loading }) {
     <DashboardMetric label="Application health" value={application.health_status || 'Unknown'} />
     <DashboardMetric label="Sync state" value={application.sync_status || 'Unknown'} />
     <DashboardMetric label="Observed resources" value={resourceCount} />
-    <DashboardMetric label="Deployed revision" value={application.current_revision?.slice(0, 12) || 'Not reported'} />
+    <DashboardMetric label="Last successful sync" value={application.last_synced_revision?.slice(0, 12) || 'Not reported'} />
   </StatStrip>
 }
 
@@ -151,6 +151,7 @@ export default function ProjectMonitoring() {
       </div>
       {message ? <p role="alert" className="text-sm text-amber-200">{message}</p> : null}
       <DeploymentHealth application={application} resourceCount={resources.length} loading={mode === 'loading'} />
+      {application?.failure_reason && <p role="alert" className="text-sm text-amber-200">{application.failure_reason}</p>}
       <Card>
         <CardHeader title="Deployment resources" description={application ? `${application.app_name} · ${application.destination_namespace || 'Namespace not reported'}` : 'Live status from the selected project’s registered Argo CD application.'} />
         <CardContent>

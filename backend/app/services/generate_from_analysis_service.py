@@ -912,6 +912,7 @@ def _deploy_job(plan: _Plan) -> list[str]:
         "      cancel-in-progress: false",
         "    env:",
         "      DEPLOY_BRANCH: ${{ github.event.repository.default_branch }}",
+        "      BEFORE_SHA: ${{ github.event.before }}",
         "    steps:",
         "      - uses: actions/checkout@v4",
         STEP_WITH,
@@ -920,6 +921,14 @@ def _deploy_job(plan: _Plan) -> list[str]:
         "      - name: Skip if the default branch already has newer code",
         "        id: latest",
         "        run: |",
+        "          # Preserve reviewed manifest-only promotions and rollback merges.",
+        '          if git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then',
+        '            changed=$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA") || exit 1',
+        '            if ! printf "%s\\n" "$changed" | grep -qvE "^(k8s/|helm/|$)"; then',
+        '              echo "newer=1" >> "$GITHUB_OUTPUT"',
+        "              exit 0",
+        "            fi",
+        "          fi",
         "          # A later push deploys itself; do not roll back to this older build.",
         "          newer=$(git log --format=%s \"${GITHUB_SHA}..HEAD\" | grep -cv '^Deploy [0-9a-f]* \\[skip ci\\]$' || true)",
         '          echo "newer=${newer}" >> "$GITHUB_OUTPUT"',
@@ -1512,7 +1521,7 @@ def _guide(plan: _Plan) -> str:
         f"{images}\n\n"
         "GHCR packages start private. Make them public, or give the cluster an image pull secret.\n\n"
         "After the images are pushed, the `deploy` job commits the new SHA tag into `k8s/` and `helm/values.yaml` "
-        "(as `Deploy <sha> [skip ci]`), and Argo CD rolls it out. To roll back, revert that commit. "
+        "(as `Deploy <sha> [skip ci]`), and Argo CD rolls it out. Reviewed manifest-only merges are not overwritten by the automatic deploy job. "
         "The deploy job runs only on pushes to the default branch. If branch protection blocks its manifest commit, use a reviewed GitOps promotion instead.\n\n"
         "## Kubernetes\n\n"
         + _secret_command(plan)

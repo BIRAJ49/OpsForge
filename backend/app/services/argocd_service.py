@@ -1,4 +1,5 @@
 import logging
+import re
 from urllib.parse import quote
 
 import httpx
@@ -25,6 +26,65 @@ APPLICATION_NOT_FOUND = "Application not found"
 GITOPS_UNAVAILABLE = "GitOps unavailable"
 GITOPS_FAILURE = "GitOps operation failed"
 LOCAL_CLUSTER = "https://kubernetes.default.svc"
+SHA_PATTERN = re.compile(r"[a-f0-9]{40}")
+ACTIVE_PHASES = {"Running", "Terminating"}
+FAILED_PHASES = {"Failed", "Error"}
+
+
+def operation_failure(status_data: dict) -> str | None:
+    # Never return arbitrary upstream diagnostics (which can contain credentials).
+    operation = status_data.get("operationState") or {}
+    types = {item.get("type") for item in status_data.get("conditions") or []}
+    if "ComparisonError" in types:
+        return "Git revision or manifest comparison failed"
+    if "InvalidSpecError" in types:
+        return "Application specification is invalid"
+    if "SyncError" in types or operation.get("phase") in FAILED_PHASES:
+        result = operation.get("syncResult") or {}
+        if any(
+            item.get("status") == "SyncFailed" for item in result.get("resources") or []
+        ):
+            return "One or more resources failed to synchronize"
+        return "Argo CD synchronization failed"
+    if (status_data.get("health") or {}).get("status") == "Degraded":
+        return "One or more workloads are degraded"
+    return None
+
+
+def _history_entry(item: dict, source: dict) -> dict:
+    previous = item.get("source") or {}
+    # Older/multi-source/parameterized history cannot safely authorize rollback.
+    supported_source = (
+        source.get("targetRevision") == settings.GITHUB_DEFAULT_BRANCH
+        and source.get("path") in {"k8s", "helm"}
+        and set(source) <= {"repoURL", "path", "targetRevision", "directory"}
+        and (
+            not source.get("directory")
+            or (
+                source.get("path") == "k8s"
+                and source["directory"] == {"exclude": "namespace.yaml"}
+            )
+        )
+    )
+    matches = (
+        supported_source
+        and bool(previous)
+        and previous == source
+        and not item.get("sources")
+    )
+    revision = item.get("revision")
+    return {
+        "revision": revision,
+        "deployedAt": item.get("deployedAt"),
+        "deployStartedAt": item.get("deployStartedAt"),
+        "rollback_candidate": bool(
+            matches
+            and SHA_PATTERN.fullmatch(str(revision or ""))
+            and item.get("deployedAt")
+        ),
+    }
+
+
 ALLOWED_TENANT_KINDS = (
     ("", "ConfigMap"),
     ("", "Secret"),
@@ -88,6 +148,17 @@ def _application_from_crd(data: dict) -> dict:
     destination = spec.get("destination", {})
     operation = status_data.get("operationState", {})
     automated = spec.get("syncPolicy", {}).get("automated") or {}
+    history = [
+        _history_entry(item, source) for item in status_data.get("history") or []
+    ]
+    history = sorted(
+        history, key=lambda item: item.get("deployedAt") or "", reverse=True
+    )
+    last_synced = next(
+        (item for item in history if item.get("deployedAt") and item.get("revision")),
+        None,
+    )
+    # Argo's status.sync.revision is the compared revision, not a successful deployment.
     return {
         "registered": True,
         "project_id": (metadata.get("labels") or {}).get("opsforge.io/project-id"),
@@ -101,6 +172,11 @@ def _application_from_crd(data: dict) -> dict:
         "namespace": metadata.get("namespace"),
         "project": spec.get("project"),
         "repo_url": source.get("repoURL"),
+        "source_repos": [
+            entry.get("repoURL")
+            for entry in [source, *(spec.get("sources") or [])]
+            if entry.get("repoURL")
+        ],
         "path": source.get("path"),
         "target_revision": source.get("targetRevision")
         or settings.GITHUB_DEFAULT_BRANCH,
@@ -111,6 +187,13 @@ def _application_from_crd(data: dict) -> dict:
         "current_revision": sync_status.get("revision"),
         "last_sync_time": operation.get("finishedAt") or operation.get("startedAt"),
         "operation_phase": operation.get("phase"),
+        "operation_active": bool(data.get("operation"))
+        or operation.get("phase") in ACTIVE_PHASES,
+        "operation_revision": (operation.get("syncResult") or {}).get("revision"),
+        "last_synced_revision": last_synced["revision"] if last_synced else None,
+        "failure_reason": operation_failure(status_data),
+        "single_source": bool(source) and not bool(spec.get("sources")),
+        "rollback_enabled": settings.GITOPS_ROLLBACK_ENABLED,
         "auto_sync": bool(automated),
         "prune": bool(automated.get("prune")),
         "self_heal": bool(automated.get("selfHeal")),
@@ -127,13 +210,7 @@ def _application_from_crd(data: dict) -> dict:
             if item.get("namespace") == destination.get("namespace")
             and item.get("namespace")
         ],
-        "history": [
-            {
-                key: item.get(key)
-                for key in ("revision", "deployedAt", "deployStartedAt")
-            }
-            for item in status_data.get("history") or []
-        ],
+        "history": history,
     }
 
 
@@ -157,6 +234,11 @@ def _base_status(
         "path": None,
         "last_sync_time": None,
         "operation_phase": None,
+        "operation_active": False,
+        "operation_revision": None,
+        "last_synced_revision": None,
+        "failure_reason": None,
+        "rollback_enabled": settings.GITOPS_ROLLBACK_ENABLED,
         "message": message,
         "auto_sync": settings.ARGOCD_AUTO_SYNC,
         "prune": settings.ARGOCD_PRUNE,
@@ -486,12 +568,21 @@ async def status(project: Project) -> dict:
     return base
 
 
-async def sync(project: Project) -> dict:
+async def sync(project: Project, *, require_failed: bool = False) -> dict:
     if not configured():
         raise HTTPException(503, GITOPS_UNAVAILABLE)
     application = await status(project)
     if not application.get("registered"):
         raise HTTPException(404, APPLICATION_NOT_FOUND)
+    if application.get("operation_active"):
+        raise HTTPException(409, "A GitOps operation is already in progress")
+    if require_failed and (
+        not is_isolated_project(project)
+        or application.get("operation_phase") not in FAILED_PHASES
+    ):
+        raise HTTPException(
+            409, "No failed isolated GitOps operation is available to retry"
+        )
     if is_isolated_project(project):
         verify_project_namespace(project)
         api = _custom_api()
@@ -557,19 +648,38 @@ def refresh(project: Project) -> dict:
     }
 
 
+async def retry(project: Project) -> dict:
+    """Retry reconciliation of the latest desired Git state, never an arbitrary revision."""
+    return await sync(project, require_failed=True)
+
+
 async def history(project: Project) -> list[dict]:
     app = await status(project)
-    if app.get("history"):
-        return [
+    entries = [
+        {
+            "revision": item["revision"],
+            "deployed_at": item["deployedAt"],
+            "status": "synced",
+            "rollback_candidate": bool(
+                item.get("rollback_candidate")
+                and app.get("single_source")
+                and item["revision"] != app.get("current_revision")
+            ),
+        }
+        for item in app.get("history", [])
+        if item.get("revision") and item.get("deployedAt")
+    ]
+    # Argo retains successful sync history, not every attempt. Include its latest
+    # failed/running operation separately without inventing historical failures.
+    phase = app.get("operation_phase")
+    if phase in FAILED_PHASES | ACTIVE_PHASES:
+        entries.insert(
+            0,
             {
-                "revision": item.get("revision")
-                or item.get("deployStartedAt")
-                or "unknown",
-                "deployed_at": item.get("deployedAt") or item.get("deployStartedAt"),
-                "status": "deployed",
-                "message": item.get("source", {}).get("path")
-                or "Argo CD deployment history",
-            }
-            for item in app["history"]
-        ]
-    return []
+                "revision": app.get("operation_revision"),
+                "deployed_at": app.get("last_sync_time"),
+                "status": phase.lower(),
+                "rollback_candidate": False,
+            },
+        )
+    return entries

@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     KUBERNETES_PRODUCTION_TYPE: str = "k3s-ec2"
     # Enable only after the staging isolation gate and resource budget approval.
     PROJECT_NAMESPACE_PROVISIONING_ENABLED: bool = False
+    GITOPS_ROLLBACK_ENABLED: bool = False
     PROJECT_INGRESS_NAMESPACE: str = "ingress-nginx"
     PROJECT_NAMESPACE_QUOTA: dict[str, str] = Field(default_factory=dict)
     PROJECT_CONTAINER_LIMITS: dict[str, dict[str, str]] = Field(default_factory=dict)
