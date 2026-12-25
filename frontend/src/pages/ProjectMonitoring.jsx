@@ -30,6 +30,34 @@ function resourceEmptyMessage(mode, hasProject) {
   return 'Argo CD has not reported any namespaced resources.'
 }
 
+const httpMetrics = [
+  { key: 'requests_per_minute', label: 'HTTP requests', unit: ' req/min' },
+  { key: 'error_rate_percent', label: 'HTTP 5xx error rate', unit: '%' },
+  { key: 'p95_latency_ms', label: 'HTTP p95 latency', unit: ' ms' },
+]
+
+function MetricReading({ definition, metric }) {
+  const latest = metric?.data?.at(-1)?.value
+  return <DashboardMetric label={definition.label} value={latest == null ? '—' : `${latest}${definition.unit}`} />
+}
+
+function ProjectHttpMetrics({ snapshot, loading }) {
+  const source = loading ? 'loading' : snapshot?.http_metrics_mode || 'unavailable'
+  return <section className="space-y-4" aria-label="Application HTTP metrics">
+    <header className="page-intro mb-0">
+      <div><h2 className="text-lg font-semibold">Application HTTP metrics</h2><p className="page-description">Request rate, HTTP 5xx error rate and p95 latency for instrumented project applications.</p></div>
+      <DataSource source={source} />
+    </header>
+    {source === 'disabled' && <p className="text-sm text-slate-400">Application instrumentation and approved namespace-scoped scraping are required before these metrics can be enabled.</p>}
+    <StatStrip label="HTTP metrics" loading={loading}>
+      {httpMetrics.map(definition => <MetricReading key={definition.key} definition={definition} metric={snapshot?.http_metrics?.[definition.key]} />)}
+    </StatStrip>
+    <div className="grid gap-6 xl:grid-cols-2">
+      {httpMetrics.map(definition => <ProjectMetricChart key={definition.key} metric={snapshot?.http_metrics?.[definition.key]} definition={definition} loading={loading} />)}
+    </div>
+  </section>
+}
+
 function DeploymentHealth({ application, resourceCount, loading }) {
   if (!application) return null
   return <StatStrip label="Deployment health" loading={loading}>
@@ -176,15 +204,13 @@ export default function ProjectMonitoring() {
         <DataSource source={mode === 'loading' ? 'loading' : snapshot?.metrics_mode || 'unavailable'} />
       </div>
       <StatStrip label="Project resource metrics" loading={mode === 'loading'}>
-        {telemetryMetrics.map(definition => {
-          const latest = snapshot?.metrics?.[definition.key]?.data?.at(-1)?.value
-          return <DashboardMetric key={definition.key} label={definition.label} value={latest == null ? '—' : `${latest}${definition.unit}`} />
-        })}
+        {telemetryMetrics.map(definition => <MetricReading key={definition.key} definition={definition} metric={snapshot?.metrics?.[definition.key]} />)}
         <DashboardMetric label="Active alerts" value={snapshot?.alerts_mode === 'prometheus' ? snapshot.alerts.length : '—'} />
       </StatStrip>
       <div className="grid gap-6 xl:grid-cols-2">
         {telemetryMetrics.map(definition => <ProjectMetricChart key={definition.key} metric={snapshot?.metrics?.[definition.key]} definition={definition} loading={mode === 'loading'} />)}
       </div>
+      <ProjectHttpMetrics snapshot={snapshot} loading={mode === 'loading'} />
       <Card>
         <CardHeader title="Active project alerts" description="Firing alerts assigned to the selected project's namespace." />
         <CardContent><Table label="Project alerts" columns={[

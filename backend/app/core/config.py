@@ -114,6 +114,7 @@ class Settings(BaseSettings):
         "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090"
     )
     PROMETHEUS_QUERY_TIMEOUT_SECONDS: int = 12
+    PROJECT_HTTP_METRICS_ENABLED: bool = False
     LOGS_MODE: str = "mock"
     LOKI_URL: str = "http://loki.monitoring.svc.cluster.local:3100"
     LOKI_QUERY_TIMEOUT_SECONDS: int = 12

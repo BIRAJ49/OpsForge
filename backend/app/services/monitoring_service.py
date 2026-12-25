@@ -190,6 +190,33 @@ def _project_queries(namespace: str) -> dict[str, str]:
     }
 
 
+def _project_http_queries(namespace: str) -> dict[str, str]:
+    # These labels must be assigned by a trusted scrape configuration, not by
+    # the app exporting metrics. The opt-in is disabled until that is verified.
+    selector = f'namespace={dumps(namespace)},opsforge_scope="project-http"'
+    counter = "opsforge_project_http_requests_total"
+    valid_status = ',status_code=~"[1-5][0-9][0-9]"'
+    total = f"sum(rate({counter}{{{selector}{valid_status}}}[5m]))"
+    failures = f'sum(rate({counter}{{{selector},status_code=~"5.."}}[5m]))'
+    buckets = f"opsforge_project_http_request_duration_seconds_bucket{{{selector}}}"
+    return {
+        "requests_per_minute": f"60 * {total}",
+        # A missing 5xx series is zero only if instrumented requests exist.
+        # A zero denominator yields no error-rate observation.
+        "error_rate_percent": f"100 * ({failures} or 0 * {total}) / ({total} > 0)",
+        "p95_latency_ms": f"1000 * histogram_quantile(0.95, sum by (le) (rate({buckets}[5m])))",
+    }
+
+
+def _metrics_mode(metrics: dict) -> str:
+    modes = {metric["mode"] for metric in metrics.values()}
+    if "prometheus" in modes:
+        return "prometheus"
+    if "empty" in modes:
+        return "empty"
+    return "unavailable"
+
+
 def _scoped_range(query: str, now: datetime) -> dict:
     try:
         data = _prometheus_get(
@@ -251,6 +278,8 @@ def project_telemetry(project: Project) -> dict:
     unavailable = {
         "metrics_mode": "unavailable",
         "metrics": {},
+        "http_metrics_mode": "unavailable",
+        "http_metrics": {},
         "alerts_mode": "unavailable",
         "alerts": [],
     }
@@ -268,17 +297,22 @@ def project_telemetry(project: Project) -> dict:
             for name, query in _project_queries(namespace).items()
         }
         alert_future = pool.submit(_project_alerts, namespace)
+        http_pending = {}
+        if settings.PROJECT_HTTP_METRICS_ENABLED:
+            http_pending = {
+                name: pool.submit(_scoped_range, query, now)
+                for name, query in _project_http_queries(namespace).items()
+            }
         metrics = {name: future.result() for name, future in pending.items()}
         alert_result = alert_future.result()
-    modes = {metric["mode"] for metric in metrics.values()}
-    mode = "unavailable"
-    if "prometheus" in modes:
-        mode = "prometheus"
-    elif "empty" in modes:
-        mode = "empty"
+        http_metrics = {name: future.result() for name, future in http_pending.items()}
     return {
-        "metrics_mode": mode,
+        "metrics_mode": _metrics_mode(metrics),
         "metrics": metrics,
+        "http_metrics_mode": _metrics_mode(http_metrics)
+        if settings.PROJECT_HTTP_METRICS_ENABLED
+        else "disabled",
+        "http_metrics": http_metrics,
         "alerts_mode": alert_result["mode"],
         "alerts": alert_result["items"],
     }
@@ -294,6 +328,8 @@ async def project_overview(project: Project) -> dict:
         "resources": [],
         "metrics_mode": "unavailable",
         "metrics": {},
+        "http_metrics_mode": "unavailable",
+        "http_metrics": {},
         "alerts_mode": "unavailable",
         "alerts": [],
     }
