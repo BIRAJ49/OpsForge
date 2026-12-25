@@ -271,13 +271,11 @@ def project_telemetry(project: Project) -> dict:
         metrics = {name: future.result() for name, future in pending.items()}
         alert_result = alert_future.result()
     modes = {metric["mode"] for metric in metrics.values()}
-    mode = (
-        "prometheus"
-        if "prometheus" in modes
-        else "empty"
-        if "empty" in modes
-        else "unavailable"
-    )
+    mode = "unavailable"
+    if "prometheus" in modes:
+        mode = "prometheus"
+    elif "empty" in modes:
+        mode = "empty"
     return {
         "metrics_mode": mode,
         "metrics": metrics,

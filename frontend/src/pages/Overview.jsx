@@ -62,11 +62,32 @@ function formatMetric(value, unit) {
   return value == null ? '—' : `${value}${unit}`
 }
 
+function monitoringSummary(overview, source, operator) {
+  const delta = operator ? 'Cluster monitoring' : 'Latest project'
+  const final = operator
+    ? { label: 'API latency', value: formatMetric(overview?.api_latency_ms, 'ms'), delta: overview?.request_rate == null ? undefined : `${overview.request_rate} req/min` }
+    : { label: 'Container restarts (5m)', value: overview?.restarts ?? '—', delta }
+  return {
+    alerts: { label: 'Active alerts', value: overview?.active_alerts ?? '—', delta: operator ? `Source: ${source}` : delta },
+    usage: [
+      { label: 'CPU usage', value: formatMetric(overview?.cpu_usage, operator ? '%' : ' cores'), delta },
+      { label: 'Memory usage', value: formatMetric(overview?.memory_usage, operator ? '%' : ' MiB'), delta },
+      final,
+    ],
+  }
+}
+
+function cpuChartDescription(operator, project) {
+  if (operator) return 'Reported cluster averages'
+  return project ? `Latest project: ${project.name}` : 'Latest project'
+}
+
 function buildOverviewSummary({ projects, incidents, scans, overview, source, loaded, operator }) {
   const openIncidents = incidents.filter((incident) => incident.status !== 'resolved')
   const failedScans = scans.filter((scan) => scan.status !== 'completed')
   const securityIssues = scans.reduce((total, scan) => total + (scan.critical_count || 0) + (scan.high_count || 0) + (scan.medium_count || 0) + (scan.low_count || 0), 0)
   const latestProject = projects[0]
+  const monitoring = monitoringSummary(overview, source, operator)
   let projectDetail
   if (latestProject) projectDetail = `Latest: ${latestProject.name}`
   else if (loaded) projectDetail = 'No projects yet'
@@ -74,11 +95,9 @@ function buildOverviewSummary({ projects, incidents, scans, overview, source, lo
     { label: 'Projects', value: loaded ? projects.length : '—', delta: projectDetail },
     { label: 'Deploy targets', value: loaded ? new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size : '—', delta: 'From saved projects' },
     { label: 'Open incidents', value: loaded ? openIncidents.length : '—', delta: loaded ? `${incidents.length} total incidents` : undefined },
-    { label: 'Active alerts', value: overview?.active_alerts ?? '—', delta: operator ? `Source: ${source}` : 'Latest project' },
+    monitoring.alerts,
     { label: 'Security issues', value: loaded ? securityIssues : '—', delta: loaded ? `${failedScans.length} incomplete scans` : undefined },
-    { label: 'CPU usage', value: formatMetric(overview?.cpu_usage, operator ? '%' : ' cores'), delta: operator ? 'Cluster monitoring' : 'Latest project' },
-    { label: 'Memory usage', value: formatMetric(overview?.memory_usage, operator ? '%' : ' MiB'), delta: operator ? 'Cluster monitoring' : 'Latest project' },
-    operator ? { label: 'API latency', value: formatMetric(overview?.api_latency_ms, 'ms'), delta: overview?.request_rate == null ? undefined : `${overview.request_rate} req/min` } : { label: 'Container restarts (5m)', value: overview?.restarts ?? '—', delta: 'Latest project' },
+    ...monitoring.usage,
   ]
 
 }
@@ -180,7 +199,7 @@ export default function Overview({ user }) {
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title={operator ? 'CPU and memory usage' : 'Project CPU usage'} state={chartState(source, metricData.some(point => point.cpu != null || point.memory != null))} description={operator ? 'Reported cluster averages' : `Latest project${projects[0] ? `: ${projects[0].name}` : ''}`}>
+        <ChartCard title={operator ? 'CPU and memory usage' : 'Project CPU usage'} state={chartState(source, metricData.some(point => point.cpu != null || point.memory != null))} description={cpuChartDescription(operator, projects[0])}>
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart margin={{ top: 8, right: 24, bottom: 4, left: 4 }} data={metricData}>
               <SeriesGradient id="overview-cpu" color="var(--series-1)" />

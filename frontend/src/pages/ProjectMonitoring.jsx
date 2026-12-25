@@ -17,10 +17,33 @@ const telemetryMetrics = [
   { key: 'restarts', label: 'Container restarts (5m)', unit: '' },
 ]
 
+function metricChartState(loading, metric, data) {
+  if (loading) return 'loading'
+  if (!metric || metric.mode === 'unavailable') return 'unavailable'
+  return data.length ? 'ready' : 'empty'
+}
+
+function resourceEmptyMessage(mode, hasProject) {
+  if (mode === 'disabled') return 'Monitoring is disabled for this project.'
+  if (mode === 'not_connected') return hasProject ? 'Register the application in GitOps to start monitoring.' : 'Create a project to start monitoring.'
+  if (mode === 'unavailable') return 'Live project health is unavailable.'
+  return 'Argo CD has not reported any namespaced resources.'
+}
+
+function DeploymentHealth({ application, resourceCount, loading }) {
+  if (!application) return null
+  return <StatStrip label="Deployment health" loading={loading}>
+    <DashboardMetric label="Application health" value={application.health_status || 'Unknown'} />
+    <DashboardMetric label="Sync state" value={application.sync_status || 'Unknown'} />
+    <DashboardMetric label="Observed resources" value={resourceCount} />
+    <DashboardMetric label="Deployed revision" value={application.current_revision?.slice(0, 12) || 'Not reported'} />
+  </StatStrip>
+}
+
 function ProjectMetricChart({ metric, definition, loading }) {
   const reduced = useReducedMotion()
   const data = mergeMetricSeries({ value: metric?.data })
-  const state = loading ? 'loading' : !metric || metric.mode === 'unavailable' ? 'unavailable' : data.length ? 'ready' : 'empty'
+  const state = metricChartState(loading, metric, data)
   return <ChartCard title={definition.label} state={state} description="Selected project · last 30 minutes">
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={data} margin={{ top: 8, right: 24, bottom: 4, left: 4 }}>
@@ -109,10 +132,7 @@ export default function ProjectMonitoring() {
 
   const application = snapshot?.application
   const resources = snapshot?.resources || []
-  const project = projects.find(item => String(item.id) === projectId)
-  const emptyMessage = mode === 'disabled' ? 'Monitoring is disabled for this project.'
-    : mode === 'not_connected' ? (project ? 'Register the application in GitOps to start monitoring.' : 'Create a project to start monitoring.')
-    : mode === 'unavailable' ? 'Live project health is unavailable.' : 'Argo CD has not reported any namespaced resources.'
+  const emptyMessage = resourceEmptyMessage(mode, projects.some(item => String(item.id) === projectId))
 
   return (
     <section className="space-y-6" aria-label="Project monitoring">
@@ -130,14 +150,7 @@ export default function ProjectMonitoring() {
         <Button variant="secondary" icon={RefreshCw} disabled={!projectId} loading={mode === 'loading'} onClick={refresh}>Reload</Button>
       </div>
       {message ? <p role="alert" className="text-sm text-amber-200">{message}</p> : null}
-      {application ? (
-        <StatStrip label="Deployment health" loading={mode === 'loading'}>
-          <DashboardMetric label="Application health" value={application.health_status || 'Unknown'} />
-          <DashboardMetric label="Sync state" value={application.sync_status || 'Unknown'} />
-          <DashboardMetric label="Observed resources" value={resources.length} />
-          <DashboardMetric label="Deployed revision" value={application.current_revision?.slice(0, 12) || 'Not reported'} />
-        </StatStrip>
-      ) : null}
+      <DeploymentHealth application={application} resourceCount={resources.length} loading={mode === 'loading'} />
       <Card>
         <CardHeader title="Deployment resources" description={application ? `${application.app_name} · ${application.destination_namespace || 'Namespace not reported'}` : 'Live status from the selected project’s registered Argo CD application.'} />
         <CardContent>
