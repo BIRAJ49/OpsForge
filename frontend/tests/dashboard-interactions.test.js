@@ -218,6 +218,56 @@ describe('workspace interactions', () => {
     expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(Array(8).fill('—'))
   })
 
+  it('shows scoped workload health and clears it when the selected project changes', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])
+      if (path === '/monitoring/projects/1/workloads') return response({
+        mode: 'live', truncated: true, observed_at: '2026-12-25T00:00:00Z',
+        pods: [{ name: 'checkout-pod', state: 'CrashLoopBackOff', ready: false, restarts: 3 }],
+        controllers: [{ id: 'Deployment/checkout', name: 'checkout', kind: 'Deployment', desired: 2, ready: 1, available: 1, state: 'Unavailable replicas' }],
+      })
+      if (path === '/monitoring/projects/2/workloads') return response({ mode: 'live', pods: [], controllers: [] })
+      return response({ mode: 'not_connected', resources: [] })
+    })
+    await render(createElement(Monitoring))
+    const workload = container.querySelector('[aria-label="Project workload availability"]')
+    expect(workload.textContent).toContain('checkout-pod')
+    expect(workload.textContent).toContain('CrashLoopBackOff')
+    expect(workload.textContent).toContain('Not ready')
+    expect(workload.textContent).toContain('Unavailable replicas')
+    expect(workload.textContent).toContain('first 200 items per kind')
+    const row = workload.querySelector('[aria-label="Workload replicas"] tbody tr')
+    expect([...row.querySelectorAll('td')].map(cell => cell.textContent.trim())).toEqual(['Deployment', 'checkout', 'Unavailable replicas', '2', '1', '1'])
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.textContent).not.toContain('checkout-pod')
+    expect(container.textContent).toContain('No pods reported in this project namespace.')
+    expect(get.mock.calls.some(([path]) => path === '/monitoring/projects/2/workloads')).toBe(true)
+  })
+
+  it.each([
+    ['disabled', 'Monitoring is disabled for this project.'],
+    ['unavailable', 'Live workload observations are unavailable.'],
+    ['error', 'Live workload observations are unavailable.'],
+  ])('reports workload state %s without presenting an empty healthy inventory', async (mode, expected) => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }])
+      if (path.endsWith('/workloads')) {
+        if (mode === 'error') throw new Error('private diagnostic')
+        return response({ mode })
+      }
+      return response({ mode: 'not_connected', resources: [] })
+    })
+    await render(createElement(Monitoring))
+    const workload = container.querySelector('[aria-label="Project workload availability"]')
+    expect(workload.textContent).toContain(expected)
+    expect(workload.textContent).not.toContain('private diagnostic')
+    expect(workload.textContent).not.toContain('No pods reported')
+  })
+
   it('monitors only the selected project without exposing the cluster overview', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async path => {
       if (path === '/projects') return response([{ id: 1, name: 'Checkout', environment: 'dev' }, { id: 2, name: 'Billing', environment: 'dev' }])

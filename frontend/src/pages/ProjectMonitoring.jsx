@@ -10,6 +10,7 @@ import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { mergeMetricSeries } from '../utils/metricSeries'
+import ProjectWorkloads from '../components/monitoring/ProjectWorkloads'
 
 const telemetryMetrics = [
   { key: 'cpu_cores', label: 'CPU usage', unit: ' cores' },
@@ -172,6 +173,7 @@ export default function ProjectMonitoring() {
           {snapshot?.observed_at && application ? <p className="mt-3 text-xs text-slate-400">Observed at {new Date(snapshot.observed_at).toLocaleString()}. Refreshes every 30 seconds.</p> : null}
         </CardContent>
       </Card>
+      {projectId && <ProjectWorkloads key={`${projectId}:${reload}`} projectId={projectId} reload={reload} />}
       <div className="page-intro mb-0">
         <div><h2 className="text-lg font-semibold">Project telemetry</h2><p className="page-description">Prometheus data is restricted to the verified project namespace.</p></div>
         <DataSource source={mode === 'loading' ? 'loading' : snapshot?.metrics_mode || 'unavailable'} />
