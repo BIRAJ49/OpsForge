@@ -215,4 +215,40 @@ describe('independent OpsMind', () => {
     ])
     expect(remove).toHaveBeenCalledWith('/opsmind/conversations/abc')
   })
+
+  it('opens monitoring context without guessing a project and sends scoped lookback', async () => {
+    vi.spyOn(chatbotApi, 'capabilities').mockResolvedValue({ enabled: true, model_configured: true, live_telemetry: true })
+    vi.spyOn(chatbotApi, 'list').mockResolvedValue([])
+    vi.spyOn(api, 'get').mockImplementation(async path => ({
+      data: { data: path === '/projects' ? [{ id: 42, name: 'Monitored app', environment: 'staging' }] : [] },
+    }))
+    vi.spyOn(chatbotApi, 'create').mockResolvedValue({ id: 'conversation-monitor', project_id: 42, title: 'Project #42' })
+    const send = vi.spyOn(chatbotApi, 'send').mockResolvedValue({
+      id: 'turn-monitor', question: 'What should I check before deploying?', status: 'degraded',
+      response: { answer: 'Live telemetry unavailable.', evidence: [
+        { id: 'monitoring', status: 'unavailable', origin: 'live', name: 'Monitoring', reason: 'Ownership not verified' },
+      ] },
+    })
+    await render('/app/opsmind?source=monitoring')
+    const selects = container.querySelectorAll('select')
+    expect(selects[0].value).toBe('')
+    expect(selects[2].value).toBe('monitoring')
+    expect(container.textContent).toContain('Select a project to request evidence.')
+    await act(async () => {
+      selects[0].value = '42'
+      selects[0].dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => {
+      selects[3].value = '60'
+      selects[3].dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const prompt = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'What should I check before deploying?')
+    await act(async () => prompt.click())
+    await act(async () => container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(send).toHaveBeenCalledWith('conversation-monitor', expect.objectContaining({
+      context: { source: 'monitoring', record_id: null, lookback_minutes: 60 },
+    }))
+    expect(container.textContent).toContain('Ownership not verified')
+  })
+
 })

@@ -58,6 +58,7 @@ class ChatTurn(Base):
     )
     client_message_id: Mapped[str] = mapped_column(String(36), nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
+    context_request: Mapped[dict | None] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(24), nullable=False)
     response: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(

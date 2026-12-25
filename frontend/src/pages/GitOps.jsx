@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { GitCommitHorizontal, Plus, RefreshCw, Rocket, RotateCw } from 'lucide-react'
+import { Bot, GitCommitHorizontal, Plus, RefreshCw, Rocket, RotateCw } from 'lucide-react'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
@@ -92,12 +92,13 @@ export default function GitOps() {
       ])
       const loadedProjects = unwrap(projectResponse)
       const appPayload = unwrap(appResponse)
-      const selected = loadedProjects.find((item) => String(item.id) === String(selectedProjectId)) || loadedProjects[0] || null
+      const selected = selectedProjectId ? loadedProjects.find(item => String(item.id) === String(selectedProjectId)) : loadedProjects[0]
       setProjects(loadedProjects)
-      setProject(selected)
+      setProject(selected || null)
       setApplications(appPayload.items || [])
       setMode(appPayload.mode || 'unknown')
       if (!selected) {
+        if (selectedProjectId) setMessage('Requested project is not available.')
         return
       }
       const loadedStatus = unwrap(await api.get(`/projects/${selected.id}/gitops/status`))
@@ -126,7 +127,7 @@ export default function GitOps() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void loadGitOps()
+      void loadGitOps(new URLSearchParams(window.location.search).get('project'))
     }, 0)
     return () => window.clearTimeout(timer)
   }, [loadGitOps])
@@ -261,6 +262,7 @@ export default function GitOps() {
         </div>
         <div className="page-actions">
           <DataSource source={mode} />
+          {project && <ButtonLink to={`/app/opsmind?project=${project.id}&source=gitops`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
           <select
             aria-label="Select project"
             value={project?.id || ''}

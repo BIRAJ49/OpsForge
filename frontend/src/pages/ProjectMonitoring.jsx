@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Bot, RefreshCw } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useReducedMotion } from 'framer-motion'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import ProjectAlertIncidents from '../components/monitoring/ProjectAlertIncidents'
 import { ChartCard, ChartTooltip } from '../components/ui/ChartCard'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
+import ProjectEvidence from '../components/monitoring/ProjectEvidence'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { mergeMetricSeries } from '../utils/metricSeries'
+import ProjectWorkloads from '../components/monitoring/ProjectWorkloads'
 
 const telemetryMetrics = [
   { key: 'cpu_cores', label: 'CPU usage', unit: ' cores' },
@@ -175,9 +178,11 @@ export default function ProjectMonitoring() {
           {projects.length ? projects.map(item => <option key={item.id} value={String(item.id)}>{item.name} ({item.environment})</option>) : <option value="">No projects</option>}
         </select>
         <DataSource source={mode} />
+        {projectId && <ButtonLink to={`/app/opsmind?project=${projectId}&source=monitoring`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
         <Button variant="secondary" icon={RefreshCw} disabled={!projectId} loading={mode === 'loading'} onClick={refresh}>Reload</Button>
       </div>
       {message ? <p role="alert" className="text-sm text-amber-200">{message}</p> : null}
+      {projectId && <ProjectEvidence key={projectId} projectId={projectId} />}
       <DeploymentHealth application={application} resourceCount={resources.length} loading={mode === 'loading'} />
       {application?.failure_reason && <p role="alert" className="text-sm text-amber-200">{application.failure_reason}</p>}
       <Card>
@@ -199,6 +204,7 @@ export default function ProjectMonitoring() {
           {snapshot?.observed_at && application ? <p className="mt-3 text-xs text-slate-400">Observed at {new Date(snapshot.observed_at).toLocaleString()}. Refreshes every 30 seconds.</p> : null}
         </CardContent>
       </Card>
+      {projectId && <ProjectWorkloads key={`${projectId}:${reload}`} projectId={projectId} reload={reload} />}
       <div className="page-intro mb-0">
         <div><h2 className="text-lg font-semibold">Project telemetry</h2><p className="page-description">Prometheus data is restricted to the verified project namespace.</p></div>
         <DataSource source={mode === 'loading' ? 'loading' : snapshot?.metrics_mode || 'unavailable'} />
@@ -212,11 +218,7 @@ export default function ProjectMonitoring() {
       </div>
       <ProjectHttpMetrics snapshot={snapshot} loading={mode === 'loading'} />
       <Card>
-        <CardHeader title="Active project alerts" description="Firing alerts assigned to the selected project's namespace." />
-        <CardContent><Table label="Project alerts" columns={[
-          { key: 'name', header: 'Alert' }, { key: 'severity', header: 'Severity', render: row => <StatusBadge status={row.severity} /> },
-          { key: 'service', header: 'Service' }, { key: 'summary', header: 'Summary' },
-        ]} data={snapshot?.alerts || []} loading={mode === 'loading'} emptyMessage={snapshot?.alerts_mode === 'prometheus' ? 'No firing project alerts.' : 'Project alert data unavailable.'} /></CardContent>
+        <ProjectAlertIncidents key={`${projectId}:${reload}`} projectId={projectId} alerts={snapshot?.alerts || []} alertsMode={snapshot?.alerts_mode} loading={mode === 'loading'} />
       </Card>
     </section>
   )

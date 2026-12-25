@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from json import dumps
 from math import isfinite
 from typing import Any
@@ -249,21 +250,61 @@ def _scoped_range(query: str, now: datetime) -> dict:
         return {"mode": "unavailable", "data": []}
 
 
+def _alert_occurrence(item: dict, namespace: str) -> tuple[str | None, str | None]:
+    """Identify an observed occurrence without returning arbitrary metric labels."""
+    try:
+        started = datetime.fromisoformat(item.get("activeAt") or "")
+    except (TypeError, ValueError):
+        return None, None
+    if started.tzinfo is None:
+        return None, None
+    observed = started.astimezone(UTC).isoformat()
+    labels = item.get("labels", {})
+    identity = {
+        key: labels.get(key)
+        for key in (
+            "alertname",
+            "service",
+            "deployment",
+            "statefulset",
+            "pod",
+            "container",
+        )
+    }
+    identity.update(namespace=namespace, active_at=observed)
+    return sha256(dumps(identity, sort_keys=True).encode()).hexdigest(), observed
+
+
+def _project_alert_row(item: dict, namespace: str) -> dict:
+    labels = item.get("labels", {})
+    alert_id, started = _alert_occurrence(item, namespace)
+    service = (
+        labels.get("service")
+        or labels.get("deployment")
+        or labels.get("statefulset")
+        or labels.get("pod")
+        or namespace
+    )
+    return {
+        "id": alert_id,
+        "active_at": started,
+        "name": public_telemetry(labels.get("alertname") or "PrometheusAlert")[:255],
+        "severity": public_telemetry(labels.get("severity") or "warning")[:30],
+        "service": public_telemetry(service)[:160],
+        "status": "firing",
+        "summary": public_telemetry(item.get("annotations", {}).get("summary") or "")[
+            :1000
+        ],
+    }
+
+
 def _project_alerts(namespace: str) -> dict:
     try:
         data = _prometheus_get("/api/v1/alerts", {})
         return {
             "mode": "prometheus",
             "items": [
-                {
-                    "name": item.get("labels", {}).get("alertname", "PrometheusAlert"),
-                    "severity": item.get("labels", {}).get("severity", "warning"),
-                    "service": item.get("labels", {}).get("service") or namespace,
-                    "status": "firing",
-                    "summary": public_telemetry(
-                        item.get("annotations", {}).get("summary") or ""
-                    ),
-                }
+                _project_alert_row(item, namespace)
                 for item in data.get("alerts", [])
                 if item.get("state") == "firing"
                 and item.get("labels", {}).get("namespace") == namespace

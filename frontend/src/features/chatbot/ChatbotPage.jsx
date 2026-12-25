@@ -6,6 +6,20 @@ import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { chatbotApi } from './chatbotApi'
 import './chatbot.css'
 
+const SOURCES = {
+  configuration: 'Project and generated file',
+  deployments: 'Deployment records',
+  ci: 'GitHub Actions workflow runs',
+  gitops: 'Argo CD status',
+  kubernetes: 'Kubernetes workload health',
+  monitoring: 'Scoped monitoring metrics',
+  logs: 'Scoped runtime logs',
+  incidents: 'Incident records',
+  security: 'Security scan records',
+}
+const LIVE_SOURCES = new Set(['ci', 'gitops', 'kubernetes', 'monitoring', 'logs'])
+const RECORD_SOURCES = new Set(['ci', 'deployments', 'incidents', 'security'])
+
 function Evidence({ items = [] }) {
   if (items.length === 0) return null
   return (
@@ -15,7 +29,10 @@ function Evidence({ items = [] }) {
         {items.map(item => (
           <li key={item.id}>
             <span>{item.path || item.name || item.source_type}</span>
-            <span className="chatbot-muted">{item.status === 'ok' ? 'Stored context' : item.status.replaceAll('_', ' ')}</span>
+            <span className="chatbot-muted">{item.status === 'ok' ? (item.origin === 'live' ? 'Verified live snapshot' : 'Stored context') : item.status.replaceAll('_', ' ')}</span>
+            {item.record_ids?.length > 0 && <span className="chatbot-muted">Record IDs: {item.record_ids.join(', ')}</span>}
+            {item.window_start && item.window_end && <span className="chatbot-muted">Window: {new Date(item.window_start).toLocaleString()} – {new Date(item.window_end).toLocaleString()}</span>}
+            {item.reason && <span className="chatbot-muted">{item.reason}</span>}
             {item.observed_at && <time dateTime={item.observed_at}>{new Date(item.observed_at).toLocaleString()}</time>}
           </li>
         ))}
@@ -28,6 +45,8 @@ export default function ChatbotPage() {
   const [params] = useSearchParams()
   const initialProject = params.get('project') || ''
   const initialFile = params.get('file') || ''
+  const initialSource = Object.hasOwn(SOURCES, params.get('source')) ? params.get('source') : 'configuration'
+  const initialRecord = RECORD_SOURCES.has(initialSource) && /^\d+$/.test(params.get('record') || '') ? params.get('record') : ''
   const [caps, setCaps] = useState(null)
   const [projects, setProjects] = useState([])
   const [files, setFiles] = useState([])
@@ -35,6 +54,9 @@ export default function ChatbotPage() {
   const [active, setActive] = useState(null)
   const [projectId, setProjectId] = useState(initialProject)
   const [fileId, setFileId] = useState(initialFile)
+  const [source, setSource] = useState(initialSource)
+  const [recordId, setRecordId] = useState(initialRecord)
+  const [lookback, setLookback] = useState(30)
   const [turns, setTurns] = useState([])
   const [question, setQuestion] = useState('')
   const [pending, setPending] = useState(false)
@@ -89,6 +111,9 @@ export default function ChatbotPage() {
     setAttempt(null)
     setProjectId('')
     setFileId('')
+    setSource('configuration')
+    setRecordId('')
+    setLookback(30)
     setFiles([])
   }
 
@@ -102,6 +127,10 @@ export default function ChatbotPage() {
       setFileId(String(conversation.file_id || ''))
       setFiles([])
       setTurns(history)
+      const last = history.at(-1)?.context
+      setSource(last?.source || 'configuration')
+      setRecordId(String(last?.record_id || ''))
+      setLookback(last?.lookback_minutes || 30)
       setQuestion('')
       setAttempt(null)
     } catch (failure) {
@@ -114,7 +143,7 @@ export default function ChatbotPage() {
   async function send(event) {
     event.preventDefault()
     const text = question.trim()
-    if (pending || !caps?.enabled || !text || text.length > 2000) return
+    if (pending || !caps?.enabled || !text || text.length > 2000 || (source !== 'configuration' && !projectId)) return
     setPending(true)
     setError('')
     try {
@@ -128,13 +157,18 @@ export default function ChatbotPage() {
         setActive(conversation)
         setConversations(items => [conversation, ...items])
       }
-      // Retrying an ambiguous network failure uses the same key.
-      const message = attempt?.message === text && attempt?.conversationId === conversation.id
+      const context = {
+        source,
+        record_id: recordId && RECORD_SOURCES.has(source) ? Number(recordId) : null,
+        lookback_minutes: lookback,
+      }
+      // Retrying an ambiguous network failure uses the same key only for the same context.
+      const message = attempt?.message === text && attempt?.conversationId === conversation.id && JSON.stringify(attempt.context) === JSON.stringify(context)
         ? attempt
-        : { message: text, conversationId: conversation.id, client_message_id: crypto.randomUUID() }
+        : { message: text, conversationId: conversation.id, client_message_id: crypto.randomUUID(), context }
       setAttempt(message)
       const turn = await chatbotApi.send(conversation.id, {
-        message: message.message, client_message_id: message.client_message_id,
+        message: message.message, client_message_id: message.client_message_id, context: message.context,
       })
       setTurns(items => [...items.filter(item => item.id !== turn.id), turn])
       setQuestion('')
@@ -172,7 +206,7 @@ export default function ChatbotPage() {
       <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">OpsMind</h1>
-          <p className="page-description">Ask questions about your projects and generated configuration files.</p>
+          <p className="page-description">Ask questions about configuration, deployments, GitOps, and runtime evidence.</p>
         </div>
       </header>
       {error && <p role="alert" className="chatbot-notice">{error}</p>}
@@ -183,7 +217,7 @@ export default function ChatbotPage() {
       {caps?.enabled && (
         <>
           {!caps.model_configured && (
-            <p className="chatbot-notice" role="status">OpsMind inference is not configured. Only stored context summaries are available.</p>
+            <p className="chatbot-notice" role="status">OpsMind inference is not configured. Evidence summaries remain available; AI diagnosis is unavailable.</p>
           )}
           <div className="chatbot-workspace">
             <aside className="chatbot-history" aria-label="Conversation history">
@@ -206,7 +240,7 @@ export default function ChatbotPage() {
             <section className="chatbot-panel" aria-label="Chat">
               <div className="chatbot-context">
                 <label>Project<select value={projectId} disabled={Boolean(active) || pending}
-                  onChange={event => { setProjectId(event.target.value); setFileId(''); setFiles([]) }}>
+                  onChange={event => { setProjectId(event.target.value); setFileId(''); setRecordId(''); setFiles([]) }}>
                   <option value="">General knowledge</option>
                   {projects.map(project => <option key={project.id} value={project.id}>{project.name} · {project.environment}</option>)}
                 </select></label>
@@ -216,11 +250,21 @@ export default function ChatbotPage() {
                   {fileId && !currentFile && <option value={fileId}>Selected file #{fileId}</option>}
                   {currentFiles.map(file => <option key={file.id} value={file.id}>{file.file_path}</option>)}
                 </select></label>
+                <label>Evidence source<select value={source} disabled={pending}
+                  onChange={event => { setSource(event.target.value); setRecordId('') }}>
+                  {Object.entries(SOURCES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select></label>
+                {(source === 'monitoring' || source === 'logs') && <label>Lookback<select value={lookback} disabled={pending}
+                  onChange={event => setLookback(Number(event.target.value))}>
+                  {[15, 30, 60].map(minutes => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
+                </select></label>}
               </div>
               <div className="chatbot-scope">
                 {currentProject ? <span>{currentProject.name} · {currentProject.environment}</span> : <span>General chat</span>}
                 {fileId && <span><FileCode2 size={14}/>{currentFile?.file_path || `File #${fileId}`}</span>}
-                <span className="chatbot-muted">Read-only · no live telemetry</span>
+                {recordId && <span>Record #{recordId}</span>}
+                <span className="chatbot-muted">Read-only · {LIVE_SOURCES.has(source) ? (caps.live_telemetry ? 'live evidence requires verified ownership' : 'live evidence disabled') : 'stored context'}</span>
+                {!projectId && source !== 'configuration' && <span className="chatbot-muted">Select a project to request evidence.</span>}
               </div>
               <div className="chatbot-messages" aria-live="polite" aria-busy={pending}>
                 {turns.length === 0 && <div className="chatbot-empty">
@@ -253,7 +297,7 @@ export default function ChatbotPage() {
                   disabled={pending} placeholder="Ask a DevOps question. Do not enter credentials or secrets."
                   onChange={event => setQuestion(event.target.value)}/>
                 <div><span className="chatbot-muted">{question.length}/2000 · Advisory only</span>
-                  <Button icon={Send} type="submit" disabled={pending || !question.trim() || question.length > 2000}>Send</Button>
+                  <Button icon={Send} type="submit" disabled={pending || !question.trim() || question.length > 2000 || (!projectId && source !== 'configuration')}>Send</Button>
                 </div>
               </form>
             </section>
