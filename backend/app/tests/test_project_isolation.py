@@ -9,6 +9,7 @@ from kubernetes.client import ApiException
 from app.services import (
     argocd_service,
     logs_service,
+    monitoring_service,
     namespace_service,
 )
 from app.tests.test_project_operations import _create_project, _token
@@ -173,6 +174,59 @@ def test_rejects_widened_argocd_scope():
     with pytest.raises(HTTPException) as error:
         argocd_service._ensure_isolated_app_project(api, project)
     assert error.value.status_code == 409
+
+
+def test_telemetry_only_queries_verified_namespace(monkeypatch):
+    project = _project()
+    monkeypatch.setattr(monitoring_service.settings, "MONITORING_MODE", "prometheus")
+    monkeypatch.setattr(
+        monitoring_service, "verify_project_namespace", lambda p: p.namespace
+    )
+
+    def prometheus(path, params):
+        if path == "/api/v1/alerts":
+            return {
+                "alerts": [
+                    {
+                        "state": "firing",
+                        "labels": {
+                            "namespace": project.namespace,
+                            "alertname": "OwnAlert",
+                        },
+                    },
+                    {
+                        "state": "firing",
+                        "labels": {"namespace": "another", "alertname": "OtherAlert"},
+                    },
+                    {
+                        "state": "pending",
+                        "labels": {
+                            "namespace": project.namespace,
+                            "alertname": "PendingAlert",
+                        },
+                    },
+                ]
+            }
+        assert path == "/api/v1/query_range"
+        assert f'namespace="{project.namespace}"' in params["query"]
+        return {"result": [{"values": [[1700000000, "0.25"], [1700000120, "NaN"]]}]}
+
+    query = Mock(side_effect=prometheus)
+    monkeypatch.setattr(monitoring_service, "_prometheus_get", query)
+    result = monitoring_service.project_telemetry(project)
+    assert result["metrics_mode"] == "prometheus"
+    assert set(result["metrics"]) == {"cpu_cores", "memory_mib", "restarts"}
+    for metric in result["metrics"].values():
+        assert len(metric["data"]) == 1
+        assert metric["data"][0]["value"] == 0.25
+    assert [item["name"] for item in result["alerts"]] == ["OwnAlert"]
+    assert query.call_count == 4
+    query.reset_mock()
+    project.namespace = "legacy-shared"
+    assert (
+        monitoring_service.project_telemetry(project)["metrics_mode"] == "unavailable"
+    )
+    query.assert_not_called()
 
 
 def test_loki_does_not_return_foreign_namespace_streams(monkeypatch):
