@@ -24,6 +24,16 @@ rules:
   - apiGroups: ["argoproj.io"]
     resources: ["applications", "applications/status", "appprojects", "applicationsets"]
     verbs: ["get", "list", "watch", "patch", "update"]
+  # Dedicated project provisioning remains application-gated; no namespace deletes.
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["get", "create"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -33,6 +43,30 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: opsforge-backend
+subjects:
+  - kind: ServiceAccount
+    name: opsforge-backend
+    namespace: opsforge-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opsforge-project-registration
+  namespace: argocd
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications", "appprojects"]
+    verbs: ["get", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opsforge-project-registration
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opsforge-project-registration
 subjects:
   - kind: ServiceAccount
     name: opsforge-backend

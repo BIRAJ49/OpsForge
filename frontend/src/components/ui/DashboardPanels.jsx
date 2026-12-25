@@ -59,6 +59,9 @@ export function Breakdown({ items, label }) {
 const connectedSources = {
   live: 'Connected',
   prometheus: 'Prometheus',
+  argocd: 'Argo CD',
+  argocd_api: 'Argo CD API',
+  kubernetes_crd: 'Argo CD via Kubernetes',
   api: 'Connected',
   connected: 'Connected',
 }
@@ -69,6 +72,9 @@ function describeSource(source) {
   if (value === 'fallback') return { kind: 'sample', label: 'Fallback data' }
   if (/mock|sample|fallback|demo/.test(value)) return { kind: 'sample', label: 'Sample data' }
   if (value === 'unavailable') return { kind: 'other', label: 'Unavailable' }
+  if (value === 'not_connected') return { kind: 'other', label: 'Not connected' }
+  if (value === 'disabled') return { kind: 'other', label: 'Disabled' }
+  if (value === 'empty') return { kind: 'other', label: 'No data' }
   if (value === 'loading') return { kind: 'other', label: 'Loading' }
   return { kind: 'other', label: source }
 }

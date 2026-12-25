@@ -4,22 +4,39 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.permissions import get_current_user, namespaces_for_user, project_for_user
 from app.core.response import success_response
+from app.models.project import Project
+from app.models.user import UserRole
 from app.services import logs_service
+from app.services.namespace_service import verify_project_namespace
 
 router = APIRouter(prefix="/logs", tags=["logs"])
 
 
-def _visible_namespace(project_id: int | None, namespace: str | None, db: Session, current_user) -> str | None:
+def _visible_namespace(
+    project_id: int | None, namespace: str | None, db: Session, current_user
+) -> str | None:
     if project_id:
-        return project_for_user(project_id, db, current_user).namespace
+        return verify_project_namespace(project_for_user(project_id, db, current_user))
     allowed = namespaces_for_user(db, current_user)
     if allowed is None:
         return namespace
     if namespace:
         if namespace not in allowed:
-            raise HTTPException(status_code=403, detail="Namespace is not available for this user")
-        return namespace
-    return sorted(allowed)[0] if allowed else "__no_project_namespace__"
+            raise HTTPException(
+                status_code=403, detail="Namespace is not available for this user"
+            )
+    else:
+        namespace = sorted(allowed)[0] if allowed else None
+    if namespace is None:
+        return "__no_project_namespace__"
+    project = (
+        db.query(Project)
+        .filter(Project.owner_id == current_user.id, Project.namespace == namespace)
+        .one_or_none()
+    )
+    if project is None:
+        raise HTTPException(403, "Namespace is not available for this user")
+    return verify_project_namespace(project)
 
 
 @router.get("")
@@ -36,16 +53,39 @@ def logs(
     current_user=Depends(get_current_user),
 ):
     visible_namespace = _visible_namespace(project_id, namespace, db, current_user)
+    if visible_namespace == "__no_project_namespace__":
+        return success_response(
+            "No isolated project namespace",
+            {"mode": "not_connected", "rows": [], "error": None},
+        )
     return success_response(
         "Logs loaded",
-        logs_service.logs(service=service, severity=severity, search=search, namespace=visible_namespace, limit=limit),
+        logs_service.logs(
+            service=service,
+            severity=severity,
+            search=search,
+            namespace=visible_namespace,
+            limit=limit,
+            allow_mock=current_user.role == UserRole.ADMIN and project_id is None,
+        ),
     )
 
 
 @router.get("/services")
-def services(namespace: str | None = None, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def services(
+    namespace: str | None = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
     visible_namespace = _visible_namespace(None, namespace, db, current_user)
-    return success_response("Log services loaded", logs_service.services(namespace=visible_namespace))
+    return success_response(
+        "Log services loaded",
+        []
+        if visible_namespace == "__no_project_namespace__"
+        else logs_service.services(
+            namespace=visible_namespace, allow_mock=current_user.role == UserRole.ADMIN
+        ),
+    )
 
 
 @router.get("/search")
@@ -58,4 +98,15 @@ def search(
     current_user=Depends(get_current_user),
 ):
     visible_namespace = _visible_namespace(None, namespace, db, current_user)
-    return success_response("Log search complete", logs_service.logs(service=service, severity=severity, search=q, namespace=visible_namespace))
+    return success_response(
+        "Log search complete",
+        {"mode": "not_connected", "rows": [], "error": None}
+        if visible_namespace == "__no_project_namespace__"
+        else logs_service.logs(
+            service=service,
+            severity=severity,
+            search=q,
+            namespace=visible_namespace,
+            allow_mock=current_user.role == UserRole.ADMIN,
+        ),
+    )

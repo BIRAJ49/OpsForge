@@ -110,6 +110,8 @@ def _loki_query(
     rows = []
     for result in payload.get("data", {}).get("result", []):
         stream = result.get("stream", {})
+        if namespace and stream.get("namespace") != namespace:
+            continue
         service_name = _service_from_stream(stream)
         for timestamp_ns, message in result.get("values", []):
             detected_severity = _severity_from_line(message)
@@ -139,8 +141,11 @@ def logs(
     search: str | None = None,
     namespace: str | None = None,
     limit: int = 500,
+    allow_mock: bool = True,
 ) -> dict:
     if settings.LOGS_MODE != "loki":
+        if not allow_mock:
+            return {"mode": "unavailable", "rows": [], "error": "LOGS_UNAVAILABLE"}
         rows = _mock_logs(service=service, severity=severity, search=search)
         return {"mode": "mock", "rows": rows, "error": None}
     try:
@@ -151,12 +156,16 @@ def logs(
         return {"mode": "loki", "rows": rows, "error": None}
     except Exception as exc:
         log_failure("Loki query failed", exc)
+        if not allow_mock:
+            return {"mode": "unavailable", "rows": [], "error": "LOGS_UNAVAILABLE"}
         rows = _mock_logs(service=service, severity=severity, search=search)
         return {"mode": "mock_fallback", "rows": rows, "error": "LOGS_FALLBACK"}
 
 
-def services(namespace: str | None = None) -> list[str]:
+def services(namespace: str | None = None, allow_mock: bool = True) -> list[str]:
     if settings.LOGS_MODE != "loki":
+        if not allow_mock:
+            return []
         return sorted({row["service"] for row in MOCK_LOGS})
     try:
         rows = _loki_query(
@@ -165,4 +174,6 @@ def services(namespace: str | None = None) -> list[str]:
         return sorted({row["service"] for row in rows if row.get("service")})
     except Exception as exc:
         log_failure("Loki service discovery failed", exc)
+        if not allow_mock:
+            return []
         return sorted({row["service"] for row in MOCK_LOGS})

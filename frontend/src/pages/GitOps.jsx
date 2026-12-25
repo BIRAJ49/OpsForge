@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { GitCommitHorizontal, RefreshCw, Rocket, RotateCw } from 'lucide-react'
+import { GitCommitHorizontal, Plus, RefreshCw, Rocket, RotateCw } from 'lucide-react'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { Button } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
@@ -16,12 +16,16 @@ export default function GitOps() {
   const [history, setHistory] = useState([])
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
+  const [actionBusy, setActionBusy] = useState(false)
   const [imageTag, setImageTag] = useState('')
   const [rollout, setRollout] = useState({ busy: false, message: '' })
 
   const loadGitOps = useCallback(async (selectedProjectId) => {
     setLoading(true)
     setMessage('')
+    setStatus(null)
+    setHistory([])
+    setApplications([])
     try {
       const [projectResponse, appResponse] = await Promise.all([
         api.get('/projects'),
@@ -35,8 +39,6 @@ export default function GitOps() {
       setApplications(appPayload.items || [])
       setMode(appPayload.mode || 'unknown')
       if (!selected) {
-        setStatus((appPayload.items || [])[0] || null)
-        setHistory([])
         return
       }
       const loadedStatus = unwrap(await api.get(`/projects/${selected.id}/gitops/status`))
@@ -65,30 +67,53 @@ export default function GitOps() {
   }, [loadGitOps])
 
   async function syncApp() {
-    if (!project) return
+    if (!project || !status?.registered || actionBusy) return
+    setActionBusy(true)
     try {
       const result = unwrap(await api.post(`/projects/${project.id}/gitops/sync`))
-      setMessage(result.status === 'pending' ? 'Sync requested' : 'Sync unavailable')
+      await loadGitOps(project.id)
+      setMessage(result.status === 'pending' ? 'Sync requested. Check the operation status for the result.' : 'Sync unavailable')
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not sync GitOps app'))
+    } finally {
+      setActionBusy(false)
     }
   }
 
   async function refreshApp() {
-    if (!project) return
+    if (!project || !status?.registered || actionBusy) return
+    setActionBusy(true)
     try {
       const result = unwrap(await api.post(`/projects/${project.id}/gitops/refresh`))
-      setMessage(result.status === 'pending' ? 'Refresh requested' : 'Refresh unavailable')
       await loadGitOps(project.id)
+      setMessage(result.status === 'pending' ? 'Refresh requested. Reload after Argo CD finishes reconciliation.' : 'Refresh unavailable')
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not refresh GitOps app'))
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function registerApp() {
+    if (!project?.github_repo_url || status?.registered || actionBusy || status?.scope_type === 'legacy' || status?.provisioning_enabled === false) return
+    const path = project.deployment_type === 'helm' ? 'helm' : 'k8s'
+    if (!confirm(`Register ${project.name} from ${project.github_repo_url}/${path}? Argo CD may automatically deploy the Git state.`)) return
+    setActionBusy(true)
+    try {
+      const result = unwrap(await api.post(`/projects/${project.id}/gitops/application`, null, { params: { path } }))
+      await loadGitOps(project.id)
+      setMessage(`Application ${result.status}. GitOps sync and health will update when Argo CD reconciles it.`)
+    } catch (error) {
+      setMessage(apiErrorMessage(error, 'Could not register the GitOps app'))
+    } finally {
+      setActionBusy(false)
     }
   }
 
   async function rollOutImage(event) {
     event.preventDefault()
     const tag = imageTag.trim()
-    if (!project || !tag) return
+    if (!project || !tag || actionBusy || loading) return
     setRollout({ busy: true, message: '' })
     try {
       const result = unwrap(await api.post(`/projects/${project.id}/github/update-gitops-image`, null, { params: { image_tag: tag } }))
@@ -101,7 +126,10 @@ export default function GitOps() {
     }
   }
 
-  const cards = status ? [
+  const registered = status?.registered === true
+  const legacy = status?.scope_type === 'legacy'
+  const provisioningDisabled = status?.provisioning_enabled === false
+  const cards = registered ? [
     ['Argo CD sync status', status.sync_status, status.sync_status === 'Synced' ? 'green' : status.sync_status === 'not_connected' ? 'amber' : 'cyan'],
     ['Health status', status.health_status, status.health_status === 'Healthy' ? 'green' : 'amber'],
     ['GitOps app', status.app_name, 'cyan'],
@@ -118,20 +146,22 @@ export default function GitOps() {
       <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">GitOps</h1>
-          <p className="page-description">Review Argo CD Application sync, health, and the deployed revision.</p>
+          <p className="page-description">Register a project's desired Git state and review Argo CD sync, health, and revision.</p>
         </div>
         <div className="page-actions">
           <DataSource source={mode} />
           <select
+            aria-label="Select project"
             value={project?.id || ''}
             onChange={(event) => loadGitOps(event.target.value)}
+            disabled={loading || actionBusy || rollout.busy}
             className="h-10 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-cyan-400"
           >
             {projects.length ? projects.map((item) => (
               <option key={item.id} value={item.id}>{item.name}</option>
             )) : <option value="">No projects</option>}
           </select>
-          <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => loadGitOps(project?.id)}>Reload</Button>
+          <Button variant="secondary" icon={RefreshCw} loading={loading} disabled={actionBusy || rollout.busy} onClick={() => loadGitOps(project?.id)}>Reload</Button>
         </div>
       </header>
 
@@ -144,13 +174,20 @@ export default function GitOps() {
           description={'Argo CD desired/live state for the selected project.'}
           action={
             <div className="flex gap-2">
-              <Button variant="secondary" icon={RotateCw} onClick={refreshApp}>Refresh app</Button>
-              <Button icon={RefreshCw} onClick={syncApp}>Sync</Button>
+              <Button variant="secondary" icon={RotateCw} disabled={legacy || !registered || loading || actionBusy || rollout.busy} onClick={refreshApp}>Refresh app</Button>
+              <Button icon={RefreshCw} disabled={legacy || !registered || loading || actionBusy || rollout.busy} onClick={syncApp}>Sync</Button>
             </div>
           }
         />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
+          {project && !registered && !loading && mode !== 'unavailable' && status ? (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-800 p-3 text-sm">
+              <span>{legacy ? 'This legacy project requires migration to a dedicated namespace.' : provisioningDisabled ? 'Project namespace provisioning is awaiting platform approval.' : project.github_repo_url ? 'No registered Argo CD application. Register the linked repository to enable GitOps reconciliation.' : 'Link a GitHub repository and push your generated manifests before registering.'}</span>
+              <Button icon={Plus} disabled={legacy || provisioningDisabled || !project.github_repo_url || actionBusy || rollout.busy} onClick={registerApp}>Register application</Button>
+            </div>
+          ) : null}
+          {legacy && registered ? <p className="mb-4 text-sm text-amber-200">Legacy deployment is read-only until migrated to a dedicated namespace.</p> : null}
           <div className="grid gap-4 md:grid-cols-2">
             <pre className="overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm text-cyan-100 custom-scrollbar">{`desired:
   app: ${status?.app_name || 'not available'}
@@ -182,13 +219,13 @@ export default function GitOps() {
               maxLength={128}
               className="h-10 flex-1 rounded-md border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-slate-100 outline-none focus:border-cyan-400"
             />
-            <Button type="submit" icon={Rocket} loading={rollout.busy} disabled={!project || !imageTag.trim()}>Roll Out</Button>
+            <Button type="submit" icon={Rocket} loading={rollout.busy} disabled={!project || !imageTag.trim() || actionBusy || loading}>Roll Out</Button>
           </form>
           {rollout.message ? <p className="mt-3 text-sm text-cyan-100" role="status">{rollout.message}</p> : null}
         </CardContent>
       </Card>
       <Card>
-        <CardHeader title="Argo CD Applications" description="Applications currently registered in the cluster." />
+        <CardHeader title="Argo CD Applications" description="Registered applications visible to your account." />
         <CardContent>
           <Table
             columns={[

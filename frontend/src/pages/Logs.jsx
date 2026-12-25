@@ -1,24 +1,24 @@
 import { AlertCircle, RefreshCw, Search, TerminalSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '../components/ui/Button'
-import { logs } from '../data/mockData'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import './logs-terminal.css'
 
 const sourceLabels = {
   loki: 'Loki connected',
-  mock: 'Sample logs',
-  mock_fallback: 'Sample logs (fallback)',
+  unavailable: 'Unavailable',
+  loading: 'Loading',
+  not_connected: 'Not connected',
 }
 
 const filterClass = 'h-11 w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-slate-100 focus:border-cyan-400'
 
 export default function Logs() {
-  const [rows, setRows] = useState(logs)
-  const [services, setServices] = useState(['billing-api', 'checkout-service', 'api-gateway'])
+  const [rows, setRows] = useState([])
+  const [services, setServices] = useState([])
   const [namespaces, setNamespaces] = useState(null)
   const [filters, setFilters] = useState({ namespace: '', service: '', severity: '', search: '' })
-  const [meta, setMeta] = useState({ mode: 'mock', error: null })
+  const [meta, setMeta] = useState({ mode: 'loading', error: null })
   const [loading, setLoading] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
@@ -30,10 +30,16 @@ export default function Logs() {
     async function loadNamespaces() {
       try {
         const projects = unwrap(await api.get('/projects', { signal: controller.signal }))
-        const projectNamespaces = projects.map(project => project.namespace).filter(Boolean)
+        const projectNamespaces = projects.map(project => project.namespace).filter(value => /^opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)$/.test(value || ''))
+        if (controller.signal.aborted) return
         setNamespaces([...new Set(projectNamespaces)].sort((left, right) => left.localeCompare(right)))
+        if (!projectNamespaces.length) setMeta({ mode: 'not_connected', error: null })
       } catch {
-        if (!controller.signal.aborted) setNamespaces([])
+        if (!controller.signal.aborted) {
+          setNamespaces([])
+          setMeta({ mode: 'unavailable', error: null })
+          setError('Could not load project namespaces')
+        }
       }
     }
 
@@ -42,25 +48,31 @@ export default function Logs() {
   }, [])
 
   useEffect(() => {
-    if (!namespaces) return
+    if (!namespaces || !namespace) return
+    let active = true
 
     async function loadServices() {
       try {
         const params = new URLSearchParams()
         if (namespace) params.set('namespace', namespace)
-        setServices(unwrap(await api.get(`/logs/services?${params.toString()}`)))
+        const result = unwrap(await api.get(`/logs/services?${params.toString()}`))
+        if (active) setServices(result)
       } catch {
-        setServices(['billing-api', 'checkout-service', 'api-gateway'])
+        if (active) setServices([])
       }
     }
     void loadServices()
+    return () => { active = false }
   }, [namespace, namespaces])
 
   useEffect(() => {
-    if (!namespaces) return
+    if (!namespaces || !namespace) return
+    let active = true
 
     async function loadLogs() {
       setLoading(true)
+      setRows([])
+      setMeta({ mode: 'loading', error: null })
       setError('')
       try {
         const params = new URLSearchParams()
@@ -70,22 +82,25 @@ export default function Logs() {
         if (filters.search) params.set('search', filters.search)
         params.set('limit', '500')
         const data = unwrap(await api.get(`/logs?${params.toString()}`))
-        if (Array.isArray(data)) {
-          setRows(data)
-          setMeta({ mode: 'mock', error: null })
-        } else {
+        if (!active) return
+        if (data?.mode === 'loki') {
           setRows(data.rows || [])
-          setMeta({ mode: data.mode || 'unknown', error: data.error || null })
+          setMeta({ mode: 'loki', error: null })
+        } else {
+          setRows([])
+          setMeta({ mode: 'unavailable', error: true })
         }
       } catch (requestError) {
+        if (!active) return
         setError(apiErrorMessage(requestError, 'Could not load logs'))
-        setRows(logs)
-        setMeta({ mode: 'mock_fallback', error: null })
+        setRows([])
+        setMeta({ mode: 'unavailable', error: null })
       } finally {
-        setLoading(false)
+        if (active) setLoading(false)
       }
     }
     void loadLogs()
+    return () => { active = false }
   }, [filters, namespace, namespaces, refreshKey])
 
   return (
@@ -93,7 +108,7 @@ export default function Logs() {
       <header className="page-intro">
         <div>
           <h1 className="page-title">Logs</h1>
-          <p className="page-description">Cluster log stream from Loki with namespace, service, severity, and text filters.</p>
+          <p className="page-description">Live logs from the selected isolated project, with service, severity, and text filters.</p>
         </div>
         <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => setRefreshKey((value) => value + 1)}>
           Refresh
@@ -104,7 +119,7 @@ export default function Logs() {
         {meta.error || error ? (
           <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{error || 'Live logs are unavailable. Showing fallback logs.'}</span>
+            <span>{error || 'Live project logs are unavailable.'}</span>
           </div>
         ) : null}
         <div role="group" aria-label="Log filters" className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,10.5rem))]">
@@ -113,7 +128,7 @@ export default function Logs() {
             <input aria-label="Search logs" value={filters.search} onChange={(event) => setFilters((value) => ({ ...value, search: event.target.value }))} className={`${filterClass} pl-10`} placeholder="Search logs" />
           </label>
           <select aria-label="Namespace" value={namespace} disabled={!namespaces?.length} onChange={(event) => setFilters((value) => ({ ...value, namespace: event.target.value, service: '' }))} className={filterClass}>
-            {!namespaces?.length && <option value="">Default namespace</option>}
+            {!namespaces?.length && <option value="">No isolated project</option>}
             {namespaces?.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
           <select aria-label="Service" value={filters.service} onChange={(event) => setFilters((value) => ({ ...value, service: event.target.value }))} className={filterClass}>
@@ -128,11 +143,11 @@ export default function Logs() {
             <option value="CRITICAL">Critical</option>
           </select>
         </div>
-        <section className="logs-terminal" aria-label="Cluster log terminal">
+        <section className="logs-terminal" aria-label="Project log terminal">
           <div className="logs-terminal-header">
             <div className="logs-terminal-namespace">
               <TerminalSquare size={18} aria-hidden="true" />
-              <span>{namespace || 'Default namespace'}</span>
+              <span>{namespace || 'No isolated project'}</span>
             </div>
             <div className="logs-terminal-status">
               <span className="logs-terminal-source" data-mode={meta.mode}>{sourceLabels[meta.mode] || meta.mode}</span>
@@ -162,7 +177,7 @@ export default function Logs() {
                 })}
               </ul>
             ) : (
-              <p className="logs-terminal-state" role="status">No logs found for the selected filters.</p>
+              <p className="logs-terminal-state" role="status">{meta.mode === 'not_connected' ? 'An isolated deployment target is required to view logs.' : meta.mode === 'unavailable' ? 'Live logs are unavailable.' : 'No logs found for the selected filters.'}</p>
             )}
           </div>
         </section>

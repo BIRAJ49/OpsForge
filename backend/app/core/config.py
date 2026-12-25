@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     KUBERNETES_DEFAULT_NAMESPACE: str = "opsforge"
     KUBERNETES_PRODUCTION_NAMESPACE: str = "opsforge-prod"
     KUBERNETES_PRODUCTION_TYPE: str = "k3s-ec2"
+    # Enable only after the staging isolation gate and resource budget approval.
+    PROJECT_NAMESPACE_PROVISIONING_ENABLED: bool = False
+    PROJECT_INGRESS_NAMESPACE: str = "ingress-nginx"
+    PROJECT_NAMESPACE_QUOTA: dict[str, str] = Field(default_factory=dict)
+    PROJECT_CONTAINER_LIMITS: dict[str, dict[str, str]] = Field(default_factory=dict)
 
     ARGOCD_SERVER: str | None = None
     ARGOCD_TOKEN: str | None = None
