@@ -395,6 +395,56 @@ describe('workspace interactions', () => {
     expect(container.textContent).toContain('restart requested for Checkout')
   })
 
+  it('records a confirmed firing alert as a project incident and shows scoped history', async () => {
+    const alertId = 'a'.repeat(64)
+    const recorded = { id: 9, project_id: 1, title: 'Replica unavailable', affected_service: 'checkout', severity: 'medium', status: 'open', created_at: '2026-12-25T00:00:00Z' }
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])
+      if (path.endsWith('/incidents')) return response([])
+      if (path === '/monitoring/projects/1') return response({ mode: 'argocd_api', alerts_mode: 'prometheus', alerts: [{ id: alertId, name: 'Replica unavailable', severity: 'warning', service: 'checkout', active_at: '2026-12-25T00:00:00Z' }] })
+      return response({ mode: 'argocd_api', alerts_mode: 'prometheus', alerts: [] })
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response(recorded))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true).mockReturnValueOnce(true))
+    await render(createElement(Monitoring))
+    expect(container.textContent).toContain('No incidents recorded for this project.')
+    await click(byButton('Record incident'))
+    expect(post).not.toHaveBeenCalled()
+    await click(byButton('Record incident'))
+    expect(post).toHaveBeenCalledWith(`/monitoring/projects/1/alerts/${alertId}/incident`)
+    expect(container.textContent).toContain('No remediation was requested.')
+    const history = container.querySelector('[aria-label="Project incident history"]')
+    expect(history.textContent).toContain('Replica unavailable')
+    await click(byButton('Record incident'))
+    expect(history.querySelectorAll('tbody tr')).toHaveLength(1)
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.textContent).not.toContain('Replica unavailable')
+    expect(container.textContent).toContain('No incidents recorded for this project.')
+  })
+
+  it('does not record stale or unverifiable alerts and shows request failure safely', async () => {
+    const id = 'c'.repeat(64)
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }])
+      if (path.endsWith('/incidents')) return response([])
+      return response({ mode: 'argocd_api', alerts_mode: 'prometheus', alerts: [{ id, name: 'Firing' }, { name: 'Missing observation' }] })
+    })
+    const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('private diagnostic'))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
+    await render(createElement(Monitoring))
+    const table = container.querySelector('[aria-label="Project alerts"]')
+    const buttons = [...table.querySelectorAll('button')]
+    expect(buttons[1].disabled).toBe(true)
+    await click(buttons[0])
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('Could not record the firing alert.')
+    expect(container.textContent).not.toContain('private diagnostic')
+  })
+
   it('shows security findings from actual scans and updates them after running a scan', async () => {
     const scan = { id: 1, project_id: 7, scan_type: 'image', status: 'completed', critical_count: 0, high_count: 1, medium_count: 2, low_count: 3 }
     vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 7, name: 'Checkout' }] : [scan]))
