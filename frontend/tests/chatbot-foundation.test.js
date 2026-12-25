@@ -73,4 +73,146 @@ describe('independent OpsMind', () => {
     expect(container.textContent).toContain('not validated')
     expect(container.querySelectorAll('select')[0].disabled).toBe(true)
   })
+
+  function mockEnabled(saved = []) {
+    vi.spyOn(chatbotApi, 'capabilities').mockResolvedValue({ enabled: true, model_configured: false })
+    vi.spyOn(chatbotApi, 'list').mockResolvedValue(saved)
+    vi.spyOn(api, 'get').mockImplementation(async path => ({
+      data: { data: path === '/projects'
+        ? [{ id: 12, name: 'Sample', environment: 'dev' }]
+        : [{ id: 33, project_id: 12, file_path: 'Dockerfile' }] },
+    }))
+  }
+
+  function buttonWithText(text) {
+    return [...container.querySelectorAll('button')].find(button => button.textContent.includes(text))
+  }
+
+  async function click(button) {
+    await act(async () => button.click())
+  }
+
+  async function submit() {
+    await act(async () => container.querySelector('form').dispatchEvent(
+      new Event('submit', { bubbles: true, cancelable: true })))
+  }
+
+  async function change(select, value) {
+    await act(async () => {
+      select.value = value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+  }
+
+  it('opens saved history, distinguishes incomplete and degraded responses, and confirms deletion', async () => {
+    const project = { id: 'saved-project', title: 'Saved project', project_id: 12, file_id: 33 }
+    const general = { id: 'saved-general', title: 'Saved general', project_id: null, file_id: null }
+    mockEnabled([project, general])
+    const history = vi.spyOn(chatbotApi, 'messages').mockResolvedValue([
+      { id: 'degraded', question: 'What happened?', status: 'degraded', response: {
+        answer: 'Missing runtime context.', missing_evidence: ['Runtime'],
+        evidence: [{ id: 'file', name: 'Artifact', status: 'sensitive_file', observed_at: '2026-01-01T00:00:00Z' }],
+      } },
+      { id: 'running', question: 'Pending question', status: 'running' },
+      { id: 'interrupted', question: 'Interrupted question', status: 'interrupted' },
+    ])
+    const remove = vi.spyOn(chatbotApi, 'remove').mockResolvedValue({})
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirm)
+    await render()
+    expect(container.textContent).toContain('inference is not configured')
+    await click(buttonWithText('Saved project'))
+    expect(history).toHaveBeenCalledWith('saved-project')
+    expect(container.textContent).toContain('Limited response')
+    expect(container.textContent).toContain('Missing evidence: Runtime')
+    expect(container.textContent).toContain('sensitive file')
+    expect(container.querySelector('time').dateTime).toBe('2026-01-01T00:00:00Z')
+    expect(container.textContent).toContain('Answer pending')
+    expect(container.textContent).toContain('This turn was interrupted')
+    const deleteFirst = () => container.querySelector('[aria-label="Delete conversation"]')
+    await click(deleteFirst())
+    expect(remove).not.toHaveBeenCalled()
+    await click(deleteFirst())
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(remove).toHaveBeenCalledWith('saved-project')
+    expect(container.textContent).not.toContain('Saved project')
+    expect(container.querySelectorAll('select')[0].disabled).toBe(false)
+    await click(buttonWithText('Saved general'))
+    await click(buttonWithText('New conversation'))
+    expect(container.querySelectorAll('select')[0].value).toBe('')
+    expect(container.textContent).toContain('What are you working on?')
+  })
+
+  it('preserves the same message key when retrying a failed request and refreshes running turns', async () => {
+    mockEnabled()
+    const create = vi.spyOn(chatbotApi, 'create').mockResolvedValue({ id: 'retry', title: 'Project #12', project_id: 12 })
+    const send = vi.spyOn(chatbotApi, 'send')
+      .mockRejectedValueOnce(new Error('Network unavailable'))
+      .mockResolvedValueOnce({ id: 'turn', question: 'What should I check before deploying?', status: 'running' })
+    await render()
+    await change(container.querySelectorAll('select')[0], '12')
+    await change(container.querySelectorAll('select')[1], '33')
+    expect(container.textContent).toContain('Dockerfile')
+    await change(container.querySelectorAll('select')[1], '')
+    await click(buttonWithText('What should I check before deploying?'))
+    await submit()
+    expect(container.textContent).toContain('Could not send the message')
+    await submit()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith({ project_id: 12, file_id: null, title: 'Project #12' })
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[0][1].client_message_id).toBe(send.mock.calls[1][1].client_message_id)
+    expect(container.textContent).toContain('This turn is still running')
+    expect(container.querySelector('textarea').value).toBe('')
+  })
+
+  it('reports loading, history and deletion failures without losing the saved conversation', async () => {
+    mockEnabled([{ id: 'failed', title: 'Saved conversation' }])
+    vi.spyOn(chatbotApi, 'messages').mockRejectedValue(new Error('History failed'))
+    vi.spyOn(chatbotApi, 'remove').mockRejectedValue(new Error('Delete failed'))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
+    api.get.mockImplementation(async path => {
+      if (path === '/projects') return { data: { data: [{ id: 12, name: 'Sample', environment: 'dev' }] } }
+      throw new Error('File list failed')
+    })
+    await render()
+    await change(container.querySelectorAll('select')[0], '12')
+    expect(container.textContent).toContain('Could not load project files')
+    await click(buttonWithText('Saved conversation'))
+    expect(container.textContent).toContain('Could not load the conversation')
+    await click(container.querySelector('[aria-label="Delete conversation"]'))
+    expect(container.textContent).toContain('Could not delete the conversation')
+    expect(container.textContent).toContain('Saved conversation')
+  })
+
+  it('reports an unavailable capabilities endpoint and fails closed', async () => {
+    vi.spyOn(chatbotApi, 'capabilities').mockRejectedValue(new Error('Unavailable'))
+    const get = vi.spyOn(api, 'get')
+    await render()
+    expect(container.textContent).toContain('Could not open OpsMind')
+    expect(container.querySelector('textarea')).toBeNull()
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('uses the canonical OpsMind endpoints and the bounded message timeout', async () => {
+    const data = { ok: true }
+    const response = { data: { data } }
+    const get = vi.spyOn(api, 'get').mockResolvedValue(response)
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response)
+    const remove = vi.spyOn(api, 'delete').mockResolvedValue(response)
+    expect(await chatbotApi.capabilities()).toEqual(data)
+    expect(await chatbotApi.list()).toEqual(data)
+    expect(await chatbotApi.messages('abc')).toEqual(data)
+    expect(await chatbotApi.create({ project_id: 12 })).toEqual(data)
+    expect(await chatbotApi.send('abc', { message: 'Explain this' })).toEqual(data)
+    expect(await chatbotApi.remove('abc')).toEqual(data)
+    expect(get.mock.calls).toEqual([
+      ['/opsmind/capabilities'], ['/opsmind/conversations'], ['/opsmind/conversations/abc/messages'],
+    ])
+    expect(post.mock.calls).toEqual([
+      ['/opsmind/conversations', { project_id: 12 }],
+      ['/opsmind/conversations/abc/messages', { message: 'Explain this' }, { timeout: 120000 }],
+    ])
+    expect(remove).toHaveBeenCalledWith('/opsmind/conversations/abc')
+  })
 })

@@ -168,7 +168,9 @@ for router in [
     app.include_router(router, prefix=settings.API_PREFIX)
 
 app.include_router(chatbot.router, prefix=settings.API_PREFIX + "/opsmind")
-app.include_router(chatbot.router, prefix=settings.API_PREFIX + "/chatbot", include_in_schema=False)
+app.include_router(
+    chatbot.router, prefix=settings.API_PREFIX + "/chatbot", include_in_schema=False
+)
 
 
 @app.get("/api/health")
