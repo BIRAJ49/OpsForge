@@ -1,6 +1,6 @@
-import { AlertCircle, RefreshCw, Search, TerminalSquare } from 'lucide-react'
+import { AlertCircle, Bot, RefreshCw, Search, TerminalSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import './logs-terminal.css'
 
@@ -23,12 +23,14 @@ export default function Logs() {
   const [rows, setRows] = useState([])
   const [services, setServices] = useState([])
   const [namespaces, setNamespaces] = useState(null)
+  const [projects, setProjects] = useState([])
   const [filters, setFilters] = useState({ namespace: '', service: '', severity: '', search: '' })
   const [meta, setMeta] = useState({ mode: 'loading', error: null })
   const [loading, setLoading] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
   const namespace = filters.namespace || namespaces?.[0] || ''
+  const selectedProject = projects.find(project => project.namespace === namespace)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -38,6 +40,7 @@ export default function Logs() {
         const projects = unwrap(await api.get('/projects', { signal: controller.signal }))
         const projectNamespaces = projects.map(project => project.namespace).filter(value => /^opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)$/.test(value || ''))
         if (controller.signal.aborted) return
+        setProjects(projects)
         setNamespaces([...new Set(projectNamespaces)].sort((left, right) => left.localeCompare(right)))
         if (!projectNamespaces.length) setMeta({ mode: 'not_connected', error: null })
       } catch {
@@ -116,9 +119,10 @@ export default function Logs() {
           <h1 className="page-title">Logs</h1>
           <p className="page-description">Live logs from the selected isolated project, with service, severity, and text filters.</p>
         </div>
-        <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => setRefreshKey((value) => value + 1)}>
-          Refresh
-        </Button>
+        <div className="page-actions">
+          <ButtonLink to={selectedProject ? `/app/opsmind?project=${selectedProject.id}&source=logs` : "/app/opsmind?source=logs"} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
+          <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => setRefreshKey((value) => value + 1)}>Refresh</Button>
+        </div>
       </header>
 
       <div className="space-y-4">

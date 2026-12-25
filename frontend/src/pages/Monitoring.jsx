@@ -10,6 +10,8 @@ import {
   YAxis,
 } from 'recharts'
 import { useEffect, useState } from 'react'
+import { Bot } from 'lucide-react'
+import { ButtonLink } from '../components/ui/Button'
 import { useReducedMotion } from 'framer-motion'
 import { ChartCard, ChartTooltip, SeriesGradient } from '../components/ui/ChartCard'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
@@ -68,7 +70,7 @@ function ClusterMonitoring() {
           <h2 className="page-title">Cluster overview</h2>
           <p className="page-description">Platform-wide Prometheus metrics, not the selected project's metrics. Local development can use sample data.</p>
         </div>
-        <DataSource source={source} />
+        <div className="page-actions"><DataSource source={source} /><ButtonLink to="/app/opsmind?source=monitoring" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink></div>
       </header>
       <StatStrip label="Cluster summary" loading={source === 'loading'}>
         {[

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Bot, RefreshCw } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useReducedMotion } from 'framer-motion'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { ChartCard, ChartTooltip } from '../components/ui/ChartCard'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
@@ -147,6 +147,7 @@ export default function ProjectMonitoring() {
           {projects.length ? projects.map(item => <option key={item.id} value={String(item.id)}>{item.name} ({item.environment})</option>) : <option value="">No projects</option>}
         </select>
         <DataSource source={mode} />
+        {projectId && <ButtonLink to={`/app/opsmind?project=${projectId}&source=monitoring`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
         <Button variant="secondary" icon={RefreshCw} disabled={!projectId} loading={mode === 'loading'} onClick={refresh}>Reload</Button>
       </div>
       {message ? <p role="alert" className="text-sm text-amber-200">{message}</p> : null}
