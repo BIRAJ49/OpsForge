@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, Copy, Download, FileCode2 } from 'lucide-react'
+import { ArrowLeft, Bot, CheckCircle2, Copy, Download, FileCode2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Badge } from '../components/ui/Badge'
@@ -53,6 +53,7 @@ export default function GeneratedFilePreview() {
     <div className="min-w-0 space-y-5">
       <fieldset className="file-actions" aria-label="File preview actions">
         <ButtonLink to="/app/generated-files" className="file-action file-actions-wide sm:mr-auto" variant="secondary" icon={ArrowLeft}>Back to files</ButtonLink>
+        {file && <ButtonLink to={`/app/opsmind?project=${file.project_id}&file=${file.id}`} className="file-action" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
         <Button className="file-action" variant="secondary" icon={Download} onClick={downloadFile} disabled={!file}>Download</Button>
         <Button className="file-action" icon={copied ? CheckCircle2 : Copy} onClick={copyFile} disabled={!file}>
           <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>

@@ -180,6 +180,30 @@ OpenRouter/self-hosted model setup, exact response schemas, validation limits
 and training requirements. Inference is not training, and this repository
 does not automatically fine-tune on uploaded projects.
 
+## OpsMind (independent foundation)
+
+OpsMind is optional and separate from the existing AI analyzer, generator and
+incident assistant. Apply the additive Alembic migration `0006_opsmind_foundation`
+in the development database, then configure a private inference endpoint:
+
+```dotenv
+CHATBOT_ENABLED=true
+CHATBOT_MODEL_BASE_URL=http://127.0.0.1:8081/v1
+CHATBOT_MODEL_NAME=opsforge-chatbot
+CHATBOT_REQUEST_TIMEOUT_SECONDS=25
+```
+
+Set the model name to one actually served by the configured endpoint. OpsMind
+uses its own settings and does not change the existing `AI_*` provider. The
+feature is disabled by default. Without a responsive inference server, it
+returns a clearly labelled limited stored-context summary. Open **OpsMind**
+in the user area or select **Ask OpsMind** on a generated file preview. The
+canonical API prefix is `/api/opsmind`; `/api/chatbot` remains compatible.
+This foundation does not read live telemetry, retrieve dataset knowledge,
+modify files, trigger CI, or mutate deployments. Do not enter secrets; use
+only an authorized private endpoint. See the
+[OpsMind architecture](../docs/chatbot-architecture.md).
+
 ## Testing
 
 With development dependencies installed and an isolated test database (never
