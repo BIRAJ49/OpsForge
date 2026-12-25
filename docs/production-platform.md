@@ -12,7 +12,7 @@ flowchart LR
   Dev[Feature PR to dev] --> Stage[Reviewed dev to staging merge]
   Stage --> Build[Build scan and attest exact images]
   Build --> Registry[GHCR immutable digests]
-  Build --> GitOps[Reviewed staging PR in OpsForge-GitOps]
+  Build --> GitOps[Policy-gated staging PR in OpsForge-GitOps]
   GitOps --> Argo[Argo CD on dedicated staging EC2 K3s]
   Registry --> Argo
   Argo --> Verify[Read-only SSM verifier and public edge probe]
@@ -28,7 +28,7 @@ flowchart LR
 
 - Dedicated staging: lean K3s/Argo CD profile, separate PostgreSQL/Redis,
   isolated config/credentials; staging-only Cloudflare tunnel routes traffic.
-  The source release only opens a staging GitOps PR and verifies actual
+  The source release opens and merges a digest-only staging GitOps PR and verifies actual
   reconciliation, not an imperative deploy. The full observability/ESO
   stack is not presumed present on the lean host.
 - Existing production: EC2 Docker Compose with migration service and

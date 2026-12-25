@@ -31,9 +31,10 @@ a release; the deployable identity is the approved digest pair.
 2. Open the **dev → staging** PR (same repository), wait for gate and review,
    then merge with a merge commit. Staging must be powered on and configured for
    read-only verification; staging release cannot succeed against a stopped host.
-3. Open the staging **Build and stage release** run. After publish, review the
-   GitOps repo's `promote/opsforge-staging` PR. Verify only intended digest
-   selection changes and that **GitOps policy gate** succeeds; merge the PR.
+3. Open the staging **Build and stage release** run. After publish, it opens the
+   GitOps repo's `promote/opsforge-staging` PR and merges it once **GitOps
+   policy gate** passes. That gate lets the promotion App change only image
+   digests, so the GitOps PR needs no manual merge.
    Argo CD is the staging desired-state authority. Do not apply workload
    manifests from CI, SSH or ad hoc kubectl.
 4. Wait for the staging run to complete. The authenticated SSM verifier checks
@@ -73,7 +74,7 @@ Origin-only verification cannot supply human public-route acceptance.
 | Symptom | What to check | Correct recovery |
 | --- | --- | --- |
 | Branch promotion policy fails | Head repo/branch, dev→staging or staging→main direction, tested tree | Open the correct PR; sync history by reviewed PR if necessary. No bypass. |
-| “No successful staging deployment and unexpired release manifest” | Exact staging head SHA, newest run status, enabled promotion, GitOps PR merged, SSM verifier, artifact upload/retention | Repair actual failing stage; run **Build and stage release** from current staging on the eligible merge commit, review new GitOps PR if any, and wait for fresh success/manifest. Rerun main PR checks afterward. The manual **Verify current GitOps staging release** workflow only rechecks an already successful release and cannot create the missing manifest. |
+| “No successful staging deployment and unexpired release manifest” | Exact staging head SHA, newest run status, enabled promotion, GitOps PR merged by the promote job, SSM verifier, artifact upload/retention | Repair actual failing stage; run **Build and stage release** from current staging on the eligible merge commit (it merges any new GitOps PR itself), and wait for fresh success/manifest. Rerun main PR checks afterward. The manual **Verify current GitOps staging release** workflow only rechecks an already successful release and cannot create the missing manifest. |
 | Staging verifier waits/fails | EC2 instance running/SSM Online, correct account/region/instance, pinned verifier document, Argo health, migrations, actual pod imageID | Look up printed SSM command ID in Systems Manager. Inspect the intended staging cluster only, correct reviewed Git desired state or host prerequisite, then rerun staging. |
 | HTTP 403 from Cloudflare | Exact known host and `cf-mitigated: challenge` condition | A genuine configured challenge is recorded separately; verify readiness manually. Any other HTTP, TLS or malformed readiness error fails. Never turn a failing readiness check into success. |
 | SonarQube missing/failed | Project key, scoped token, HTTPS CA/trust, PR scan result | Repair credentials or quality issues; no fork secret exposure or skip. |

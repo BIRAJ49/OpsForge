@@ -78,7 +78,7 @@ feature PR -> dev
   -> required CI and review
 dev -> protected staging (merge commit)
   -> build, scan, attest immutable digests
-  -> reviewed staging GitOps PR -> Argo sync -> read-only verifier
+  -> policy-gated staging GitOps PR, merged by CI -> Argo sync -> read-only verifier
 staging -> main (merge commit, exact tested tree)
   -> verify provenance -> current production Compose via SSM
 
@@ -88,7 +88,7 @@ future hardened Kubernetes production (separate approved cutover)
 
 Never rebuild an image between environments. Promote the same digest and attestations. Roll back with a Git revert to a previously verified digest. Database changes must use backward-compatible expand/contract migrations.
 
-The GitOps-writing application workflow opens or updates only a staging digest PR when enabled. The current production workflow separately performs verified SSM delivery. A future fully GitOps production cutover would retire that direct SSM delivery and use a reviewed production digest PR instead; do not enable both production writers.
+The GitOps-writing application workflow opens, updates and merges only a staging digest PR when enabled. The current production workflow separately performs verified SSM delivery. A future fully GitOps production cutover would retire that direct SSM delivery and use a reviewed production digest PR instead; do not enable both production writers.
 
 Run migrations once as a bounded Argo CD `PreSync` Job. Do not run Alembic independently in every API pod or in the image entrypoint.
 
