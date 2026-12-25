@@ -376,6 +376,30 @@ describe('workspace interactions', () => {
     expect(get.mock.calls.some(([path]) => path === '/monitoring/overview')).toBe(false)
   })
 
+  it('shows application HTTP metrics for the selected project only', async () => {
+    const timestamp = '2026-12-25T00:00:00Z'
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])
+      if (path === '/monitoring/projects/1') return response({ mode: 'argocd_api', http_metrics_mode: 'prometheus', http_metrics: {
+        requests_per_minute: { mode: 'prometheus', data: [{ timestamp, value: 0 }] },
+        error_rate_percent: { mode: 'empty', data: [] },
+        p95_latency_ms: { mode: 'prometheus', data: [{ timestamp, value: 48.5 }] },
+      } })
+      return response({ mode: 'argocd_api', http_metrics_mode: 'disabled', http_metrics: {} })
+    })
+    await render(createElement(Monitoring))
+    const http = container.querySelector('[aria-label="Application HTTP metrics"]')
+    expect([...http.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['0 req/min', '—', '48.5 ms'])
+    expect(http.textContent).toContain('No data recorded.')
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(http.textContent).toContain('Application instrumentation and approved namespace-scoped scraping are required')
+    expect([...http.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['—', '—', '—'])
+  })
+
   it('shows only recorded deployment events and puts the most recent first', async () => {
     vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 1, name: 'Checkout' }] : [
       { id: 2, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },
