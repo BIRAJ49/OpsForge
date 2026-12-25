@@ -35,9 +35,11 @@ export default function Incidents() {
 
   useEffect(() => {
     async function loadIncidents() {
+      const requested = new URLSearchParams(window.location.search).get('project')
       try {
         const data = unwrap(await api.get('/incidents'))
-        setRows(data.map((incident) => ({
+        const scoped = requested ? data.filter(incident => String(incident.project_id) === requested) : data
+        setRows(scoped.map((incident) => ({
           id: incident.id,
           projectId: incident.project_id,
           title: incident.title,
@@ -48,7 +50,7 @@ export default function Incidents() {
           created: new Date(incident.created_at).toLocaleString(),
         })))
       } catch (error) {
-        setRows(incidents)
+        setRows(requested ? [] : incidents)
         setLoadError(apiErrorMessage(error, 'Could not load incidents'))
       } finally {
         setLoading(false)
@@ -95,7 +97,7 @@ export default function Incidents() {
       {loadError && (
         <div role="status" className="incident-load-notice">
           <AlertCircle size={17} aria-hidden="true" />
-          <span>{loadError}. Showing sample incidents.</span>
+          <span>{loadError}{rows.length ? '. Showing sample incidents.' : '. Incident history unavailable.'}</span>
         </div>
       )}
 

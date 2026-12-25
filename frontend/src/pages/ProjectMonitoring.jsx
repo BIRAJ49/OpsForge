@@ -4,12 +4,15 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { useReducedMotion } from 'framer-motion'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import ProjectAlertIncidents from '../components/monitoring/ProjectAlertIncidents'
 import { ChartCard, ChartTooltip } from '../components/ui/ChartCard'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
+import ProjectEvidence from '../components/monitoring/ProjectEvidence'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { mergeMetricSeries } from '../utils/metricSeries'
+import ProjectWorkloads from '../components/monitoring/ProjectWorkloads'
 
 const telemetryMetrics = [
   { key: 'cpu_cores', label: 'CPU usage', unit: ' cores' },
@@ -28,6 +31,34 @@ function resourceEmptyMessage(mode, hasProject) {
   if (mode === 'not_connected') return hasProject ? 'Register the application in GitOps to start monitoring.' : 'Create a project to start monitoring.'
   if (mode === 'unavailable') return 'Live project health is unavailable.'
   return 'Argo CD has not reported any namespaced resources.'
+}
+
+const httpMetrics = [
+  { key: 'requests_per_minute', label: 'HTTP requests', unit: ' req/min' },
+  { key: 'error_rate_percent', label: 'HTTP 5xx error rate', unit: '%' },
+  { key: 'p95_latency_ms', label: 'HTTP p95 latency', unit: ' ms' },
+]
+
+function MetricReading({ definition, metric }) {
+  const latest = metric?.data?.at(-1)?.value
+  return <DashboardMetric label={definition.label} value={latest == null ? '—' : `${latest}${definition.unit}`} />
+}
+
+function ProjectHttpMetrics({ snapshot, loading }) {
+  const source = loading ? 'loading' : snapshot?.http_metrics_mode || 'unavailable'
+  return <section className="space-y-4" aria-label="Application HTTP metrics">
+    <header className="page-intro mb-0">
+      <div><h2 className="text-lg font-semibold">Application HTTP metrics</h2><p className="page-description">Request rate, HTTP 5xx error rate and p95 latency for instrumented project applications.</p></div>
+      <DataSource source={source} />
+    </header>
+    {source === 'disabled' && <p className="text-sm text-slate-400">Application instrumentation and approved namespace-scoped scraping are required before these metrics can be enabled.</p>}
+    <StatStrip label="HTTP metrics" loading={loading}>
+      {httpMetrics.map(definition => <MetricReading key={definition.key} definition={definition} metric={snapshot?.http_metrics?.[definition.key]} />)}
+    </StatStrip>
+    <div className="grid gap-6 xl:grid-cols-2">
+      {httpMetrics.map(definition => <ProjectMetricChart key={definition.key} metric={snapshot?.http_metrics?.[definition.key]} definition={definition} loading={loading} />)}
+    </div>
+  </section>
 }
 
 function DeploymentHealth({ application, resourceCount, loading }) {
@@ -151,6 +182,7 @@ export default function ProjectMonitoring() {
         <Button variant="secondary" icon={RefreshCw} disabled={!projectId} loading={mode === 'loading'} onClick={refresh}>Reload</Button>
       </div>
       {message ? <p role="alert" className="text-sm text-amber-200">{message}</p> : null}
+      {projectId && <ProjectEvidence key={projectId} projectId={projectId} />}
       <DeploymentHealth application={application} resourceCount={resources.length} loading={mode === 'loading'} />
       {application?.failure_reason && <p role="alert" className="text-sm text-amber-200">{application.failure_reason}</p>}
       <Card>
@@ -172,26 +204,21 @@ export default function ProjectMonitoring() {
           {snapshot?.observed_at && application ? <p className="mt-3 text-xs text-slate-400">Observed at {new Date(snapshot.observed_at).toLocaleString()}. Refreshes every 30 seconds.</p> : null}
         </CardContent>
       </Card>
+      {projectId && <ProjectWorkloads key={`${projectId}:${reload}`} projectId={projectId} reload={reload} />}
       <div className="page-intro mb-0">
         <div><h2 className="text-lg font-semibold">Project telemetry</h2><p className="page-description">Prometheus data is restricted to the verified project namespace.</p></div>
         <DataSource source={mode === 'loading' ? 'loading' : snapshot?.metrics_mode || 'unavailable'} />
       </div>
       <StatStrip label="Project resource metrics" loading={mode === 'loading'}>
-        {telemetryMetrics.map(definition => {
-          const latest = snapshot?.metrics?.[definition.key]?.data?.at(-1)?.value
-          return <DashboardMetric key={definition.key} label={definition.label} value={latest == null ? '—' : `${latest}${definition.unit}`} />
-        })}
+        {telemetryMetrics.map(definition => <MetricReading key={definition.key} definition={definition} metric={snapshot?.metrics?.[definition.key]} />)}
         <DashboardMetric label="Active alerts" value={snapshot?.alerts_mode === 'prometheus' ? snapshot.alerts.length : '—'} />
       </StatStrip>
       <div className="grid gap-6 xl:grid-cols-2">
         {telemetryMetrics.map(definition => <ProjectMetricChart key={definition.key} metric={snapshot?.metrics?.[definition.key]} definition={definition} loading={mode === 'loading'} />)}
       </div>
+      <ProjectHttpMetrics snapshot={snapshot} loading={mode === 'loading'} />
       <Card>
-        <CardHeader title="Active project alerts" description="Firing alerts assigned to the selected project's namespace." />
-        <CardContent><Table label="Project alerts" columns={[
-          { key: 'name', header: 'Alert' }, { key: 'severity', header: 'Severity', render: row => <StatusBadge status={row.severity} /> },
-          { key: 'service', header: 'Service' }, { key: 'summary', header: 'Summary' },
-        ]} data={snapshot?.alerts || []} loading={mode === 'loading'} emptyMessage={snapshot?.alerts_mode === 'prometheus' ? 'No firing project alerts.' : 'Project alert data unavailable.'} /></CardContent>
+        <ProjectAlertIncidents key={`${projectId}:${reload}`} projectId={projectId} alerts={snapshot?.alerts || []} alertsMode={snapshot?.alerts_mode} loading={mode === 'loading'} />
       </Card>
     </section>
   )

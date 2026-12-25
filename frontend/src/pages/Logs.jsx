@@ -38,7 +38,9 @@ export default function Logs() {
     async function loadNamespaces() {
       try {
         const projects = unwrap(await api.get('/projects', { signal: controller.signal }))
-        const projectNamespaces = projects.map(project => project.namespace).filter(value => /^opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)$/.test(value || ''))
+        const requested = new URLSearchParams(window.location.search).get('project')
+        const selected = requested ? projects.filter(project => String(project.id) === requested) : projects
+        const projectNamespaces = selected.map(project => project.namespace).filter(value => /^opsforge-tenant-[a-f0-9]{32}-(dev|staging|prod)$/.test(value || ''))
         if (controller.signal.aborted) return
         setProjects(projects)
         setNamespaces([...new Set(projectNamespaces)].sort((left, right) => left.localeCompare(right)))

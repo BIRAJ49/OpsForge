@@ -218,6 +218,56 @@ describe('workspace interactions', () => {
     expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(Array(8).fill('—'))
   })
 
+  it('shows scoped workload health and clears it when the selected project changes', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])
+      if (path === '/monitoring/projects/1/workloads') return response({
+        mode: 'live', truncated: true, observed_at: '2026-12-25T00:00:00Z',
+        pods: [{ name: 'checkout-pod', state: 'CrashLoopBackOff', ready: false, restarts: 3 }],
+        controllers: [{ id: 'Deployment/checkout', name: 'checkout', kind: 'Deployment', desired: 2, ready: 1, available: 1, state: 'Unavailable replicas' }],
+      })
+      if (path === '/monitoring/projects/2/workloads') return response({ mode: 'live', pods: [], controllers: [] })
+      return response({ mode: 'not_connected', resources: [] })
+    })
+    await render(createElement(Monitoring))
+    const workload = container.querySelector('[aria-label="Project workload availability"]')
+    expect(workload.textContent).toContain('checkout-pod')
+    expect(workload.textContent).toContain('CrashLoopBackOff')
+    expect(workload.textContent).toContain('Not ready')
+    expect(workload.textContent).toContain('Unavailable replicas')
+    expect(workload.textContent).toContain('first 200 items per kind')
+    const row = workload.querySelector('[aria-label="Workload replicas"] tbody tr')
+    expect([...row.querySelectorAll('td')].map(cell => cell.textContent.trim())).toEqual(['Deployment', 'checkout', 'Unavailable replicas', '2', '1', '1'])
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.textContent).not.toContain('checkout-pod')
+    expect(container.textContent).toContain('No pods reported in this project namespace.')
+    expect(get.mock.calls.some(([path]) => path === '/monitoring/projects/2/workloads')).toBe(true)
+  })
+
+  it.each([
+    ['disabled', 'Monitoring is disabled for this project.'],
+    ['unavailable', 'Live workload observations are unavailable.'],
+    ['error', 'Live workload observations are unavailable.'],
+  ])('reports workload state %s without presenting an empty healthy inventory', async (mode, expected) => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }])
+      if (path.endsWith('/workloads')) {
+        if (mode === 'error') throw new Error('private diagnostic')
+        return response({ mode })
+      }
+      return response({ mode: 'not_connected', resources: [] })
+    })
+    await render(createElement(Monitoring))
+    const workload = container.querySelector('[aria-label="Project workload availability"]')
+    expect(workload.textContent).toContain(expected)
+    expect(workload.textContent).not.toContain('private diagnostic')
+    expect(workload.textContent).not.toContain('No pods reported')
+  })
+
   it('monitors only the selected project without exposing the cluster overview', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async path => {
       if (path === '/projects') return response([{ id: 1, name: 'Checkout', environment: 'dev' }, { id: 2, name: 'Billing', environment: 'dev' }])
@@ -258,6 +308,49 @@ describe('workspace interactions', () => {
     expect(container.textContent).toContain(message)
   })
 
+  it('collects investigation evidence on request and links only to the selected project', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])
+      if (path.endsWith('/evidence')) return response({
+        mode: 'observed', observed_at: '2026-12-25T00:00:00Z',
+        deployment: { mode: 'observed', health_status: 'Degraded', operation_phase: 'Failed', failure_reason: 'Sync failed', last_synced_revision: 'a'.repeat(40) },
+        alerts: { mode: 'prometheus', observed_count: 1, items: [{ name: 'ReplicaUnavailable', severity: 'warning', service: 'api' }] },
+        logs: { mode: 'loki', observed_count: 5, error_count: 1, items: [{ timestamp: '2026-12-25T00:00:00Z', severity: 'ERROR', service: 'api', pod: 'api-1' }] },
+        incidents: [{ id: 3, title: 'Own incident', status: 'open', severity: 'high' }],
+      })
+      return response({ mode: 'not_connected', resources: [] })
+    })
+    await render(createElement(Monitoring))
+    expect(get.mock.calls.some(([path]) => path.endsWith('/evidence'))).toBe(false)
+    await click(byButton('Collect evidence'))
+    expect(get).toHaveBeenCalledWith('/monitoring/projects/1/evidence')
+    expect(container.textContent).toContain('ReplicaUnavailable')
+    expect(container.textContent).toContain('api-1')
+    expect(container.textContent).toContain('Own incident')
+    expect(container.textContent).toContain('not a verified root cause')
+    expect(container.querySelector('a[href="/app/opsmind?project=1"]')).toBeTruthy()
+    expect(container.querySelector('a[href="/app/logs?project=1"]')).toBeTruthy()
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.textContent).not.toContain('Own incident')
+    expect(container.querySelector('a[href="/app/gitops?project=2"]')).toBeTruthy()
+  })
+
+  it('reports evidence collection failure without exposing internal diagnostics', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }])
+      if (path.endsWith('/evidence')) throw new Error('private diagnostic')
+      return response({ mode: 'not_connected', resources: [] })
+    })
+    await render(createElement(Monitoring))
+    await click(byButton('Collect evidence'))
+    expect(container.textContent).toContain('Could not collect project investigation evidence.')
+    expect(container.textContent).not.toContain('private diagnostic')
+  })
+
   it('does not request telemetry for an account with no projects', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue(response([]))
     await render(createElement(Monitoring))
@@ -283,6 +376,30 @@ describe('workspace interactions', () => {
     expect(get.mock.calls.some(([path]) => path === '/monitoring/overview')).toBe(false)
   })
 
+  it('shows application HTTP metrics for the selected project only', async () => {
+    const timestamp = '2026-12-25T00:00:00Z'
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])
+      if (path === '/monitoring/projects/1') return response({ mode: 'argocd_api', http_metrics_mode: 'prometheus', http_metrics: {
+        requests_per_minute: { mode: 'prometheus', data: [{ timestamp, value: 0 }] },
+        error_rate_percent: { mode: 'empty', data: [] },
+        p95_latency_ms: { mode: 'prometheus', data: [{ timestamp, value: 48.5 }] },
+      } })
+      return response({ mode: 'argocd_api', http_metrics_mode: 'disabled', http_metrics: {} })
+    })
+    await render(createElement(Monitoring))
+    const http = container.querySelector('[aria-label="Application HTTP metrics"]')
+    expect([...http.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['0 req/min', '—', '48.5 ms'])
+    expect(http.textContent).toContain('No data recorded.')
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(http.textContent).toContain('Application instrumentation and approved namespace-scoped scraping are required')
+    expect([...http.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['—', '—', '—'])
+  })
+
   it('shows only recorded deployment events and puts the most recent first', async () => {
     vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 1, name: 'Checkout' }] : [
       { id: 2, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },
@@ -300,6 +417,56 @@ describe('workspace interactions', () => {
     await click(byButton('Restart'))
     expect(post).toHaveBeenCalledWith('/deployments/3/restart')
     expect(container.textContent).toContain('restart requested for Checkout')
+  })
+
+  it('records a confirmed firing alert as a project incident and shows scoped history', async () => {
+    const alertId = 'a'.repeat(64)
+    const recorded = { id: 9, project_id: 1, title: 'Replica unavailable', affected_service: 'checkout', severity: 'medium', status: 'open', created_at: '2026-12-25T00:00:00Z' }
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])
+      if (path.endsWith('/incidents')) return response([])
+      if (path === '/monitoring/projects/1') return response({ mode: 'argocd_api', alerts_mode: 'prometheus', alerts: [{ id: alertId, name: 'Replica unavailable', severity: 'warning', service: 'checkout', active_at: '2026-12-25T00:00:00Z' }] })
+      return response({ mode: 'argocd_api', alerts_mode: 'prometheus', alerts: [] })
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response(recorded))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true).mockReturnValueOnce(true))
+    await render(createElement(Monitoring))
+    expect(container.textContent).toContain('No incidents recorded for this project.')
+    await click(byButton('Record incident'))
+    expect(post).not.toHaveBeenCalled()
+    await click(byButton('Record incident'))
+    expect(post).toHaveBeenCalledWith(`/monitoring/projects/1/alerts/${alertId}/incident`)
+    expect(container.textContent).toContain('No remediation was requested.')
+    const history = container.querySelector('[aria-label="Project incident history"]')
+    expect(history.textContent).toContain('Replica unavailable')
+    await click(byButton('Record incident'))
+    expect(history.querySelectorAll('tbody tr')).toHaveLength(1)
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.textContent).not.toContain('Replica unavailable')
+    expect(container.textContent).toContain('No incidents recorded for this project.')
+  })
+
+  it('does not record stale or unverifiable alerts and shows request failure safely', async () => {
+    const id = 'c'.repeat(64)
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }])
+      if (path.endsWith('/incidents')) return response([])
+      return response({ mode: 'argocd_api', alerts_mode: 'prometheus', alerts: [{ id, name: 'Firing' }, { name: 'Missing observation' }] })
+    })
+    const post = vi.spyOn(api, 'post').mockRejectedValue(new Error('private diagnostic'))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
+    await render(createElement(Monitoring))
+    const table = container.querySelector('[aria-label="Project alerts"]')
+    const buttons = [...table.querySelectorAll('button')]
+    expect(buttons[1].disabled).toBe(true)
+    await click(buttons[0])
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('Could not record the firing alert.')
+    expect(container.textContent).not.toContain('private diagnostic')
   })
 
   it('shows security findings from actual scans and updates them after running a scan', async () => {
