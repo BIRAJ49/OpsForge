@@ -43,15 +43,12 @@ def _start_operation(db, project, user, request, kind, **details):
 
 
 def _finish_operation(db, operation, audit, result=None, error=None):
-    status = (
-        result["status"]
-        if result is not None
-        else (
-            "rejected"
-            if error is not None and error.status_code < 500
-            else "not_confirmed"
-        )
-    )
+    if result is not None:
+        status = result["status"]
+    elif error is not None and error.status_code < 500:
+        status = "rejected"
+    else:
+        status = "not_confirmed"
     operation.status = audit.status = status
     if result is not None and operation.kind == "rollback proposal":
         operation.commit_sha = result.get("commit")
@@ -252,7 +249,10 @@ class RollbackRequest(BaseModel):
     confirmed: bool = False
 
 
-@router.get("/projects/{project_id}/gitops/rollback-preview")
+@router.get(
+    "/projects/{project_id}/gitops/rollback-preview",
+    responses={409: {"description": "Rollback prerequisites not satisfied"}},
+)
 async def rollback_preview(
     project_id: int,
     revision: str = Query(pattern=r"^[a-f0-9]{40}$"),
@@ -266,7 +266,13 @@ async def rollback_preview(
     return success_response("Rollback preview loaded", result)
 
 
-@router.post("/projects/{project_id}/gitops/rollback")
+@router.post(
+    "/projects/{project_id}/gitops/rollback",
+    responses={
+        400: {"description": "Explicit confirmation required"},
+        409: {"description": "GitOps prerequisites not satisfied"},
+    },
+)
 async def rollback(
     project_id: int,
     payload: RollbackRequest,
@@ -306,7 +312,13 @@ async def rollback(
     )
 
 
-@router.post("/projects/{project_id}/gitops/retry")
+@router.post(
+    "/projects/{project_id}/gitops/retry",
+    responses={
+        400: {"description": "Explicit confirmation required"},
+        409: {"description": "GitOps prerequisites not satisfied"},
+    },
+)
 async def retry(
     project_id: int,
     request: Request,

@@ -137,6 +137,40 @@ async def registration_preflight(project, path, token):
     }
 
 
+def _repository_identity(url: str | None) -> tuple[str, ...] | None:
+    if not url:
+        return None
+    for prefix in ("git@github.com:", "ssh://git@github.com/"):
+        if url.lower().startswith(prefix):
+            url = "https://github.com/" + url[len(prefix) :]
+            break
+    try:
+        return tuple(part.lower() for part in github_repo_parts(url))
+    except HTTPException:
+        return None
+
+
+def _require_unshared_repository(repo_url: str, app_name: str) -> None:
+    """Prevent a proposed branch change from affecting another registered app."""
+    linked_repo = tuple(part.lower() for part in github_repo_parts(repo_url))
+    for other in argo.list_applications_from_kubernetes():
+        if other.get("app_name") == app_name:
+            continue
+        urls = other.get("source_repos") or [other.get("repo_url")]
+        if any(_repository_identity(url) == linked_repo for url in urls):
+            raise HTTPException(
+                409, "Repository is shared by another registered application"
+            )
+
+
+def _change_type(file, current, previous) -> str:
+    if file not in current:
+        return "added"
+    if file not in previous:
+        return "removed"
+    return "modified"
+
+
 async def rollback_context(project, revision):
     if not settings.GITOPS_ROLLBACK_ENABLED:
         raise HTTPException(503, "GitOps rollback is awaiting platform approval")
@@ -169,33 +203,7 @@ async def rollback_context(project, revision):
     if not api:
         raise HTTPException(503, "GitOps unavailable")
     argo._ensure_isolated_app_project(api, project)
-    # Conservatively disallow another registered app pointing at the same repository.
-    # Even a different path may have a workflow or dependency on this branch.
-    linked_repo = tuple(
-        part.lower() for part in github_repo_parts(project.github_repo_url)
-    )
-    for other in argo.list_applications_from_kubernetes():
-        if other.get("app_name") == app["app_name"]:
-            continue
-        for url in other.get("source_repos") or [other.get("repo_url")]:
-            if not url:
-                continue
-            # Argo may represent the same GitHub repository with an SSH URL.
-            for prefix in ("git@github.com:", "ssh://git@github.com/"):
-                if url.lower().startswith(prefix):
-                    url = "https://github.com/" + url[len(prefix) :]
-                    break
-            try:
-                same = (
-                    tuple(part.lower() for part in github_repo_parts(url))
-                    == linked_repo
-                )
-            except HTTPException:
-                continue
-            if same:
-                raise HTTPException(
-                    409, "Repository is shared by another registered application"
-                )
+    _require_unshared_repository(project.github_repo_url, app["app_name"])
     return app
 
 
@@ -250,11 +258,7 @@ async def rollback(
         changes = [
             {
                 "path": f"{path}/{file}",
-                "change": "added"
-                if file not in current
-                else "removed"
-                if file not in previous
-                else "modified",
+                "change": _change_type(file, current, previous),
             }
             for file in sorted(current.keys() | previous.keys())
             if current.get(file) != previous.get(file)

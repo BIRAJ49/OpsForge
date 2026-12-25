@@ -613,6 +613,47 @@ describe('release workspace flows', () => {
     expect(button('Refresh app').disabled).toBe(true)
   })
 
+  it('retries only a confirmed failed operation and reports action history failures', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repository }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: true, scope_type: 'isolated', operation_phase: 'Failed', rollback_enabled: false })
+      if (path.endsWith('/operations')) throw new Error('private diagnostic')
+      return enveloped([])
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(enveloped({ status: 'pending' }))
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(container.textContent).toContain('Action history unavailable.')
+    await click(button('Retry sync'))
+    expect(post).not.toHaveBeenCalled()
+    await click(button('Retry sync'))
+    expect(post).toHaveBeenCalledWith('/projects/7/gitops/retry', null, { params: { confirmed: true } })
+    expect(container.textContent).toContain('Retry requested')
+    expect(container.textContent).not.toContain('private diagnostic')
+  })
+
+  it('keeps rollback preview failures non-destructive', async () => {
+    const revision = 'a'.repeat(40)
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repository }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: true, scope_type: 'isolated', rollback_enabled: true })
+      if (path.endsWith('/history')) return enveloped([{ revision, status: 'synced', rollback_candidate: true }])
+      if (path.endsWith('/rollback-preview')) throw new Error('private diagnostic')
+      return enveloped([])
+    })
+    const post = vi.spyOn(api, 'post')
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    await click(button('Preview rollback'))
+    expect(container.textContent).toContain('Could not preview rollback')
+    expect(button('Create rollback PR')).toBeUndefined()
+    expect(post).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('private diagnostic')
+  })
+
   it('keeps healing result details private', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, action_type: 'restart', status: 'approved', parameters: {} }]))
     vi.spyOn(api, 'post').mockResolvedValue(enveloped({ id: 7, action_type: 'restart', status: 'executed', result: { message: 'internal diagnostic' } }))

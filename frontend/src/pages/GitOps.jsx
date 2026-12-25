@@ -37,6 +37,22 @@ function registrationMessage(legacy, provisioningDisabled, repoUrl) {
   return 'Link a GitHub repository and push your generated manifests before registering.'
 }
 
+function RollbackReview({ message, preview, result, busy, onPropose, onCancel }) {
+  return <>
+    {message && <p role="alert" className="mt-3 text-sm text-amber-100">{message}</p>}
+    {preview && <section className="mt-4 space-y-3 border border-slate-700 rounded-md p-4" aria-label="Rollback preview">
+      <h3 className="font-semibold">Review rollback changes</h3>
+      <p className="text-sm text-slate-300">Restore {preview.path}/ from {preview.revision.slice(0, 12)} onto {preview.repository} / {preview.branch} at {preview.head.slice(0, 12)}. Files outside this directory are unchanged. Review application compatibility, image availability, and repository CI before merging.</p>
+      <Table columns={[{ key: 'path', header: 'File' }, { key: 'change', header: 'Change' }]} data={preview.changes || []} />
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy} onClick={onPropose}>Create rollback PR</Button>
+        <Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
+      </div>
+    </section>}
+    {result?.pull_request_url && <output className="mt-3 block text-sm text-cyan-100">Rollback proposed. <a className="underline" href={result.pull_request_url} target="_blank" rel="noreferrer">Review pull request #{result.pull_request_number} on GitHub</a>. No deployment has been performed.</output>}
+  </>
+}
+
 export default function GitOps() {
   const [projects, setProjects] = useState([])
   const [project, setProject] = useState(null)
@@ -357,17 +373,7 @@ export default function GitOps() {
             emptyMessage={mode === 'unavailable' ? 'History unavailable.' : 'No reconciliation history recorded.'}
           />
           {registered && !rollbackEnabled && <p className="mt-3 text-xs text-slate-400">Rollback proposals require a supported isolated application and platform approval.</p>}
-          {rollbackMessage && <p role="alert" className="mt-3 text-sm text-amber-100">{rollbackMessage}</p>}
-          {rollbackPreview && <section className="mt-4 space-y-3 border border-slate-700 rounded-md p-4" aria-label="Rollback preview">
-            <h3 className="font-semibold">Review rollback changes</h3>
-            <p className="text-sm text-slate-300">Restore {rollbackPreview.path}/ from {rollbackPreview.revision.slice(0, 12)} onto {rollbackPreview.repository} / {rollbackPreview.branch} at {rollbackPreview.head.slice(0, 12)}. Files outside this directory are unchanged. Review application compatibility, image availability, and repository CI before merging.</p>
-            <Table columns={[{ key: 'path', header: 'File' }, { key: 'change', header: 'Change' }]} data={rollbackPreview.changes || []} />
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={rollbackBusy} onClick={proposeRollback}>Create rollback PR</Button>
-              <Button variant="secondary" disabled={rollbackBusy} onClick={() => setRollbackPreview(null)}>Cancel</Button>
-            </div>
-          </section>}
-          {rollbackResult?.pull_request_url && <p role="status" className="mt-3 text-sm text-cyan-100">Rollback proposed. <a className="underline" href={rollbackResult.pull_request_url} target="_blank" rel="noreferrer">Review pull request #{rollbackResult.pull_request_number} on GitHub</a>. No deployment has been performed.</p>}
+          <RollbackReview message={rollbackMessage} preview={rollbackPreview} result={rollbackResult} busy={rollbackBusy} onPropose={proposeRollback} onCancel={() => setRollbackPreview(null)} />
         </CardContent>
       </Card>
       <Card>
