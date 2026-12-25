@@ -261,6 +261,8 @@ jobs:
           yq -er '.mainSteps[0].inputs.runCommand[0]' deploy/ec2-production/run-command.yml |
             shellcheck --shell=bash -
           shellcheck deploy/ec2-production/backup-postgres.sh
+          shellcheck -x -P SCRIPTDIR deploy/ec2-production/{upload-gitops-postgres-backups,test-upload-gitops-postgres-backups}.sh
+          bash deploy/ec2-production/test-upload-gitops-postgres-backups.sh
       - name: Scan secrets and infrastructure configuration
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
