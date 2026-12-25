@@ -2,14 +2,14 @@ name: Build and stage release
 
 on:
   push:
-    branches: [staging]
+    branches: [staging, main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: opsforge-staging-release
+  group: opsforge-source-release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -20,20 +20,28 @@ env:
 
 jobs:
   preflight:
-    name: Require protected staging
+    name: Require the configured protected release branch
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.ref == 'refs/heads/staging' && vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true') ||
+      (github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_ONLY_GITOPS == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Reject manual runs from other refs
+      - name: Reject runs from inactive release branches
+        env:
+          PRODUCTION_ONLY: ${{ vars.ENABLE_PRODUCTION_ONLY_GITOPS }}
         run: |
-          if [[ "$GITHUB_REF" != "refs/heads/staging" ]]; then
-            echo "Releases may only run from refs/heads/staging." >&2
+          expected=staging
+          if [[ "$PRODUCTION_ONLY" == true ]]; then expected=main; fi
+          if [[ "$GITHUB_REF" != "refs/heads/$expected" ]]; then
+            echo "Releases may only run from refs/heads/$expected in the configured mode." >&2
             exit 1
           fi
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
 
   validate:
-    name: Revalidate staging commit
+    name: Revalidate release commit
     needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -165,21 +173,33 @@ jobs:
           severity: HIGH,CRITICAL
           format: table
           exit-code: 1
-      - name: Verify merged staging PR Sonar and required CI gates
+      - name: Verify merged release PR Sonar and required CI gates
         env:
           GH_TOKEN: ${{ github.token }}
+          PRODUCTION_ONLY: ${{ vars.ENABLE_PRODUCTION_ONLY_GITOPS }}
         run: |
-          [[ "$GITHUB_REF" == refs/heads/staging ]]
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq "[.[] | select(.base.ref == \"staging\" and .head.ref == \"dev\" and .merged_at != null and .merge_commit_sha == \"$GITHUB_SHA\")] | if length == 1 then .[0].number else empty end")
+          branch=staging
+          if [[ "$PRODUCTION_ONLY" == true ]]; then branch=main; fi
+          [[ "$GITHUB_REF" == "refs/heads/$branch" ]]
+          read -r -a parents <<<"$(git rev-list --parents -n 1 "$GITHUB_SHA")"
+          [[ "${#parents[@]}" == 3 ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq '.object.sha')
+          [[ "$current" == "$GITHUB_SHA" ]]
+          candidates=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
+          pr=$(jq -er --arg branch "$branch" --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            [.[] | select(.base.ref == $branch and .head.ref == "dev" and
+              .head.repo.full_name == $repo and .merged_at != null and .merge_commit_sha == $sha)]
+            | if length == 1 then .[0].number else error("expected exactly one merged release PR") end
+          ' <<<"$candidates")
           [[ "$pr" =~ ^[0-9]+$ ]]
           evidence=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json mergeCommit,headRefOid,statusCheckRollup)
-          jq -e --arg sha "$GITHUB_SHA" --arg head "$(git rev-parse "$GITHUB_SHA^2")" '
+          jq -e --arg sha "$GITHUB_SHA" --arg head "${parents[2]}" '
             .mergeCommit.oid == $sha and .headRefOid == $head and
             any(.statusCheckRollup[]; .name == "SonarQube quality gate" and .conclusion == "SUCCESS") and
             any(.statusCheckRollup[]; .name == "CI and security gate" and .conclusion == "SUCCESS")
           ' <<<"$evidence" >/dev/null
           [[ "$(git rev-parse "$GITHUB_SHA^{tree}")" == "$(git rev-parse "$GITHUB_SHA^2^{tree}")" ]]
-          echo "Verified mandatory Sonar and CI gates on merged staging PR #$pr. This plan supports Sonar PR scans, not branch scans."
+          echo "Verified mandatory Sonar and CI gates on merged release PR #$pr."
 
   build_scan:
     name: Build and scan immutable images
@@ -370,9 +390,42 @@ jobs:
           sbom-path: release-images/frontend-sbom.cdx.json
           push-to-registry: true
 
+  record_production_candidate:
+    name: Record immutable production candidate
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_PRODUCTION_ONLY_GITOPS == 'true'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Record the attested pair and exact source tree
+        env:
+          BACKEND_DIGEST: ${{ needs.publish.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend_digest }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$BACKEND_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$FRONTEND_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          jq -n --arg sha "$GITHUB_SHA" --arg tree "$(git rev-parse 'HEAD^{tree}')" \
+            --arg backend "$BACKEND_DIGEST" --arg frontend "$FRONTEND_DIGEST" \
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{release_sha:$sha,source_tree:$tree,backend_digest:$backend,frontend_digest:$frontend,run_id:$run,run_attempt:$attempt}' \
+            > production-candidate.json
+          echo "Candidate published; production deployment requires an independently reviewed GitOps PR." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload production candidate evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: production-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: production-candidate.json
+          if-no-files-found: error
+          retention-days: 90
+
   deploy_staging:
     name: Deploy verified images to staging EC2
-    if: github.ref == 'refs/heads/staging' && vars.ENABLE_GITOPS_STAGING_PROMOTION == 'true'
+    if: github.ref == 'refs/heads/staging' && vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true' && vars.ENABLE_GITOPS_STAGING_PROMOTION == 'true'
     needs: [publish, promote_staging]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -480,6 +533,7 @@ jobs:
     name: Promote staging images through GitOps
     if: >-
       github.ref == 'refs/heads/staging' &&
+      vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true' &&
       vars.ENABLE_GITOPS_STAGING_PROMOTION == 'true' &&
       needs.publish.result == 'success'
     needs: publish
