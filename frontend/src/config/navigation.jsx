@@ -1,6 +1,7 @@
 import {
   Activity,
   Bot,
+  BrainCircuit,
   Boxes,
   ClipboardList,
   CloudCog,
@@ -51,6 +52,7 @@ export const userNavGroups = [
     { name: 'Logs', path: '/app/logs', icon: TerminalSquare, minRole: 'USER' },
     { name: 'Incidents', path: '/app/incidents', icon: ShieldAlert, minRole: 'USER' },
     { name: 'Healing Actions', path: '/app/healing-actions', icon: Wrench, minRole: 'USER' },
+    { name: 'OpsMind', path: '/app/opsmind', icon: BrainCircuit, minRole: 'USER' },
     { name: 'AI Assistant', path: '/app/ai-assistant', icon: Bot, minRole: 'USER' },
     { name: 'Security', path: '/app/security', icon: Lock, minRole: 'USER' },
   ]],
@@ -65,5 +67,6 @@ export const adminNavItems = [
   { name: 'Users', path: '/admin/user-management', icon: Users, minRole: 'ADMIN' },
   { name: 'All Projects', path: '/admin/generated-projects', icon: Boxes, minRole: 'ADMIN' },
   { name: 'System Usage', path: '/admin/system-usage', icon: Activity, minRole: 'ADMIN' },
+  { name: 'Monitoring', path: '/admin/monitoring', icon: Activity, minRole: 'ADMIN' },
   { name: 'Audit Logs', path: '/admin/audit-logs', icon: ClipboardList, minRole: 'ADMIN' },
 ]

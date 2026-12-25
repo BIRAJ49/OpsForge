@@ -10,11 +10,15 @@ import {
   YAxis,
 } from 'recharts'
 import { useEffect, useState } from 'react'
+import { Bot } from 'lucide-react'
+import { ButtonLink } from '../components/ui/Button'
 import { useReducedMotion } from 'framer-motion'
 import { ChartCard, ChartTooltip, SeriesGradient } from '../components/ui/ChartCard'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { chartState, mergeMetricSeries } from '../utils/metricSeries'
 import { api, unwrap } from '../services/api'
+import ProjectMonitoring from './ProjectMonitoring'
+import { Button } from '../components/ui/Button'
 
 function axisChart(children, unit = "") {
   return (
@@ -28,7 +32,7 @@ function axisChart(children, unit = "") {
   )
 }
 
-export default function Monitoring() {
+function ClusterMonitoring() {
   const [data, setData] = useState([])
   const [overview, setOverview] = useState(null)
   const [source, setSource] = useState('loading')
@@ -63,10 +67,10 @@ export default function Monitoring() {
     <div className="grid gap-6">
       <header className="page-intro mb-0">
         <div>
-          <h1 className="page-title">Monitoring</h1>
-          <p className="page-description">Cluster metrics from Prometheus. Local development falls back to sample data.</p>
+          <h2 className="page-title">Cluster overview</h2>
+          <p className="page-description">Platform-wide Prometheus metrics, not the selected project's metrics. Local development can use sample data.</p>
         </div>
-        <DataSource source={source} />
+        <div className="page-actions"><DataSource source={source} /><ButtonLink to="/app/opsmind?source=monitoring" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink></div>
       </header>
       <StatStrip label="Cluster summary" loading={source === 'loading'}>
         {[
@@ -106,6 +110,26 @@ export default function Monitoring() {
           <div className="monitoring-restart-summary"><strong>{overview?.pod_restarts ?? '—'}</strong><span>Container restarts</span><p>{source === 'unavailable' ? 'Monitoring is unavailable.' : 'Restart history is not provided by the monitoring API.'}</p></div>
         </ChartCard>
       </div>
+    </div>
+  )
+}
+
+export default function Monitoring({ user }) {
+  const [view, setView] = useState('project')
+  const operator = user?.role === 'ADMIN'
+  return (
+    <div className="space-y-6">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">Monitoring</h1>
+          <p className="page-description">Observe deployed projects and inspect their GitOps resource health.</p>
+        </div>
+        {operator ? <div className="page-actions" aria-label="Monitoring views">
+          <Button variant={view === 'project' ? 'primary' : 'secondary'} aria-pressed={view === 'project'} onClick={() => setView('project')}>My deployments</Button>
+          <Button variant={view === 'cluster' ? 'primary' : 'secondary'} aria-pressed={view === 'cluster'} onClick={() => setView('cluster')}>Cluster overview</Button>
+        </div> : null}
+      </header>
+      {!operator || view === 'project' ? <ProjectMonitoring /> : <ClusterMonitoring />}
     </div>
   )
 }

@@ -208,13 +208,79 @@ describe('workspace interactions', () => {
 
   it('shows unavailable metrics rather than fabricated values when monitoring fails', async () => {
     vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'))
-    await render(createElement(Monitoring))
+    await render(createElement(Monitoring, { user: { role: 'ADMIN' } }))
     expect(container.querySelector('.dashboard-source').textContent).toBe('Unavailable')
+    await click(byButton('Cluster overview'))
     expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['—', '—', '—', '—'])
     expect(container.querySelector('.monitoring-restart-summary strong').textContent).toBe('—')
     await render(createElement(Overview))
     expect(container.querySelector('.dashboard-source').textContent).toBe('Unavailable')
     expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(Array(8).fill('—'))
+  })
+
+  it('monitors only the selected project without exposing the cluster overview', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout', environment: 'dev' }, { id: 2, name: 'Billing', environment: 'dev' }])
+      if (path === '/monitoring/projects/1') return response({ mode: 'argocd_api', application: { health_status: 'Healthy', sync_status: 'Synced', app_name: 'checkout-dev' }, resources: [{ kind: 'Deployment', name: 'checkout-api', namespace: 'opsforge' }], metrics_mode: 'prometheus', metrics: { cpu_cores: { mode: 'prometheus', data: [{ timestamp: '2026-12-24T10:00:00Z', value: 0.25 }] } }, alerts_mode: 'prometheus', alerts: [{ id: 'alert-1', name: 'PodCrashLooping', severity: 'warning', service: 'checkout-api' }] })
+      if (path === '/monitoring/projects/2') return response({ mode: 'not_connected', application: null, resources: [] })
+      throw new Error('Unexpected cluster-wide request')
+    })
+    await render(createElement(Monitoring))
+    expect(container.textContent).toContain('checkout-api')
+    expect(container.textContent).not.toContain('Cluster overview')
+    expect(container.textContent).toContain('0.25 cores')
+    expect(container.textContent).toContain('PodCrashLooping')
+    expect(container.textContent).toContain('Healthy')
+    expect(get.mock.calls.some(([path]) => path === '/monitoring/overview')).toBe(false)
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.textContent).not.toContain('checkout-api')
+    expect(container.textContent).toContain('Register the application in GitOps')
+    expect(get.mock.calls.some(([path]) => path === '/monitoring/projects/2')).toBe(true)
+  })
+
+  it.each([
+    ['disabled', 'Monitoring is disabled for this project.'],
+    ['unavailable', 'Live project health is unavailable.'],
+    ['argocd_api', 'Argo CD has not reported any namespaced resources.'],
+  ])('displays explicit project monitoring state %s and supports reload', async (mode, message) => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout', environment: 'dev' }])
+      return response({ mode, application: null, resources: [], metrics: { cpu_cores: { mode: 'empty', data: [] } } })
+    })
+    await render(createElement(Monitoring))
+    expect(container.textContent).toContain(message)
+    await click(byButton('Reload'))
+    expect(get.mock.calls.filter(([path]) => path === '/monitoring/projects/1')).toHaveLength(2)
+    expect(container.textContent).toContain(message)
+  })
+
+  it('does not request telemetry for an account with no projects', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(response([]))
+    await render(createElement(Monitoring))
+    expect(container.textContent).toContain('Create a project to start monitoring.')
+    expect(byButton('Reload').disabled).toBe(true)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows latest project metrics in the user overview, not cluster metrics', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout', deployment_type: 'gitops' }])
+      if (path === '/monitoring/projects/1') return response({ metrics: {
+        cpu_cores: { data: [{ timestamp: '2026-12-24T10:00:00Z', value: 0.25 }] },
+        memory_mib: { data: [{ timestamp: '2026-12-24T10:00:00Z', value: 64 }] },
+        restarts: { data: [{ timestamp: '2026-12-24T10:00:00Z', value: 0 }] },
+      }, alerts_mode: 'prometheus', alerts: [] })
+      return response([])
+    })
+    await render(createElement(Overview, { user: { role: 'USER' } }))
+    expect(container.textContent).toContain('0.25 cores')
+    expect(container.textContent).toContain('64 MiB')
+    expect(container.textContent).toContain('Latest project: Checkout')
+    expect(get.mock.calls.some(([path]) => path === '/monitoring/overview')).toBe(false)
   })
 
   it('shows only recorded deployment events and puts the most recent first', async () => {

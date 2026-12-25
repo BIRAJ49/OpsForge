@@ -2,6 +2,7 @@
 
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Logs from '../src/pages/Logs'
 import { api } from '../src/services/api'
@@ -39,52 +40,51 @@ describe('Logs namespace selection', () => {
   })
 
   async function renderLogs() {
-    await act(async () => root.render(createElement(Logs)))
+    await act(async () => root.render(createElement(MemoryRouter, null, createElement(Logs))))
   }
 
   it('deduplicates project namespaces and loads logs for the selected one', async () => {
     get.mockResolvedValueOnce(response([
-      { namespace: 'opsforge-staging' },
-      { namespace: 'opsforge-dev' },
-      { namespace: 'opsforge-dev' },
+      { namespace: 'opsforge-tenant-00000000000000000000000000000002-staging' },
+      { namespace: 'opsforge-tenant-00000000000000000000000000000001-dev' },
+      { namespace: 'opsforge-tenant-00000000000000000000000000000001-dev' },
       { namespace: '' },
     ]))
 
     await renderLogs()
 
     const menu = namespaceMenu()
-    expect(Array.from(menu.options, option => option.value)).toEqual(['opsforge-dev', 'opsforge-staging'])
+    expect(Array.from(menu.options, option => option.value)).toEqual(['opsforge-tenant-00000000000000000000000000000001-dev', 'opsforge-tenant-00000000000000000000000000000002-staging'])
     expect(menu.disabled).toBe(false)
-    expect(menu.value).toBe('opsforge-dev')
-    expect(get).toHaveBeenCalledWith('/logs/services?namespace=opsforge-dev')
-    expect(logPaths()).toEqual(['/logs?namespace=opsforge-dev&limit=500'])
+    expect(menu.value).toBe('opsforge-tenant-00000000000000000000000000000001-dev')
+    expect(get).toHaveBeenCalledWith('/logs/services?namespace=opsforge-tenant-00000000000000000000000000000001-dev')
+    expect(logPaths()).toEqual(['/logs?namespace=opsforge-tenant-00000000000000000000000000000001-dev&limit=500'])
 
     await act(async () => {
-      menu.value = 'opsforge-staging'
+      menu.value = 'opsforge-tenant-00000000000000000000000000000002-staging'
       menu.dispatchEvent(new Event('change', { bubbles: true }))
     })
 
-    expect(get).toHaveBeenCalledWith('/logs/services?namespace=opsforge-staging')
-    expect(logPaths().at(-1)).toBe('/logs?namespace=opsforge-staging&limit=500')
-    expect(container.querySelector('.logs-terminal-namespace').textContent).toBe('opsforge-staging')
+    expect(get).toHaveBeenCalledWith('/logs/services?namespace=opsforge-tenant-00000000000000000000000000000002-staging')
+    expect(logPaths().at(-1)).toBe('/logs?namespace=opsforge-tenant-00000000000000000000000000000002-staging&limit=500')
+    expect(container.querySelector('.logs-terminal-namespace').textContent).toBe('opsforge-tenant-00000000000000000000000000000002-staging')
   })
 
-  it('lets the server pick the namespace when the user has no projects', async () => {
+  it('does not request logs when there are no isolated projects', async () => {
     await renderLogs()
 
     expect(namespaceMenu().disabled).toBe(true)
-    expect(namespaceMenu().textContent).toBe('Default namespace')
-    expect(get).toHaveBeenCalledWith('/logs/services?')
-    expect(logPaths()).toEqual(['/logs?limit=500'])
+    expect(namespaceMenu().textContent).toBe('No isolated project')
+    expect(logPaths()).toEqual([])
   })
 
-  it('falls back to the server default when project namespaces fail to load', async () => {
+  it('does not request logs when project namespaces fail to load', async () => {
     get.mockRejectedValueOnce(new Error('Projects unavailable'))
 
     await renderLogs()
 
     expect(namespaceMenu().disabled).toBe(true)
-    expect(logPaths()).toEqual(['/logs?limit=500'])
+    expect(logPaths()).toEqual([])
   })
 
   it('aborts namespace discovery and skips log requests if the page closes first', async () => {

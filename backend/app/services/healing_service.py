@@ -7,6 +7,7 @@ from app.models.healing_action import HealingAction
 from app.models.project import Project
 from app.models.user import User, UserRole
 from app.services.kubernetes_service import kubernetes_service
+from app.services.namespace_service import verify_project_namespace
 from app.services.rule_based_ai_service import analyze_text
 
 
@@ -64,7 +65,14 @@ def execute_action(
         )
     params = action.parameters or {}
     if action.action_type == "restart deployment" and params.get("pod_name"):
-        namespaces = {project.namespace} if project else None
+        if user.role != UserRole.ADMIN:
+            if project is None:
+                raise HTTPException(
+                    403, "A verified isolated project is required for restart"
+                )
+            namespaces = {verify_project_namespace(project)}
+        else:
+            namespaces = {project.namespace} if project else None
         result = kubernetes_service.restart_pod_owner(
             params["pod_name"], params.get("namespace"), namespaces
         )

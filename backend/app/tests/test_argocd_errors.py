@@ -20,6 +20,20 @@ def project():
     )
 
 
+def owned_application(owner_project=None):
+    owner_project = owner_project or project()
+    return {
+        "metadata": {
+            "name": argo.app_name(owner_project),
+            "namespace": argo.settings.ARGOCD_NAMESPACE,
+            "resourceVersion": "7",
+            "labels": {"opsforge.io/project-id": str(owner_project.id)},
+        },
+        "spec": {"destination": {"namespace": owner_project.namespace}},
+        "status": {"sync": {"status": "Synced"}, "health": {"status": "Healthy"}},
+    }
+
+
 def test_kubernetes_unavailable(monkeypatch):
     monkeypatch.setattr(argo, "_custom_api", lambda: None)
     monkeypatch.setattr(argo, "configured", lambda: False)
@@ -55,6 +69,8 @@ def test_cluster_failures_and_refresh(monkeypatch):
     api.patch_namespaced_custom_object.side_effect = ApiException(status=500)
     with pytest.raises(HTTPException):
         argo.create_or_update_application(project())
+    api.get_namespaced_custom_object.side_effect = None
+    api.get_namespaced_custom_object.return_value = owned_application()
     with pytest.raises(HTTPException) as err:
         argo.refresh(project())
     assert err.value.status_code == 502
@@ -88,12 +104,52 @@ def test_http_api_fallback_and_sync(monkeypatch):
     client.get.side_effect = None
     client.get.return_value = httpx.Response(200, json={"items": []})
     assert asyncio.run(argo.list_applications())["mode"] == "argocd_api"
+    client.get.return_value = httpx.Response(200, json=owned_application())
     client.post.return_value = httpx.Response(500, text="internal diagnostic")
     with pytest.raises(HTTPException) as err:
         asyncio.run(argo.sync(project()))
     assert err.value.status_code == 502
     client.post.return_value = httpx.Response(202)
     assert asyncio.run(argo.sync(project()))["status"] == "pending"
+
+
+def test_configured_refresh_really_updates_owned_application(monkeypatch):
+    api = MagicMock()
+    monkeypatch.setattr(argo, "_custom_api", lambda: api)
+    monkeypatch.setattr(argo, "configured", lambda: True)
+    api.get_namespaced_custom_object.return_value = owned_application()
+    assert argo.refresh(project())["status"] == "pending"
+    body = api.patch_namespaced_custom_object.call_args.kwargs["body"]
+    assert body["metadata"]["resourceVersion"] == "7"
+    assert body["metadata"]["annotations"]["argocd.argoproj.io/refresh"] == "hard"
+
+
+def test_name_collision_cannot_be_claimed_or_viewed(monkeypatch):
+    api = MagicMock()
+    monkeypatch.setattr(argo, "_custom_api", lambda: api)
+    monkeypatch.setattr(argo, "configured", lambda: False)
+    other_application = owned_application()
+    other_application["metadata"]["labels"]["opsforge.io/project-id"] = "999"
+    api.get_namespaced_custom_object.return_value = other_application
+    api.create_namespaced_custom_object.side_effect = ApiException(status=409)
+    for operation in [
+        lambda: argo.create_or_update_application(project()),
+        lambda: argo.refresh(project()),
+        lambda: asyncio.run(argo.status(project())),
+        lambda: asyncio.run(argo.history(project())),
+    ]:
+        with pytest.raises(HTTPException) as err:
+            operation()
+        assert err.value.status_code == 409
+    api.patch_namespaced_custom_object.assert_not_called()
+
+
+def test_history_is_empty_without_deployments(monkeypatch):
+    api = MagicMock()
+    monkeypatch.setattr(argo, "_custom_api", lambda: api)
+    monkeypatch.setattr(argo, "configured", lambda: False)
+    api.get_namespaced_custom_object.return_value = owned_application()
+    assert asyncio.run(argo.history(project())) == []
 
 
 def test_gitops_routes_delegate_to_argocd_service(client, admin_token, monkeypatch):
@@ -111,11 +167,28 @@ def test_gitops_routes_delegate_to_argocd_service(client, admin_token, monkeypat
         },
     ).json()["data"]
     project_id = created["id"]
+    assert (
+        client.post(
+            f"/api/projects/{project_id}/gitops/application", headers=headers
+        ).status_code
+        == 409
+    )
+    from app.core.database import SessionLocal
+    from app.models.project import Project
+
+    with SessionLocal() as db:
+        db.get(Project, project_id).github_repo_url = "https://github.com/example/shop"
+        db.commit()
 
     monkeypatch.setattr(
         gitops.argocd_service,
         "list_applications",
         AsyncMock(return_value={"mode": "kubernetes_crd", "items": []}),
+    )
+    monkeypatch.setattr(
+        gitops.gitops_lifecycle_service,
+        "registration_preflight",
+        AsyncMock(return_value={"revision": "a" * 40}),
     )
     monkeypatch.setattr(
         gitops.argocd_service,
@@ -140,7 +213,7 @@ def test_gitops_routes_delegate_to_argocd_service(client, admin_token, monkeypat
     monkeypatch.setattr(
         gitops.argocd_service,
         "history",
-        lambda _project: [{"revision": "abc"}],
+        AsyncMock(return_value=[{"revision": "abc"}]),
     )
 
     assert (

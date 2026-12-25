@@ -1,6 +1,8 @@
 # Graft patch rollouts in OpsForge
 
-OpsForge can show operators which services are running a reviewed fix and which still need attention. Graft owns the campaign workflow, from identifying affected repositories and preparing verified changes through maintainer review and tracking deployment evidence. OpsForge presents that status alongside its deployment inventory.
+**Proposed integration only.** No implemented Graft adapter or Patch Rollouts view is asserted here.
+
+OpsForge could show operators which services are running a reviewed fix and which still need attention. Graft owns the campaign workflow, from identifying affected repositories and preparing verified changes through maintainer review and tracking deployment evidence. OpsForge presents that status alongside its deployment inventory.
 
 ## First integration
 
