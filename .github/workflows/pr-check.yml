@@ -29,25 +29,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Enforce source branch and tested staging tree
+      - name: Enforce source branch and exact promotion tree
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          case "$BASE" in
-            staging)
-              [[ "$HEAD" == dev && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]
-              ;;
-            main)
-              [[ "$HEAD" == staging && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]
-              # The synthetic PR merge must contain exactly the tested staging tree.
-              [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "$HEAD_SHA^{tree}")" ]]
-              .github/scripts/staging-release.sh "$HEAD_SHA" "$RUNNER_TEMP/staged"
-              ;;
-          esac
+          PRODUCTION_ONLY: ${{ vars.ENABLE_PRODUCTION_ONLY_GITOPS }}
+        run: .github/scripts/release-branch-policy.sh "$BASE" "$HEAD" "$HEAD_REPO" "$HEAD_SHA" "$PRODUCTION_ONLY"
 
   backend:
     name: Backend quality
@@ -212,11 +202,13 @@ jobs:
             --workdir /repo \
             docker.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -color .github/workflows/*.yml deploy/gitops-workflow-template.yml
-      - name: Test the immutable staging promotion gate
+      - name: Test immutable release promotion gates
         run: |
           shellcheck .github/scripts/staging-release.sh .github/scripts/test-staging-release.sh .github/scripts/staging-public-probe.sh .github/scripts/test-staging-public-probe.sh
           .github/scripts/test-staging-release.sh
           .github/scripts/test-staging-public-probe.sh
+          shellcheck .github/scripts/release-branch-policy.sh .github/scripts/test-release-branch-policy.sh
+          .github/scripts/test-release-branch-policy.sh
       - name: Validate EC2 deployment configuration
         shell: bash
         env:
