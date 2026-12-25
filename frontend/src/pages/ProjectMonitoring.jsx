@@ -186,7 +186,9 @@ export default function ProjectMonitoring() {
       <div className="grid gap-6 xl:grid-cols-2">
         {telemetryMetrics.map(definition => <ProjectMetricChart key={definition.key} metric={snapshot?.metrics?.[definition.key]} definition={definition} loading={mode === 'loading'} />)}
       </div>
-      <ProjectAlertIncidents key={`${projectId}:${reload}`} projectId={projectId} alerts={snapshot?.alerts || []} alertsMode={snapshot?.alerts_mode} loading={mode === 'loading'} />
+      <Card>
+        <ProjectAlertIncidents key={`${projectId}:${reload}`} projectId={projectId} alerts={snapshot?.alerts || []} alertsMode={snapshot?.alerts_mode} loading={mode === 'loading'} />
+      </Card>
     </section>
   )
 }

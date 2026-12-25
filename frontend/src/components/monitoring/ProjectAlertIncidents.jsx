@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../ui/Button'
-import { Card, CardHeader, CardContent } from '../ui/Card'
+import { CardHeader, CardContent } from '../ui/Card'
 import { DataSource } from '../ui/DashboardPanels'
 import { StatusBadge } from '../ui/StatusBadge'
 import { Table } from '../ui/Table'
@@ -64,18 +64,18 @@ export default function ProjectAlertIncidents({ projectId, alerts, alertsMode, l
   ]
 
   return <section aria-label="Project alerts and incidents" className="space-y-4">
-    <Card>
+    <div>
       <CardHeader title="Active project alerts" description="Firing alerts assigned to the selected project's verified namespace." />
       <CardContent>
         <Table label="Project alerts" columns={alertColumns} data={alerts} loading={loading} emptyMessage={alertsMode === 'prometheus' ? 'No firing project alerts.' : 'Project alert data unavailable.'} />
         {feedback && <output className="mt-3 block text-sm text-slate-200">{feedback}</output>}
       </CardContent>
-    </Card>
-    <Card>
+    </div>
+    <div className="border-t border-slate-800 pt-4">
       <CardHeader title="Project incident history" description="Most recent 100 recorded incidents, including resolved incidents." action={<DataSource source={historyMode} />} />
       <CardContent>
         <Table label="Project incident history" columns={incidentColumns} data={history.rows} loading={historyMode === 'loading'} emptyMessage={historyMode === 'live' ? 'No incidents recorded for this project.' : 'Project incident history unavailable.'} />
       </CardContent>
-    </Card>
+    </div>
   </section>
 }
