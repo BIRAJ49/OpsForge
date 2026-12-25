@@ -1,11 +1,19 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from json import dumps
+from math import isfinite
 from typing import Any
 
 import httpx
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.logging import log_failure
 from app.core.telemetry import public_telemetry
+from app.models.project import Project
+from app.services import argocd_service
+from app.services.namespace_service import is_isolated_project, verify_project_namespace
 
 
 def _mock_series(name: str, base: int) -> list[dict]:
@@ -171,3 +179,150 @@ def alerts() -> list[dict]:
     except Exception as exc:
         log_failure("Prometheus query failed", exc)
         return []
+
+
+def _project_queries(namespace: str) -> dict[str, str]:
+    selector = f'namespace={dumps(namespace)},container!="",container!="POD",image!=""'
+    return {
+        "cpu_cores": f"sum(rate(container_cpu_usage_seconds_total{{{selector}}}[5m]))",
+        "memory_mib": f"sum(container_memory_working_set_bytes{{{selector}}}) / 1048576",
+        "restarts": f"sum(increase(kube_pod_container_status_restarts_total{{namespace={dumps(namespace)}}}[5m]))",
+    }
+
+
+def _scoped_range(query: str, now: datetime) -> dict:
+    try:
+        data = _prometheus_get(
+            "/api/v1/query_range",
+            {
+                "query": query,
+                "start": (now - timedelta(minutes=30)).timestamp(),
+                "end": now.timestamp(),
+                "step": "2m",
+            },
+        )
+        results = data.get("result") or []
+        if len(results) > 1:
+            raise ValueError("Expected one aggregate series")
+        points = []
+        for timestamp, raw in results[0].get("values", []) if results else []:
+            value = float(raw)
+            if isfinite(value):
+                points.append(
+                    {
+                        "timestamp": datetime.fromtimestamp(
+                            float(timestamp), UTC
+                        ).isoformat(),
+                        "value": round(value, 3),
+                    }
+                )
+        return {"mode": "prometheus" if points else "empty", "data": points}
+    except Exception as exc:
+        log_failure("Project metrics unavailable", exc)
+        return {"mode": "unavailable", "data": []}
+
+
+def _project_alerts(namespace: str) -> dict:
+    try:
+        data = _prometheus_get("/api/v1/alerts", {})
+        return {
+            "mode": "prometheus",
+            "items": [
+                {
+                    "name": item.get("labels", {}).get("alertname", "PrometheusAlert"),
+                    "severity": item.get("labels", {}).get("severity", "warning"),
+                    "service": item.get("labels", {}).get("service") or namespace,
+                    "status": "firing",
+                    "summary": public_telemetry(
+                        item.get("annotations", {}).get("summary") or ""
+                    ),
+                }
+                for item in data.get("alerts", [])
+                if item.get("state") == "firing"
+                and item.get("labels", {}).get("namespace") == namespace
+            ],
+        }
+    except Exception as exc:
+        log_failure("Project alerts unavailable", exc)
+        return {"mode": "unavailable", "items": []}
+
+
+def project_telemetry(project: Project) -> dict:
+    unavailable = {
+        "metrics_mode": "unavailable",
+        "metrics": {},
+        "alerts_mode": "unavailable",
+        "alerts": [],
+    }
+    if settings.MONITORING_MODE != "prometheus" or not is_isolated_project(project):
+        return unavailable
+    try:
+        namespace = verify_project_namespace(project)
+    except HTTPException:
+        return unavailable
+    now = datetime.now(UTC)
+    # A fixed set of scoped queries; no caller/model-supplied PromQL or namespace.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        pending = {
+            name: pool.submit(_scoped_range, query, now)
+            for name, query in _project_queries(namespace).items()
+        }
+        alert_future = pool.submit(_project_alerts, namespace)
+        metrics = {name: future.result() for name, future in pending.items()}
+        alert_result = alert_future.result()
+    modes = {metric["mode"] for metric in metrics.values()}
+    mode = "unavailable"
+    if "prometheus" in modes:
+        mode = "prometheus"
+    elif "empty" in modes:
+        mode = "empty"
+    return {
+        "metrics_mode": mode,
+        "metrics": metrics,
+        "alerts_mode": alert_result["mode"],
+        "alerts": alert_result["items"],
+    }
+
+
+async def project_overview(project: Project) -> dict:
+    """Combine owned Argo health with verified namespace-scoped telemetry only."""
+    result = {
+        "project_id": project.id,
+        "mode": "disabled",
+        "observed_at": datetime.now(UTC).isoformat(),
+        "application": None,
+        "resources": [],
+        "metrics_mode": "unavailable",
+        "metrics": {},
+        "alerts_mode": "unavailable",
+        "alerts": [],
+    }
+    if not project.monitoring_enabled:
+        return result
+
+    application = await argocd_service.status(project)
+    if not application.get("registered"):
+        return {**result, "mode": "not_connected"}
+    telemetry = await run_in_threadpool(project_telemetry, project)
+
+    return {
+        **result,
+        **telemetry,
+        "observed_at": datetime.now(UTC).isoformat(),
+        "mode": application.get("mode") or "argocd",
+        "application": {
+            key: application.get(key)
+            for key in (
+                "app_name",
+                "destination_namespace",
+                "sync_status",
+                "health_status",
+                "current_revision",
+                "last_synced_revision",
+                "failure_reason",
+                "operation_phase",
+                "last_sync_time",
+            )
+        },
+        "resources": application.get("resources", []),
+    }

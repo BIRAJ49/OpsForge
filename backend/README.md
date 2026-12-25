@@ -183,7 +183,7 @@ does not automatically fine-tune on uploaded projects.
 ## OpsMind (independent foundation)
 
 OpsMind is optional and separate from the existing AI analyzer, generator and
-incident assistant. Apply the additive Alembic migration `0005_chatbot_foundation`
+incident assistant. Apply the additive Alembic migration `0006_opsmind_foundation`
 in the development database, then configure a private inference endpoint:
 
 ```dotenv

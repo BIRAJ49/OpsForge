@@ -1,15 +1,15 @@
 """Add independent chatbot conversations and turns.
 
-Revision ID: 0005_chatbot_foundation
-Revises: 0004_project_analyzer
+Revision ID: 0006_opsmind_foundation
+Revises: 0005_gitops_operations
 """
 
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import inspect
 
-revision = "0005_chatbot_foundation"
-down_revision = "0004_project_analyzer"
+revision = "0006_opsmind_foundation"
+down_revision = "0005_gitops_operations"
 branch_labels = None
 depends_on = None
 

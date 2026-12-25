@@ -7,7 +7,9 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.models.chatbot import ChatTurn
 from app.models.generated_file import GeneratedFile
+from app.models.project import Environment, Project
 from app.models.user import User
 from app.schemas.chatbot import ModelAnswer
 from app.services.chatbot import inference
@@ -227,9 +229,24 @@ def test_project_environment_change_invalidates_conversation(client, enabled):
         client.patch(
             f"/api/projects/{project}", headers=owner, json={"environment": "staging"}
         ).status_code
-        == 200
+        == 409
     )
-    assert ask(client, owner, conversation["id"], "What changed?").status_code == 409
+    # Isolated projects cannot change environments through the public API.
+    # Simulate out-of-band legacy/admin data drift to exercise OpsMind's
+    # independent stale-scope guard without weakening project isolation.
+    with SessionLocal() as db:
+        db.get(Project, project).environment = Environment.staging
+        db.commit()
+    response = ask(client, owner, conversation["id"], "What changed?")
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "CONFLICT"
+    with SessionLocal() as db:
+        assert (
+            db.scalar(
+                select(ChatTurn).where(ChatTurn.conversation_id == conversation["id"])
+            )
+            is None
+        )
 
 
 def test_file_context_safety_and_redaction():
