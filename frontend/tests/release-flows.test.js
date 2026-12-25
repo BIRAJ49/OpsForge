@@ -519,7 +519,7 @@ describe('release workspace flows', () => {
     vi.spyOn(api, 'get').mockImplementation(async path => {
       if (path === '/projects') return enveloped([{ id: 7, name: 'Test project' }])
       if (path === '/gitops/applications') return enveloped({ items: [], mode: 'fallback', error: 'internal diagnostic' })
-      if (path.endsWith('/status')) return enveloped({ app_name: 'test', sync_status: 'Unknown' })
+      if (path.endsWith('/status')) return enveloped({ registered: true, app_name: 'test', sync_status: 'Unknown' })
       return enveloped([])
     })
     const post = vi.spyOn(api, 'post')
@@ -538,6 +538,51 @@ describe('release workspace flows', () => {
     expect(container.textContent).not.toContain('internal diagnostic')
   })
 
+  it('registers a linked project only after asking for confirmation', async () => {
+    let registered = false
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', deployment_type: 'helm', github_repo_url: repository }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered, app_name: 'shop-dev', sync_status: registered ? 'Synced' : 'pending' })
+      return enveloped([])
+    })
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirm)
+    const post = vi.spyOn(api, 'post').mockImplementation(async () => {
+      registered = true
+      return enveloped({ status: 'created' })
+    })
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(button('Sync').disabled).toBe(true)
+    await click(button('Register application'))
+    expect(post).not.toHaveBeenCalled()
+    await click(button('Register application'))
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenCalledWith('/projects/7/gitops/application', null, { params: { path: 'helm' } })
+    expect(button('Sync').disabled).toBe(false)
+  })
+
+  it.each([
+    [{ scope_type: 'legacy' }, repository, 'requires migration', true],
+    [{ provisioning_enabled: false }, repository, 'awaiting platform approval', true],
+    [{}, null, 'Link a GitHub repository', true],
+    [{}, repository, 'No registered Argo CD application', false],
+  ])('explains registration prerequisites without offering unsafe actions', async (scope, repo, message, disabled) => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repo }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: false, ...scope })
+      return enveloped([])
+    })
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(container.textContent).toContain(message)
+    expect(button('Register application').disabled).toBe(disabled)
+    expect(button('Sync').disabled).toBe(true)
+    expect(button('Refresh app').disabled).toBe(true)
+  })
+
   it('keeps healing result details private', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, action_type: 'restart', status: 'approved', parameters: {} }]))
     vi.spyOn(api, 'post').mockResolvedValue(enveloped({ id: 7, action_type: 'restart', status: 'executed', result: { message: 'internal diagnostic' } }))
@@ -551,12 +596,12 @@ describe('release workspace flows', () => {
 
   it('keeps fallback log errors generic', async () => {
     vi.spyOn(api, 'get').mockImplementation(async path => {
-      if (path === '/projects') return enveloped([{ namespace: 'dev' }])
+      if (path === '/projects') return enveloped([{ namespace: 'opsforge-tenant-00000000000000000000000000000001-dev' }])
       if (path.startsWith('/logs/services')) return enveloped([])
       return enveloped({ mode: 'mock_fallback', error: 'internal diagnostic', rows: [] })
     })
     await render(createElement(Logs))
-    expect(container.textContent).toContain('Live logs are unavailable. Showing fallback logs.')
+    expect(container.textContent).toContain('Live project logs are unavailable.')
     expect(container.textContent).not.toContain('internal diagnostic')
   })
 

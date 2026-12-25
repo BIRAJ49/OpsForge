@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.security import decode_token
 from app.models.project import Project
 from app.models.user import User, UserRole
+from app.services.namespace_service import is_isolated_project
 
 bearer_scheme = HTTPBearer(auto_error=False)
 _rate_store: dict[str, deque[datetime]] = defaultdict(deque)
@@ -63,12 +64,9 @@ def namespaces_for_user(db: Session, user: User) -> set[str] | None:
     if user.role == UserRole.ADMIN:
         return None
     return {
-        namespace
-        for (namespace,) in db.query(Project.namespace)
-        .filter(Project.owner_id == user.id)
-        .distinct()
-        .all()
-        if namespace
+        project.namespace
+        for project in db.query(Project).filter(Project.owner_id == user.id).all()
+        if is_isolated_project(project)
     }
 
 
