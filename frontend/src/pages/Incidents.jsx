@@ -1,6 +1,6 @@
 import { AlertCircle, Bot, CheckCircle2, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { incidents } from '../data/mockData'
 import { api, unwrap, apiErrorMessage } from '../services/api'
 import './incidents.css'
@@ -41,6 +41,7 @@ export default function Incidents() {
         const scoped = requested ? data.filter(incident => String(incident.project_id) === requested) : data
         setRows(scoped.map((incident) => ({
           id: incident.id,
+          projectId: incident.project_id,
           title: incident.title,
           severity: incident.severity,
           service: incident.affected_service,
@@ -87,9 +88,10 @@ export default function Incidents() {
 
   return (
     <div className="min-w-0 space-y-4">
-      <header>
-        <h1 className="page-title">Incidents</h1>
-        <p className="page-description">Review incidents, request rollbacks, and track resolution work.</p>
+      <header className="page-intro mb-0">
+        <div><h1 className="page-title">Incidents</h1>
+          <p className="page-description">Review incidents, request rollbacks, and track resolution work.</p></div>
+        {!loadError && selected?.projectId && <ButtonLink to={`/app/opsmind?project=${selected.projectId}&source=incidents&record=${selected.id}`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
       </header>
 
       {loadError && (

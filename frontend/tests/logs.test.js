@@ -2,6 +2,7 @@
 
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Logs from '../src/pages/Logs'
 import { api } from '../src/services/api'
@@ -39,7 +40,7 @@ describe('Logs namespace selection', () => {
   })
 
   async function renderLogs() {
-    await act(async () => root.render(createElement(Logs)))
+    await act(async () => root.render(createElement(MemoryRouter, null, createElement(Logs))))
   }
 
   it('deduplicates project namespaces and loads logs for the selected one', async () => {

@@ -1,4 +1,4 @@
-import { RotateCcw, ScrollText, Undo2 } from 'lucide-react'
+import { Bot, RotateCcw, ScrollText, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
@@ -21,6 +21,7 @@ export default function Deployments() {
           const projectDeployments = unwrap(await api.get(`/projects/${project.id}/deployments`))
           all.push(...projectDeployments.map((deployment) => ({
             id: deployment.id,
+            projectId: project.id,
             name: project.name,
             image: `${deployment.image_name}:${deployment.image_tag}`,
             environment: deployment.environment,
@@ -68,6 +69,7 @@ export default function Deployments() {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="warning" icon={Undo2} onClick={() => deploymentAction(row, 'rollback')}>Rollback</Button>
           <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => deploymentAction(row, 'restart')}>Restart</Button>
+          <ButtonLink to={`/app/opsmind?project=${row.projectId}&source=deployments&record=${row.id}`} size="sm" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
           <ButtonLink to="/app/logs" size="sm" variant="ghost" icon={ScrollText}>Open logs</ButtonLink>
         </div>
       ),

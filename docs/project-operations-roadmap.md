@@ -44,7 +44,7 @@ Before public tenant deployment, prove that the cluster's CNI enforces the defau
 
 ## Slice 4 — extended project observability
 
-Basic CPU, memory, restart, firing-alert and scoped log APIs are implemented in Slice 2. Next add workload availability, application request/error/latency metrics where instrumentation exists, project-specific alert rules and incident/deployment/log cross-links. Mark uninstrumented metrics unavailable. Never substitute platform-wide or synthetic data in project charts.
+Basic CPU, memory, restart, firing-alert and scoped log APIs are implemented in Slice 2. The workload availability slice adds read-only Kubernetes pod readiness, restart counts and Deployment/StatefulSet desired, ready and available replicas through `GET /api/monitoring/projects/{project_id}/workloads`. The namespace is verified before named API lists; no cluster-wide fallback or RBAC change is used. The first 200 items per kind are returned with an explicit truncation flag. Missing or failed observations are unavailable, not healthy. Remaining work includes application request/error/latency metrics where instrumentation exists, project-specific alert rules and incident/deployment/log cross-links. Mark uninstrumented metrics unavailable. Never substitute platform-wide or synthetic data in project charts.
 
 ## Staging acceptance gate
 
