@@ -69,6 +69,20 @@ describe('Logs namespace selection', () => {
     expect(container.querySelector('.logs-terminal-namespace').textContent).toBe('opsforge-tenant-00000000000000000000000000000002-staging')
   })
 
+  it.each([['2', true], ['99', false]])('honors the requested project link %s without falling back to another project', async (projectId, found) => {
+    window.history.replaceState(null, '', `/app/logs?project=${projectId}`)
+    try {
+      get.mockResolvedValueOnce(response([
+        { id: 1, namespace: 'opsforge-tenant-00000000000000000000000000000001-dev' },
+        { id: 2, namespace: 'opsforge-tenant-00000000000000000000000000000002-dev' },
+      ]))
+      await renderLogs()
+      expect(logPaths()).toEqual(found ? ['/logs?namespace=opsforge-tenant-00000000000000000000000000000002-dev&limit=500'] : [])
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
   it('does not request logs when there are no isolated projects', async () => {
     await renderLogs()
 

@@ -250,6 +250,46 @@ describe('release workspace flows', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it.each([true, false])('keeps investigation incident history project-scoped (available: %s)', async available => {
+    window.history.replaceState(null, '', '/app/incidents?project=7')
+    try {
+      const get = vi.spyOn(api, 'get')
+      if (available) {
+        get.mockResolvedValue(enveloped([
+          { ...demoIncident, project_id: 7 },
+          { ...demoIncident, id: 8, project_id: 8, title: 'Foreign record' },
+        ]))
+      } else {
+        get.mockRejectedValue(new Error('Unavailable'))
+      }
+      await render(createElement(Incidents))
+      expect(container.textContent).not.toContain('Foreign record')
+      expect(container.textContent).not.toContain('Showing sample incidents')
+      expect(container.textContent).toContain(available ? demoIncident.title : 'Incident history unavailable.')
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
+  it.each([8, 99])('selects only the requested GitOps project (%s)', async requested => {
+    window.history.replaceState(null, '', '/app/gitops?project=' + requested)
+    try {
+      const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+        if (path === '/projects') return enveloped([{ id: 7, name: 'Other' }, { id: 8, name: 'Billing' }])
+        if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+        if (path.endsWith('/status')) return enveloped({ registered: true, app_name: 'billing', sync_status: 'Synced' })
+        return enveloped([])
+      })
+      await render(createElement(GitOps))
+      await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+      expect(get.mock.calls.filter(([path]) => path.endsWith('/status'))).toEqual(
+        requested === 8 ? [['/projects/8/gitops/status']] : [],
+      )
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
   it('shows Terraform templates returned by the API', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(enveloped([
       { id: 'aws_network', name: 'AWS network', content: 'module "network" {}' },

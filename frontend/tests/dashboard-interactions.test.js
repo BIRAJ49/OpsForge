@@ -258,6 +258,49 @@ describe('workspace interactions', () => {
     expect(container.textContent).toContain(message)
   })
 
+  it('collects investigation evidence on request and links only to the selected project', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])
+      if (path.endsWith('/evidence')) return response({
+        mode: 'observed', observed_at: '2026-12-25T00:00:00Z',
+        deployment: { mode: 'observed', health_status: 'Degraded', operation_phase: 'Failed', failure_reason: 'Sync failed', last_synced_revision: 'a'.repeat(40) },
+        alerts: { mode: 'prometheus', observed_count: 1, items: [{ name: 'ReplicaUnavailable', severity: 'warning', service: 'api' }] },
+        logs: { mode: 'loki', observed_count: 5, error_count: 1, items: [{ timestamp: '2026-12-25T00:00:00Z', severity: 'ERROR', service: 'api', pod: 'api-1' }] },
+        incidents: [{ id: 3, title: 'Own incident', status: 'open', severity: 'high' }],
+      })
+      return response({ mode: 'not_connected', resources: [] })
+    })
+    await render(createElement(Monitoring))
+    expect(get.mock.calls.some(([path]) => path.endsWith('/evidence'))).toBe(false)
+    await click(byButton('Collect evidence'))
+    expect(get).toHaveBeenCalledWith('/monitoring/projects/1/evidence')
+    expect(container.textContent).toContain('ReplicaUnavailable')
+    expect(container.textContent).toContain('api-1')
+    expect(container.textContent).toContain('Own incident')
+    expect(container.textContent).toContain('not a verified root cause')
+    expect(container.querySelector('a[href="/app/opsmind?project=1"]')).toBeTruthy()
+    expect(container.querySelector('a[href="/app/logs?project=1"]')).toBeTruthy()
+    const select = container.querySelector('#monitoring-project')
+    await act(async () => {
+      select.value = '2'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.textContent).not.toContain('Own incident')
+    expect(container.querySelector('a[href="/app/gitops?project=2"]')).toBeTruthy()
+  })
+
+  it('reports evidence collection failure without exposing internal diagnostics', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout' }])
+      if (path.endsWith('/evidence')) throw new Error('private diagnostic')
+      return response({ mode: 'not_connected', resources: [] })
+    })
+    await render(createElement(Monitoring))
+    await click(byButton('Collect evidence'))
+    expect(container.textContent).toContain('Could not collect project investigation evidence.')
+    expect(container.textContent).not.toContain('private diagnostic')
+  })
+
   it('does not request telemetry for an account with no projects', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue(response([]))
     await render(createElement(Monitoring))
