@@ -32,6 +32,7 @@ const Logs = lazy(() => import('./pages/Logs'))
 const Incidents = lazy(() => import('./pages/Incidents'))
 const HealingActions = lazy(() => import('./pages/HealingActions'))
 const AIAssistant = lazy(() => import('./pages/AIAssistant'))
+const OpsMindPage = lazy(() => import('./features/chatbot/ChatbotPage'))
 const Security = lazy(() => import('./pages/Security'))
 const Infrastructure = lazy(() => import('./pages/Infrastructure'))
 const Settings = lazy(() => import('./pages/Settings'))
@@ -66,6 +67,11 @@ const staticTitles = {
 const navTitles = Object.fromEntries(
   [...userNavGroups.flatMap(([, items]) => items), ...adminNavItems].map(({ name, path }) => [path, name]),
 )
+
+function LegacyOpsMindRoute() {
+  const location = useLocation()
+  return <Navigate to={{ pathname: '/app/opsmind', search: location.search }} replace />
+}
 
 function routeTitle(pathname) {
   if (staticTitles[pathname]) return staticTitles[pathname]
@@ -220,6 +226,8 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
           <Route path="/app/logs" element={<ProtectedRoute user={user} userOnly><Logs /></ProtectedRoute>} />
           <Route path="/app/incidents" element={<ProtectedRoute user={user} userOnly><Incidents /></ProtectedRoute>} />
           <Route path="/app/healing-actions" element={<ProtectedRoute user={user} userOnly><HealingActions user={user} /></ProtectedRoute>} />
+          <Route path="/app/opsmind" element={<ProtectedRoute user={user} userOnly><OpsMindPage /></ProtectedRoute>} />
+          <Route path="/app/chatbot" element={<ProtectedRoute user={user} userOnly><LegacyOpsMindRoute /></ProtectedRoute>} />
           <Route path="/app/ai-assistant" element={<ProtectedRoute user={user} userOnly><AIAssistant /></ProtectedRoute>} />
           <Route path="/app/security" element={<ProtectedRoute user={user} userOnly><Security /></ProtectedRoute>} />
           <Route path="/app/infrastructure" element={<ProtectedRoute user={user} userOnly><Infrastructure /></ProtectedRoute>} />

@@ -1,4 +1,5 @@
 from app.models.audit_log import AuditLog
+from app.models.chatbot import ChatConversation, ChatTurn
 from app.models.deployment import Deployment
 from app.models.download import Download
 from app.models.email_token import EmailToken
@@ -16,6 +17,8 @@ from app.models.user import User, UserRole
 
 __all__ = [
     "AuditLog",
+    "ChatConversation",
+    "ChatTurn",
     "Deployment",
     "Download",
     "EmailToken",

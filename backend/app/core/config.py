@@ -87,6 +87,12 @@ class Settings(BaseSettings):
     OPENROUTER_FALLBACK_MODELS: str = "meta-llama/llama-3.1-8b-instruct:free,mistralai/mistral-7b-instruct:free,google/gemma-2-9b-it:free"
     OPENROUTER_USE_FREE_FALLBACKS: bool = True
     OPENROUTER_MAX_MODEL_ATTEMPTS: int = 12
+    # Independent chatbot configuration. No external provider fallback.
+    CHATBOT_ENABLED: bool = False
+    CHATBOT_MODEL_BASE_URL: str = ""
+    CHATBOT_MODEL_NAME: str = ""
+    CHATBOT_MODEL_API_KEY: str | None = None
+    CHATBOT_REQUEST_TIMEOUT_SECONDS: int = Field(default=25, ge=1, le=60)
     PROJECT_ANALYZER_MODE: str = "rule_based"
     MAX_UPLOAD_SIZE_MB: int = 50
     MAX_UPLOAD_FILE_SIZE_MB: int = 100

@@ -119,6 +119,19 @@ Set `AI_MODEL_NAME` to the name your inference server reports in `/v1/models`. S
 
 Upload a project and open **Project Analysis**. The **AI-assisted** badge shows which model produced the profile. Generated Kubernetes files must preserve the expected resource identities. The backend uses its template when the model is unavailable or the file fails that check. Incident suggestions from the self-hosted model are advisory.
 
+## OpsMind (independent foundation)
+
+The optional OpsMind assistant is separate from the existing AI analyzer, generator and incident assistant. Apply the additive Alembic migration in your development database, enable the flag and configure a private inference endpoint:
+
+```dotenv
+CHATBOT_ENABLED=true
+CHATBOT_MODEL_BASE_URL=http://127.0.0.1:8081/v1
+CHATBOT_MODEL_NAME=opsforge-chatbot
+CHATBOT_REQUEST_TIMEOUT_SECONDS=25
+```
+
+Set the OpsMind model name to one actually served by your inference endpoint. OpsMind uses its own settings; it does not inherit OpenRouter or alter the existing `AI_*` provider. The configuration is disabled by default. Without a configured or responsive inference server OpsMind returns a clearly labelled limited stored-context summary. Open **OpsMind** in the user area or use **Ask OpsMind** from a generated file preview. No live operations, RAG, file modifications, CI triggers or deployment mutations are included in this phase. Do not enter secrets; use only an authorized private endpoint. See [the architecture](../docs/chatbot-architecture.md).
+
 ## Docker Setup
 
 ```bash
