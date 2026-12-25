@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { GitCommitHorizontal, Plus, RefreshCw, Rocket, RotateCw } from 'lucide-react'
+import { Bot, GitCommitHorizontal, Plus, RefreshCw, Rocket, RotateCw } from 'lucide-react'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
-import { Button } from '../components/ui/Button'
+import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
@@ -261,6 +261,7 @@ export default function GitOps() {
         </div>
         <div className="page-actions">
           <DataSource source={mode} />
+          {project && <ButtonLink to={`/app/opsmind?project=${project.id}&source=gitops`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
           <select
             aria-label="Select project"
             value={project?.id || ''}

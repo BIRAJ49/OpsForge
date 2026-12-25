@@ -199,10 +199,17 @@ feature is disabled by default. Without a responsive inference server, it
 returns a clearly labelled limited stored-context summary. Open **OpsMind**
 in the user area or select **Ask OpsMind** on a generated file preview. The
 canonical API prefix is `/api/opsmind`; `/api/chatbot` remains compatible.
-This foundation does not read live telemetry, retrieve dataset knowledge,
-modify files, trigger CI, or mutate deployments. Do not enter secrets; use
+OpsMind operational evidence is read-only. Dataset retrieval, file changes,
+CI triggers, and deployment mutations remain outside this phase. Do not enter secrets; use
 only an authorized private endpoint. See the
 [OpsMind architecture](../docs/chatbot-architecture.md).
+
+Enable `CHATBOT_RUNTIME_ENABLED=true` only after reviewing the Kubernetes,
+Argo CD, Prometheus, and Loki connections. Live evidence requires a verified
+dedicated project namespace, owned Argo application, and tracked workloads.
+It never uses mock or shared-namespace telemetry. CI evidence is limited to
+linked GitHub Actions metadata using the caller’s GitHub connection.
+Stored deployment, incident and scan records remain available independently.
 
 ## Testing
 
