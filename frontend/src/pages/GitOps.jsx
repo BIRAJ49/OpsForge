@@ -7,6 +7,36 @@ import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 
+function syncTone(syncStatus) {
+  if (syncStatus === 'Synced') return 'green'
+  if (syncStatus === 'not_connected') return 'amber'
+  return 'cyan'
+}
+
+function gitOpsMetrics(status) {
+  if (!status?.registered) {
+    return [
+      ['Argo CD sync status', 'Not available', 'amber'],
+      ['Health status', 'Unknown', 'amber'],
+      ['GitOps app', 'Not selected'],
+      ['Last successful sync', 'Not available'],
+    ]
+  }
+  return [
+    ['Argo CD sync status', status.sync_status, syncTone(status.sync_status)],
+    ['Health status', status.health_status, status.health_status === 'Healthy' ? 'green' : 'amber'],
+    ['GitOps app', status.app_name, 'cyan'],
+    ['Last successful sync', status.last_synced_revision ? status.last_synced_revision.slice(0, 12) : 'Not reported', 'purple'],
+  ]
+}
+
+function registrationMessage(legacy, provisioningDisabled, repoUrl) {
+  if (legacy) return 'This legacy project requires migration to a dedicated namespace.'
+  if (provisioningDisabled) return 'Project namespace provisioning is awaiting platform approval.'
+  if (repoUrl) return 'No registered Argo CD application. Register the linked repository to enable GitOps reconciliation.'
+  return 'Link a GitHub repository and push your generated manifests before registering.'
+}
+
 export default function GitOps() {
   const [projects, setProjects] = useState([])
   const [project, setProject] = useState(null)
@@ -204,17 +234,7 @@ export default function GitOps() {
   const busy = loading || actionBusy || rollout.busy || rollbackBusy
   const activeOperation = status?.operation_active === true
   const rollbackEnabled = status?.rollback_enabled === true && registered && !legacy
-  const cards = registered ? [
-    ['Argo CD sync status', status.sync_status, status.sync_status === 'Synced' ? 'green' : status.sync_status === 'not_connected' ? 'amber' : 'cyan'],
-    ['Health status', status.health_status, status.health_status === 'Healthy' ? 'green' : 'amber'],
-    ['GitOps app', status.app_name, 'cyan'],
-    ['Last successful sync', status.last_synced_revision ? status.last_synced_revision.slice(0, 12) : 'Not reported', 'purple'],
-  ] : [
-    ['Argo CD sync status', 'Not available', 'amber'],
-    ['Health status', 'Unknown', 'amber'],
-    ['GitOps app', 'Not selected'],
-    ['Last successful sync', 'Not available'],
-  ]
+  const cards = gitOpsMetrics(status)
 
   return (
     <div className="space-y-6">
@@ -259,7 +279,7 @@ export default function GitOps() {
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
           {project && !registered && !loading && mode !== 'unavailable' && status ? (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-800 p-3 text-sm">
-              <span>{legacy ? 'This legacy project requires migration to a dedicated namespace.' : provisioningDisabled ? 'Project namespace provisioning is awaiting platform approval.' : project.github_repo_url ? 'No registered Argo CD application. Register the linked repository to enable GitOps reconciliation.' : 'Link a GitHub repository and push your generated manifests before registering.'}</span>
+              <span>{registrationMessage(legacy, provisioningDisabled, project.github_repo_url)}</span>
               <Button icon={Plus} disabled={legacy || provisioningDisabled || !project.github_repo_url || actionBusy || rollout.busy} onClick={registerApp}>Register application</Button>
             </div>
           ) : null}
@@ -299,7 +319,7 @@ export default function GitOps() {
             />
             <Button type="submit" icon={Rocket} loading={rollout.busy} disabled={!project || !imageTag.trim() || legacy || busy || activeOperation}>Roll Out</Button>
           </form>
-          {rollout.message ? <p className="mt-3 text-sm text-cyan-100" role="status">{rollout.message}</p> : null}
+          {rollout.message ? <output className="mt-3 block text-sm text-cyan-100">{rollout.message}</output> : null}
         </CardContent>
       </Card>
       <Card>

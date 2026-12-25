@@ -13,6 +13,12 @@ const sourceLabels = {
 
 const filterClass = 'h-11 w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-slate-100 focus:border-cyan-400'
 
+function emptyLogMessage(mode) {
+  if (mode === 'not_connected') return 'An isolated deployment target is required to view logs.'
+  if (mode === 'unavailable') return 'Live logs are unavailable.'
+  return 'No logs found for the selected filters.'
+}
+
 export default function Logs() {
   const [rows, setRows] = useState([])
   const [services, setServices] = useState([])
@@ -117,10 +123,10 @@ export default function Logs() {
 
       <div className="space-y-4">
         {meta.error || error ? (
-          <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+          <output className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{error || 'Live project logs are unavailable.'}</span>
-          </div>
+          </output>
         ) : null}
         <div role="group" aria-label="Log filters" className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,10.5rem))]">
           <label className="relative">
@@ -156,7 +162,7 @@ export default function Logs() {
           </div>
           <div className="logs-terminal-viewport" role="region" aria-label="Log output" aria-busy={loading}>
             {loading ? (
-              <p className="logs-terminal-state" role="status">Loading logs…</p>
+              <output className="logs-terminal-state">Loading logs…</output>
             ) : rows.length ? (
               <ul className="logs-terminal-lines">
                 {rows.map((log, index) => {
@@ -177,7 +183,7 @@ export default function Logs() {
                 })}
               </ul>
             ) : (
-              <p className="logs-terminal-state" role="status">{meta.mode === 'not_connected' ? 'An isolated deployment target is required to view logs.' : meta.mode === 'unavailable' ? 'Live logs are unavailable.' : 'No logs found for the selected filters.'}</p>
+              <output className="logs-terminal-state">{emptyLogMessage(meta.mode)}</output>
             )}
           </div>
         </section>

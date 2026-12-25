@@ -593,6 +593,26 @@ describe('release workspace flows', () => {
     expect(container.textContent).toContain('No deployment has been performed.')
   })
 
+  it.each([
+    [{ scope_type: 'legacy' }, repository, 'requires migration', true],
+    [{ provisioning_enabled: false }, repository, 'awaiting platform approval', true],
+    [{}, null, 'Link a GitHub repository', true],
+    [{}, repository, 'No registered Argo CD application', false],
+  ])('explains registration prerequisites without offering unsafe actions', async (scope, repo, message, disabled) => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return enveloped([{ id: 7, name: 'shop', github_repo_url: repo }])
+      if (path === '/gitops/applications') return enveloped({ items: [], mode: 'argocd_api' })
+      if (path.endsWith('/status')) return enveloped({ registered: false, ...scope })
+      return enveloped([])
+    })
+    await render(createElement(GitOps))
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
+    expect(container.textContent).toContain(message)
+    expect(button('Register application').disabled).toBe(disabled)
+    expect(button('Sync').disabled).toBe(true)
+    expect(button('Refresh app').disabled).toBe(true)
+  })
+
   it('keeps healing result details private', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, action_type: 'restart', status: 'approved', parameters: {} }]))
     vi.spyOn(api, 'post').mockResolvedValue(enveloped({ id: 7, action_type: 'restart', status: 'executed', result: { message: 'internal diagnostic' } }))

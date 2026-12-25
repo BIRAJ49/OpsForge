@@ -10,7 +10,13 @@ from app.models.incident import Incident
 from app.models.integration import Integration
 from app.models.password_reset_token import PasswordResetToken
 from app.models.project import AppType, DeploymentType, Environment, Project
-from app.models.project_analysis import AnalysisFileSummary, ProjectAnalysis, UploadedProject, UploadStatus, UploadType
+from app.models.project_analysis import (
+    AnalysisFileSummary,
+    ProjectAnalysis,
+    UploadedProject,
+    UploadStatus,
+    UploadType,
+)
 from app.models.refresh_token import RefreshToken
 from app.models.security_scan import SecurityScan
 from app.models.user import User, UserRole

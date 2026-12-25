@@ -242,6 +242,47 @@ describe('workspace interactions', () => {
     expect(get.mock.calls.some(([path]) => path === '/monitoring/projects/2')).toBe(true)
   })
 
+  it.each([
+    ['disabled', 'Monitoring is disabled for this project.'],
+    ['unavailable', 'Live project health is unavailable.'],
+    ['argocd_api', 'Argo CD has not reported any namespaced resources.'],
+  ])('displays explicit project monitoring state %s and supports reload', async (mode, message) => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout', environment: 'dev' }])
+      return response({ mode, application: null, resources: [], metrics: { cpu_cores: { mode: 'empty', data: [] } } })
+    })
+    await render(createElement(Monitoring))
+    expect(container.textContent).toContain(message)
+    await click(byButton('Reload'))
+    expect(get.mock.calls.filter(([path]) => path === '/monitoring/projects/1')).toHaveLength(2)
+    expect(container.textContent).toContain(message)
+  })
+
+  it('does not request telemetry for an account with no projects', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(response([]))
+    await render(createElement(Monitoring))
+    expect(container.textContent).toContain('Create a project to start monitoring.')
+    expect(byButton('Reload').disabled).toBe(true)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows latest project metrics in the user overview, not cluster metrics', async () => {
+    const get = vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') return response([{ id: 1, name: 'Checkout', deployment_type: 'gitops' }])
+      if (path === '/monitoring/projects/1') return response({ metrics: {
+        cpu_cores: { data: [{ timestamp: '2026-12-24T10:00:00Z', value: 0.25 }] },
+        memory_mib: { data: [{ timestamp: '2026-12-24T10:00:00Z', value: 64 }] },
+        restarts: { data: [{ timestamp: '2026-12-24T10:00:00Z', value: 0 }] },
+      }, alerts_mode: 'prometheus', alerts: [] })
+      return response([])
+    })
+    await render(createElement(Overview, { user: { role: 'USER' } }))
+    expect(container.textContent).toContain('0.25 cores')
+    expect(container.textContent).toContain('64 MiB')
+    expect(container.textContent).toContain('Latest project: Checkout')
+    expect(get.mock.calls.some(([path]) => path === '/monitoring/overview')).toBe(false)
+  })
+
   it('shows only recorded deployment events and puts the most recent first', async () => {
     vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 1, name: 'Checkout' }] : [
       { id: 2, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },

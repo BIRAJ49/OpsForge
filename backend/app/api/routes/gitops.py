@@ -13,7 +13,10 @@ from app.services import argocd_service, gitops_lifecycle_service
 from app.services.integration_service import get_user_secret
 from app.services.audit_service import record_audit
 from app.services.github_repo_analyzer_service import github_repo_parts
-from app.services.namespace_service import is_isolated_project
+from app.services.namespace_service import (
+    LEGACY_ISOLATION_REQUIRED,
+    is_isolated_project,
+)
 from app.services.project_service import list_projects
 
 router = APIRouter(tags=["gitops"])
@@ -114,7 +117,12 @@ async def applications(
     return success_response("Argo CD applications loaded", result)
 
 
-@router.post("/projects/{project_id}/gitops/application")
+@router.post(
+    "/projects/{project_id}/gitops/application",
+    responses={
+        409: {"description": "Project deployment scope or application conflict"}
+    },
+)
 async def create_application(
     project_id: int,
     request: Request,
@@ -124,9 +132,7 @@ async def create_application(
 ):
     project = project_for_user(project_id, db, current_user)
     if not is_isolated_project(project):
-        raise HTTPException(
-            409, "Legacy project requires an isolated deployment target"
-        )
+        raise HTTPException(409, LEGACY_ISOLATION_REQUIRED)
     if not project.github_repo_url:
         raise HTTPException(
             409, "Link a GitHub repository before registering an application"
@@ -169,7 +175,12 @@ async def status(
     )
 
 
-@router.post("/projects/{project_id}/gitops/sync")
+@router.post(
+    "/projects/{project_id}/gitops/sync",
+    responses={
+        409: {"description": "Project deployment scope or application conflict"}
+    },
+)
 async def sync(
     project_id: int,
     request: Request,
@@ -178,9 +189,7 @@ async def sync(
 ):
     project = project_for_user(project_id, db, current_user)
     if not is_isolated_project(project) and current_user.role != UserRole.ADMIN:
-        raise HTTPException(
-            409, "Legacy project requires an isolated deployment target"
-        )
+        raise HTTPException(409, LEGACY_ISOLATION_REQUIRED)
     operation, audit = _start_operation(db, project, current_user, request, "sync")
     try:
         result = await argocd_service.sync(project)
@@ -191,7 +200,12 @@ async def sync(
     return success_response("GitOps sync requested", result)
 
 
-@router.post("/projects/{project_id}/gitops/refresh")
+@router.post(
+    "/projects/{project_id}/gitops/refresh",
+    responses={
+        409: {"description": "Project deployment scope or application conflict"}
+    },
+)
 def refresh(
     project_id: int,
     request: Request,
@@ -200,9 +214,7 @@ def refresh(
 ):
     project = project_for_user(project_id, db, current_user)
     if not is_isolated_project(project) and current_user.role != UserRole.ADMIN:
-        raise HTTPException(
-            409, "Legacy project requires an isolated deployment target"
-        )
+        raise HTTPException(409, LEGACY_ISOLATION_REQUIRED)
     result = argocd_service.refresh(project)
     ip, ua = request_meta(request)
     record_audit(
