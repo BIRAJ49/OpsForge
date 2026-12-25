@@ -10,8 +10,9 @@ from app.core.permissions import (
 )
 from app.core.response import success_response
 from app.schemas.incident import IncidentOut
-from app.services import monitoring_service, project_alert_incident_service
+from app.services import monitoring_service
 from app.services.audit_service import record_audit
+from app.services import project_alert_incident_service
 
 router = APIRouter(prefix="/monitoring", tags=["monitoring"])
 
