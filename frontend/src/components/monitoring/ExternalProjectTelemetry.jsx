@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button } from '../ui/Button'
+import { Button, ButtonLink } from '../ui/Button'
 import { Card, CardContent, CardHeader } from '../ui/Card'
 import { DashboardMetric, StatStrip } from '../ui/DashboardPanels'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
@@ -20,12 +20,23 @@ function measurement(value, unit) {
 }
 
 function ReportMetrics({ snapshot }) {
-  return <StatStrip label="External project metrics">
-    <DashboardMetric label="Ready pods" value={`${snapshot.ready_pods}/${snapshot.pod_count}`} />
-    <DashboardMetric label="Container restarts" value={snapshot.container_restarts} />
-    <DashboardMetric label="CPU usage" value={measurement(snapshot.cpu_cores, ' cores')} />
-    <DashboardMetric label="Memory usage" value={measurement(snapshot.memory_mib, ' MiB')} />
-  </StatStrip>
+  return <>
+    <StatStrip label="External project metrics">
+      <DashboardMetric label="Ready pods" value={`${snapshot.ready_pods}/${snapshot.pod_count}`} />
+      <DashboardMetric label="Container restarts" value={snapshot.container_restarts} />
+      <DashboardMetric label="CPU usage" value={measurement(snapshot.cpu_cores, ' cores')} />
+      <DashboardMetric label="Memory usage" value={measurement(snapshot.memory_mib, ' MiB')} />
+    </StatStrip>
+    <section aria-label="External application HTTP metrics" className="space-y-2">
+      <h3 className="text-sm font-semibold">External application HTTP metrics</h3>
+      <StatStrip label="External HTTP readings">
+        <DashboardMetric label="HTTP requests" value={measurement(snapshot.requests_per_minute, ' req/min')} />
+        <DashboardMetric label="HTTP 5xx error rate" value={measurement(snapshot.error_rate_percent, '%')} />
+        <DashboardMetric label="HTTP p95 latency" value={measurement(snapshot.p95_latency_ms, ' ms')} />
+      </StatStrip>
+      <p className="text-xs text-slate-400">Self-reported five-minute aggregates from an approved instrumented workload. — indicates an unavailable measurement, not zero.</p>
+    </section>
+  </>
 }
 
 function Credential({ token, projectId, onDismiss }) {
@@ -49,7 +60,7 @@ export default function ExternalProjectTelemetry({ projectId }) {
   const canConnect = connected || mode === 'not_connected'
 
   async function changeCredential(revoke) {
-    if (connected && !window.confirm(revoke ? 'Revoke this reporter and remove its last snapshot?' : 'Rotate the credential? The old reporter will stop working.')) return
+    if (connected && !window.confirm(revoke ? 'Revoke this reporter and remove its last metrics and log snapshots?' : 'Rotate the credential? The old reporter will stop working and log sharing must be enabled again.')) return
     setBusy(true)
     setToken('')
     setError('')
@@ -81,6 +92,7 @@ export default function ExternalProjectTelemetry({ projectId }) {
         {canConnect && <div className="flex flex-wrap gap-2">
           <Button disabled={busy} onClick={() => changeCredential(false)}>{connected ? 'Rotate reporter token' : 'Connect external reporter'}</Button>
           {connected && <Button variant="secondary" disabled={busy} onClick={() => changeCredential(true)}>Revoke reporter</Button>}
+          {connected && <ButtonLink variant="secondary" to={`/app/logs/external/${projectId}`}>External logs</ButtonLink>}
         </div>}
         {token && <Credential token={token} projectId={projectId} onDismiss={() => setToken('')} />}
       </CardContent>

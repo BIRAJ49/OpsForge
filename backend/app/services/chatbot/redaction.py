@@ -2,6 +2,7 @@
 
 import re
 
+from app.core.telemetry import public_telemetry
 from app.services.secret_scanner_service import (
     CREDENTIAL_URL,
     HIGH_CONFIDENCE_PATTERNS,
@@ -32,3 +33,23 @@ def redact(value: str) -> str:
     value = CREDENTIAL_URL.sub(REDACTED, value)
     value = SECRET_ASSIGNMENT.sub(REDACTED, value)
     return value
+
+
+_PEM_START = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+_PEM_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
+
+
+def redact_log_messages(messages: list[str]) -> list[str]:
+    """Best-effort whole-message redaction, including timestamp-separated PEM blocks."""
+    sanitized = []
+    inside_key = False
+    for message in messages:
+        private_key_line = inside_key or bool(_PEM_START.search(message))
+        inside_key = private_key_line and not _PEM_END.search(message)
+        sensitive = (
+            private_key_line
+            or public_telemetry(message) != message
+            or redact(message) != message
+        )
+        sanitized.append(REDACTED if sensitive else message)
+    return sanitized

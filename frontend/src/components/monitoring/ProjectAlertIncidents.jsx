@@ -5,10 +5,12 @@ import { DataSource } from '../ui/DashboardPanels'
 import { StatusBadge } from '../ui/StatusBadge'
 import { Table } from '../ui/Table'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
+import { incidentSourceLabel } from '../../utils/incidentSource'
 
 const incidentColumns = [
   { key: 'title', header: 'Incident' },
   { key: 'affected_service', header: 'Service' },
+  { key: 'source', header: 'Source', render: incidentSourceLabel },
   { key: 'severity', header: 'Severity', render: row => <StatusBadge status={row.severity} /> },
   { key: 'status', header: 'Status', render: row => <StatusBadge status={row.status} /> },
   { key: 'created_at', header: 'Recorded', render: row => new Date(row.created_at).toLocaleString() },

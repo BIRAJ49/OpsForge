@@ -17,6 +17,9 @@ SNAPSHOT = {
     "container_restarts": 4,
     "cpu_cores": 0.25,
     "memory_mib": 128.5,
+    "requests_per_minute": None,
+    "error_rate_percent": None,
+    "p95_latency_ms": None,
 }
 
 
@@ -246,4 +249,7 @@ def test_malformed_and_oversize_observations_are_not_saved(client, project_acces
         "container_restarts": 0,
         "cpu_cores": None,
         "memory_mib": None,
+        "requests_per_minute": None,
+        "error_rate_percent": None,
+        "p95_latency_ms": None,
     }

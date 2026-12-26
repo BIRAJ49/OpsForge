@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ExternalProjectTelemetry from '../src/components/monitoring/ExternalProjectTelemetry'
 import { api } from '../src/services/api'
@@ -25,7 +26,7 @@ describe('external project telemetry', () => {
   })
 
   async function render(projectId = '7') {
-    await act(async () => root.render(createElement(ExternalProjectTelemetry, { key: projectId, projectId })))
+    await act(async () => root.render(createElement(MemoryRouter, null, createElement(ExternalProjectTelemetry, { key: projectId, projectId }))))
   }
 
   async function click(text) {
@@ -75,6 +76,7 @@ describe('external project telemetry', () => {
     })
     await render()
     expect(container.textContent).toContain('Receiving reports')
+    expect(container.querySelector('a').getAttribute('href')).toBe('/app/logs/external/7')
     expect(container.textContent).toContain('2/3')
     expect(container.textContent).toContain('0.3 cores')
     expect(container.textContent).toContain('200 MiB')
@@ -83,7 +85,29 @@ describe('external project telemetry', () => {
     expect(container.textContent).toContain('Current metrics are unavailable')
     expect(container.textContent).not.toContain('200 MiB')
     await render('9')
-    expect([...container.querySelectorAll('.dashboard-metric-value')].map(el => el.textContent)).toEqual(['2/3', '4', '—', '—'])
+    expect([...container.querySelectorAll('[aria-label="External project metrics"] .dashboard-metric-value')].map(el => el.textContent)).toEqual(['2/3', '4', '—', '—'])
+    expect([...container.querySelectorAll('[aria-label="External HTTP readings"] .dashboard-metric-value')].map(el => el.textContent)).toEqual(['—', '—', '—'])
+  })
+
+  it('renders only the selected project’s actual HTTP readings and preserves idle and stale states', async () => {
+    const http = { requests_per_minute: 120.5, error_rate_percent: 2.5, p95_latency_ms: 82.1 }
+    const get = vi.spyOn(api, 'get').mockImplementation(async route => {
+      if (route.includes('/7/')) return data({ mode: 'live', snapshot: { ...snapshot, ...http } })
+      if (route.includes('/8/')) return data({ mode: 'live', snapshot: { ...snapshot, requests_per_minute: 0, error_rate_percent: null, p95_latency_ms: null } })
+      return data({ mode: 'stale', snapshot: { ...snapshot, ...http } })
+    })
+    const values = () => [...container.querySelectorAll('[aria-label="External HTTP readings"] .dashboard-metric-value')].map(el => el.textContent)
+    await render()
+    expect(get).toHaveBeenCalledWith(path, expect.any(Object))
+    expect(values()).toEqual(['120.5 req/min', '2.5%', '82.1 ms'])
+    expect(container.textContent).toContain('Self-reported five-minute aggregates')
+    await render('8')
+    expect(values()).toEqual(['0 req/min', '—', '—'])
+    expect(container.textContent).not.toContain('120.5')
+    await render('9')
+    expect(container.textContent).toContain('Current metrics are unavailable')
+    expect(values()).toEqual([])
+    expect(container.textContent).not.toContain('82.1 ms')
   })
 
   it('reports connection and mutation errors without leaking diagnostics', async () => {

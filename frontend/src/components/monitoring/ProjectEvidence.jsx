@@ -4,6 +4,7 @@ import { Button } from '../ui/Button'
 import { Card, CardHeader, CardContent } from '../ui/Card'
 import { Table } from '../ui/Table'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
+import { incidentSourceLabel } from '../../utils/incidentSource'
 
 function evidenceSummary(packet) {
   if (packet.mode !== 'observed') return 'Live evidence could not be collected for this project.'
@@ -25,7 +26,7 @@ function EvidenceResults({ packet }) {
     {deployment.failure_reason && <p className="text-sm text-amber-200">{deployment.failure_reason}</p>}
     <Table label="Firing alert evidence" columns={[{ key: 'name', header: 'Alert' }, { key: 'severity', header: 'Severity' }, { key: 'service', header: 'Service' }]} data={packet.alerts.items || []} emptyMessage={packet.alerts.mode === 'prometheus' ? 'No firing alerts observed.' : 'Alert evidence unavailable.'} />
     <Table label="Log evidence metadata" columns={[{ key: 'timestamp', header: 'Timestamp' }, { key: 'severity', header: 'Severity' }, { key: 'service', header: 'Service' }, { key: 'pod', header: 'Pod' }]} data={packet.logs.items || []} emptyMessage={packet.logs.mode === 'loki' ? 'No error lines in the sampled logs.' : 'Log evidence unavailable.'} />
-    <Table label="Recent incident evidence" columns={[{ key: 'title', header: 'Recorded incident' }, { key: 'status', header: 'Status' }, { key: 'severity', header: 'Severity' }]} data={packet.incidents || []} emptyMessage="No recent incident records." />
+    <Table label="Recent incident evidence" columns={[{ key: 'title', header: 'Recorded incident' }, { key: 'source', header: 'Source', render: incidentSourceLabel }, { key: 'status', header: 'Status' }, { key: 'severity', header: 'Severity' }]} data={packet.incidents || []} emptyMessage="No recent incident records." />
     {packet.observed_at && <p className="text-xs text-slate-400">Collected at {new Date(packet.observed_at).toLocaleString()}. Raw log messages are not included.</p>}
   </div>
 }

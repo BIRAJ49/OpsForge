@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends, Path, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from sqlalchemy.orm import Session
 
 from app.schemas.incident import IncidentOut
-from app.services import project_alert_incident_service
+from app.services import external_alert_incident_service, project_alert_incident_service
 from app.services.audit_service import record_audit
 
 from app.core.database import get_db
@@ -95,6 +95,26 @@ def project_incidents(
     )
 
 
+def _incident_response(db, request, user, incident, created, *, action, message):
+    if created:
+        ip, user_agent = request_meta(request)
+        record_audit(
+            db,
+            user_id=user.id,
+            action=action,
+            resource_type="incident",
+            resource_id=incident.id,
+            ip_address=ip,
+            user_agent=user_agent,
+        )
+        db.commit()
+    return success_response(
+        message,
+        IncidentOut.model_validate(incident).model_dump(),
+        201 if created else 200,
+    )
+
+
 @router.post(
     "/projects/{project_id}/alerts/{alert_id}/incident",
     responses={
@@ -114,20 +134,69 @@ def record_alert_incident(
     incident, created = project_alert_incident_service.record_alert_incident(
         db, project, alert_id
     )
-    if created:
-        ip, user_agent = request_meta(request)
-        record_audit(
-            db,
-            user_id=current_user.id,
-            action="Record firing project alert",
-            resource_type="incident",
-            resource_id=incident.id,
-            ip_address=ip,
-            user_agent=user_agent,
-        )
-        db.commit()
-    return success_response(
-        "Project alert incident recorded",
-        IncidentOut.model_validate(incident).model_dump(),
-        201 if created else 200,
+    return _incident_response(
+        db,
+        request,
+        current_user,
+        incident,
+        created,
+        action="Record firing project alert",
+        message="Project alert incident recorded",
     )
+
+
+EXTERNAL_ALERTS_PATH = "/projects/{project_id}/external-alerts"
+
+
+@router.get(
+    EXTERNAL_ALERTS_PATH,
+    responses={
+        401: {"description": "Authentication required"},
+        404: {"description": "Project not found"},
+    },
+)
+def external_project_alerts(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    project = project_for_user(project_id, db, current_user)
+    response = success_response(
+        "External project alerts loaded",
+        external_alert_incident_service.alerts(db, project),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.post(
+    EXTERNAL_ALERTS_PATH + "/{alert_id}/incident",
+    responses={
+        401: {"description": "Authentication required"},
+        403: {"description": "Project owner required"},
+        404: {"description": "Project or external alert observation not found"},
+        409: {"description": "Fresh external telemetry required"},
+    },
+)
+def record_external_alert_incident(
+    project_id: int,
+    request: Request,
+    alert_id: str = Path(pattern=r"^[a-f0-9]{64}$"),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    project = project_for_user(project_id, db, current_user)
+    if project.owner_id != current_user.id:
+        raise HTTPException(403, "Only the project owner can record external alerts")
+    incident, created = external_alert_incident_service.record(db, project, alert_id)
+    response = _incident_response(
+        db,
+        request,
+        current_user,
+        incident,
+        created,
+        action="Record self-reported external alert",
+        message="External alert incident recorded",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response

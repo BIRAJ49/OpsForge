@@ -29,6 +29,7 @@ const GitOps = lazy(() => import('./pages/GitOps'))
 const Kubernetes = lazy(() => import('./pages/Kubernetes'))
 const Monitoring = lazy(() => import('./pages/Monitoring'))
 const Logs = lazy(() => import('./pages/Logs'))
+const ExternalProjectLogs = lazy(() => import('./pages/ExternalProjectLogs'))
 const Incidents = lazy(() => import('./pages/Incidents'))
 const HealingActions = lazy(() => import('./pages/HealingActions'))
 const OpsMindPage = lazy(() => import('./features/chatbot/ChatbotPage'))
@@ -78,6 +79,7 @@ function routeTitle(pathname) {
   if (pathname.startsWith('/result/')) return 'Project result'
   if (/^\/app\/projects\/[^/]+\/analysis$/.test(pathname)) return 'Project analysis'
   if (/^\/app\/projects\/[^/]+\/github\/push$/.test(pathname)) return 'Push to GitHub'
+  if (pathname.startsWith('/app/logs/external/')) return 'External project logs'
   if (pathname.startsWith('/app/generated-files/')) return 'Generated file'
   return null
 }
@@ -223,6 +225,7 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
           <Route path="/app/kubernetes" element={<ProtectedRoute user={user} userOnly><Kubernetes /></ProtectedRoute>} />
           <Route path="/app/monitoring" element={<ProtectedRoute user={user} userOnly><Monitoring user={user} /></ProtectedRoute>} />
           <Route path="/app/logs" element={<ProtectedRoute user={user} userOnly><Logs /></ProtectedRoute>} />
+          <Route path="/app/logs/external/:projectId" element={<ProtectedRoute user={user} userOnly><ExternalProjectLogs /></ProtectedRoute>} />
           <Route path="/app/incidents" element={<ProtectedRoute user={user} userOnly><Incidents /></ProtectedRoute>} />
           <Route path="/app/healing-actions" element={<ProtectedRoute user={user} userOnly><HealingActions user={user} /></ProtectedRoute>} />
           <Route path="/app/opsmind" element={<ProtectedRoute user={user} userOnly><OpsMindPage /></ProtectedRoute>} />
