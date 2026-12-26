@@ -11,3 +11,5 @@ OpsForge reads application-level HTTP telemetry separately from cluster and Kube
 - Review scrape volume, cardinality, disk requirements, CPU and retention with the owner before configuring targets or enabling the feature. Prove a known request stream, 5xx response, latency distribution, scrape interruption, idle target and foreign-label isolation in staging before enabling publicly.
 
 The monitoring page displays these series only from the selected project's snapshot. No deployment or scrape configuration is applied by this PR.
+
+Externally deployed projects can optionally use the existing [external reporter HTTP metrics](external-project-http-metrics.md) instead. That path receives self-reported latest aggregates and does not grant OpsForge remote Prometheus access.
