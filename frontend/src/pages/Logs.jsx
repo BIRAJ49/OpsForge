@@ -1,15 +1,10 @@
-import { AlertCircle, Bot, RefreshCw, Search, TerminalSquare } from 'lucide-react'
+import { AlertCircle, Bot, RefreshCw, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { api, apiErrorMessage, unwrap } from '../services/api'
+import LogTerminal from '../components/monitoring/LogTerminal'
+import ProjectPodLogs from '../components/monitoring/ProjectPodLogs'
 import './logs-terminal.css'
-
-const sourceLabels = {
-  loki: 'Loki connected',
-  unavailable: 'Unavailable',
-  loading: 'Loading',
-  not_connected: 'Not connected',
-}
 
 const filterClass = 'h-11 w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-slate-100 focus:border-cyan-400'
 
@@ -20,6 +15,7 @@ function emptyLogMessage(mode) {
 }
 
 export default function Logs() {
+  const [source, setSource] = useState('loki')
   const [rows, setRows] = useState([])
   const [services, setServices] = useState([])
   const [namespaces, setNamespaces] = useState(null)
@@ -59,7 +55,7 @@ export default function Logs() {
   }, [])
 
   useEffect(() => {
-    if (!namespaces || !namespace) return
+    if (source !== 'loki' || !namespaces || !namespace) return
     let active = true
 
     async function loadServices() {
@@ -74,10 +70,10 @@ export default function Logs() {
     }
     void loadServices()
     return () => { active = false }
-  }, [namespace, namespaces])
+  }, [source, namespace, namespaces])
 
   useEffect(() => {
-    if (!namespaces || !namespace) return
+    if (source !== 'loki' || !namespaces || !namespace) return
     let active = true
 
     async function loadLogs() {
@@ -112,7 +108,19 @@ export default function Logs() {
     }
     void loadLogs()
     return () => { active = false }
-  }, [filters, namespace, namespaces, refreshKey])
+  }, [source, filters, namespace, namespaces, refreshKey])
+
+  function changeNamespace(event) {
+    setFilters(value => ({ ...value, namespace: event.target.value, service: '' }))
+  }
+
+  const namespacePicker = <select aria-label="Namespace" value={namespace} disabled={!namespaces?.length} onChange={changeNamespace} className={filterClass}>
+    {!namespaces?.length && <option value="">No isolated project</option>}
+    {namespaces?.map((name) => {
+      const project = projects.find(item => item.namespace === name)
+      return <option key={name} value={name}>{project?.name || name}</option>
+    })}
+  </select>
 
   return (
     <div className="min-w-0">
@@ -123,11 +131,19 @@ export default function Logs() {
         </div>
         <div className="page-actions">
           <ButtonLink to={selectedProject ? `/app/opsmind?project=${selectedProject.id}&source=logs` : "/app/opsmind?source=logs"} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
-          <Button variant="secondary" icon={RefreshCw} loading={loading} onClick={() => setRefreshKey((value) => value + 1)}>Refresh</Button>
+          <Button variant="secondary" icon={RefreshCw} loading={source === 'loki' && loading} onClick={() => setRefreshKey((value) => value + 1)}>Refresh</Button>
         </div>
       </header>
 
-      <div className="space-y-4">
+      <div className="page-actions justify-start mb-4" role="group" aria-label="Log source">
+        <Button variant={source === 'loki' ? 'primary' : 'secondary'} aria-pressed={source === 'loki'} onClick={() => setSource('loki')}>Loki logs</Button>
+        <Button variant={source === 'kubernetes' ? 'primary' : 'secondary'} aria-pressed={source === 'kubernetes'} onClick={() => setSource('kubernetes')}>Pod logs</Button>
+      </div>
+      {source === 'kubernetes' && <div className="space-y-4">
+        <div className="max-w-md">{namespacePicker}</div>
+        {selectedProject?.id ? <ProjectPodLogs key={`${selectedProject.id}:${refreshKey}`} projectId={selectedProject.id} namespace={namespace} /> : <p className="text-sm text-slate-400">Select an isolated project to inspect its pod logs.</p>}
+      </div>}
+      {source === 'loki' && <div className="space-y-4">
         {meta.error || error ? (
           <output className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -139,10 +155,7 @@ export default function Logs() {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
             <input aria-label="Search logs" value={filters.search} onChange={(event) => setFilters((value) => ({ ...value, search: event.target.value }))} className={`${filterClass} pl-10`} placeholder="Search logs" />
           </label>
-          <select aria-label="Namespace" value={namespace} disabled={!namespaces?.length} onChange={(event) => setFilters((value) => ({ ...value, namespace: event.target.value, service: '' }))} className={filterClass}>
-            {!namespaces?.length && <option value="">No isolated project</option>}
-            {namespaces?.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          {namespacePicker}
           <select aria-label="Service" value={filters.service} onChange={(event) => setFilters((value) => ({ ...value, service: event.target.value }))} className={filterClass}>
             <option value="">All services</option>
             {services.map((service) => <option key={service} value={service}>{service}</option>)}
@@ -155,45 +168,8 @@ export default function Logs() {
             <option value="CRITICAL">Critical</option>
           </select>
         </div>
-        <section className="logs-terminal" aria-label="Project log terminal">
-          <div className="logs-terminal-header">
-            <div className="logs-terminal-namespace">
-              <TerminalSquare size={18} aria-hidden="true" />
-              <span>{namespace || 'No isolated project'}</span>
-            </div>
-            <div className="logs-terminal-status">
-              <span className="logs-terminal-source" data-mode={meta.mode}>{sourceLabels[meta.mode] || meta.mode}</span>
-              <span>{rows.length} {rows.length === 1 ? 'line' : 'lines'} loaded</span>
-            </div>
-          </div>
-          <div className="logs-terminal-viewport" role="region" aria-label="Log output" aria-busy={loading}>
-            {loading ? (
-              <output className="logs-terminal-state">Loading logs…</output>
-            ) : rows.length ? (
-              <ul className="logs-terminal-lines">
-                {rows.map((log, index) => {
-                  const level = (log.severity || 'unknown').toLowerCase()
-                  return (
-                    <li key={`${log.timestamp}-${log.service}-${index}`} className="logs-terminal-line">
-                      <div className="logs-terminal-context">
-                        <time dateTime={log.timestamp}>{log.timestamp}</time>
-                        <span className="logs-terminal-level" data-level={level}>[{level.toUpperCase()}]</span>
-                        <span className="logs-terminal-service">
-                          {log.service}
-                          {log.pod && <span className="logs-terminal-pod">{log.pod}</span>}
-                        </span>
-                      </div>
-                      <pre className="logs-terminal-message">{log.message}</pre>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <output className="logs-terminal-state">{emptyLogMessage(meta.mode)}</output>
-            )}
-          </div>
-        </section>
-      </div>
+        <LogTerminal namespace={namespace} mode={meta.mode} rows={rows} loading={loading} emptyMessage={emptyLogMessage(meta.mode)} />
+      </div>}
     </div>
   )
 }
