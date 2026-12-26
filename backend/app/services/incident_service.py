@@ -8,6 +8,7 @@ from app.models.incident import Incident
 from app.models.project import Project
 from app.models.user import User, UserRole
 from app.schemas.incident import IncidentCreate, IncidentUpdate
+from app.services.external_alert_incident_service import EXTERNAL_INCIDENT_SOURCE
 from app.services.rule_based_ai_service import analyze_text
 
 
@@ -39,8 +40,18 @@ def create_incident(db: Session, payload: IncidentCreate) -> Incident:
     return incident
 
 
+def guard_external_incident_action(incident: Incident) -> None:
+    if incident.source == EXTERNAL_INCIDENT_SOURCE:
+        raise HTTPException(
+            409, "Self-reported incidents do not authorize diagnosis or remediation"
+        )
+
+
 def update_incident(incident: Incident, payload: IncidentUpdate) -> Incident:
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    fields = payload.model_dump(exclude_unset=True)
+    if incident.source == EXTERNAL_INCIDENT_SOURCE and "evidence" in fields:
+        raise HTTPException(409, "External alert evidence cannot be edited")
+    for key, value in fields.items():
         setattr(incident, key, value)
     return incident
 
@@ -53,6 +64,7 @@ def resolve_incident(incident: Incident, user: User) -> Incident:
 
 
 def analyze_incident(incident: Incident) -> dict:
+    guard_external_incident_action(incident)
     evidence = "\n".join(
         [incident.title, incident.root_cause_summary or "", incident.evidence or ""]
     )
