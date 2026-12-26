@@ -1,6 +1,6 @@
 # External project monitoring (first slice)
 
-The user-facing **Operations → Monitoring** page accepts snapshots from a project deployed in a different Kubernetes cluster. This is separate from OpsForge's platform monitoring and its existing managed Argo/Prometheus integration. A reporter connection does not register a cluster for GitOps or grant OpsForge permissions to deploy, inspect secrets, read logs, or heal workloads.
+The user-facing **Operations → Monitoring** page accepts snapshots from a project deployed in a different Kubernetes cluster. This is separate from OpsForge's platform monitoring and its existing managed Argo/Prometheus integration. A reporter connection does not register a cluster for GitOps or grant OpsForge permissions to deploy, inspect secrets, read logs, or heal workloads. Owners can separately opt in to receive a bounded, self-reported log tail.
 
 ## Connection and reporting
 
@@ -28,7 +28,31 @@ The user-facing **Operations → Monitoring** page accepts snapshots from a proj
 - POST `/api/monitoring/external/{project_id}/snapshots` accepts the project's separate bearer credential and at most 2048 bytes of numeric-only JSON. Example contract (illustrative values only): `{"pod_count":3,"ready_pods":2,"container_restarts":4,"cpu_cores":0.25,"memory_mib":128.5}`. CPU and memory are optional; all observations must be finite, nonnegative and bounded. The server timestamps receipt; the reporter cannot supply labels, timestamps, log text, a target URL, or another project's identity.
 - A cryptographically random token is stored only as a SHA-256 digest and returned with no-store headers. Rotation/revocation invalidates the prior credential and clears the old snapshot; disabled monitoring and inactive/unverified owners cannot submit. Tokens cannot read the API or use deployment actions. Credential changes are audited without credentials. The reporter enforces HTTPS with normal certificate verification and refuses redirects.
 - The database retains one fixed-size latest snapshot per project. An atomic conditional write enforces a minimum 30-second interval; `429` indicates a report was too frequent or the connection changed concurrently. There is no new external telemetry storage service.
-- External reports are **self-reported**: a valid token proves possession of that project's credential, not the identity or state of a remote cluster. Never combine these readings with trusted Argo health, platform metrics, automatic incident creation, or healing verification. This first slice does not provide historical trend charts, external logs, external HTTP metrics, remote GitOps, or automated collector deployment. Those need separate implementation and live acceptance.
+- External reports are **self-reported**: a valid token proves possession of that project's credential, not the identity or state of a remote cluster. Never combine these readings with trusted Argo health, platform metrics, automatic incident creation, or healing verification. This first slice does not provide historical trend charts, historical log search, external HTTP metrics, remote GitOps, or automated collector deployment. Those need separate implementation and live acceptance.
+
+## Optional external log reporting
+
+Select **External logs** on the connected project's Monitoring card, then explicitly enable log sharing. The owner must opt in after every token rotation. The same write-only telemetry token may submit a log tail; it cannot read log content. Administrative access follows existing project access rules, but only the owner can enable or disable sharing.
+
+Use the existing reporter command with these additional arguments:
+
+```sh
+python3 scripts/report-project-telemetry.py \
+  --api-base https://opsforge.birajadhikari49.com.np/api \
+  --project-id PROJECT_ID \
+  --context YOUR_READ_ONLY_CONTEXT \
+  --namespace YOUR_PROJECT_NAMESPACE \
+  --log-pod YOUR_POD_NAME \
+  --log-container YOUR_CONTAINER_NAME \
+  --log-minutes 15
+```
+
+Set the token using the same environment variable described above. The log mode sends only a selected pod/container tail; invoke the metric mode separately. Grant only namespace-scoped `get` on pods and `get` on pods/log for the approved workload. Optional `--previous` selects the previous container instance; optional `--log-minutes` accepts 5, 15 or 60. Nothing is installed or scheduled automatically.
+
+- The log-report endpoint is POST `/api/monitoring/external/{project_id}/logs`. Each report has a pod, container, optional previous/truncated flags, and up to 50 timestamped messages of at most 1,000 characters, bounded by a 24 KiB request. Timestamps must be timezone-aware, no more than 65 minutes old or 5 minutes ahead of the server. The collector asks Kubernetes for at most 12 KiB and marks incomplete tails.
+- Log sharing is disabled by default. The independent minimum reporting interval is 30 seconds. The viewer hides the tail after five minutes without a report. Only one latest redacted tail is stored per project; a new report overwrites it. Disable, rotate or revoke to clear the tail. Staleness alone does not physically delete stored data, and backups or database history may retain prior snapshots according to their own retention policies. This is not a guaranteed storage TTL.
+- The reporter and server both apply best-effort whole-message secret redaction, including detected multiline private keys. Arbitrary sensitive data can evade redaction. Never enable sharing for workloads that log secrets, personal information or regulated data; avoid sending raw sensitive data at the source.
+- No live streaming, historical storage, full namespace scraping, new logging infrastructure, automatic healing or verified incident evidence is provided. The reporter is self-reported and the latest tail is not a trusted cluster-health signal.
 
 ## Acceptance before production
 

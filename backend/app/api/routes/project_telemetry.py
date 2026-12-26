@@ -9,13 +9,21 @@ from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
 from app.core.permissions import bearer_scheme, get_current_user, project_for_user
 from app.core.response import success_response
+from app.schemas.external_project_logs import ExternalLogReport
 from app.schemas.project_telemetry import ExternalTelemetry
+from app.services import external_project_logs_service as logs_service
 from app.services import project_telemetry_connection_service as service
 from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/monitoring", tags=["project telemetry"])
 CONNECTION_PATH = "/projects/{project_id}/external-connection"
 BODY_LIMIT = 2048
+LOG_BODY_LIMIT = 24 * 1024
+LOG_PATH = "/projects/{project_id}/external-logs"
+LOG_REPORT_SCHEMA = ExternalLogReport.model_json_schema()
+LOG_REPORT_SCHEMA["properties"]["rows"]["items"] = LOG_REPORT_SCHEMA.pop("$defs")[
+    "ExternalLogLine"
+]
 AUTH_ERRORS = {401: {"description": "Authentication required"}}
 OWNER_ERRORS = {
     **AUTH_ERRORS,
@@ -96,16 +104,16 @@ def revoke_connection(
     return _no_store("External telemetry connection revoked")
 
 
-async def _read_snapshot(request: Request) -> ExternalTelemetry:
+async def _read_report(request: Request, model, limit: int):
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > BODY_LIMIT:
-            raise HTTPException(413, "Telemetry snapshot too large")
+        if len(body) + len(chunk) > limit:
+            raise HTTPException(413, "External report too large")
         body.extend(chunk)
     try:
-        return ExternalTelemetry.model_validate_json(body)
+        return model.model_validate_json(body)
     except ValidationError:
-        raise HTTPException(422, "Invalid telemetry snapshot") from None
+        raise HTTPException(422, "Invalid external report") from None
 
 
 @router.post(
@@ -128,8 +136,78 @@ async def receive_snapshot(
 ):
     if credentials is None:
         raise HTTPException(401, "Telemetry credential required")
-    snapshot = await _read_snapshot(request)
+    snapshot = await _read_report(request, ExternalTelemetry, BODY_LIMIT)
     await run_in_threadpool(
         service.receive, db, project_id, credentials.credentials, snapshot
     )
     return _no_store("External telemetry snapshot accepted")
+
+
+@router.get(LOG_PATH, responses=OWNER_ERRORS)
+def external_log_status(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    project = project_for_user(project_id, db, current_user)
+    return _no_store("External logs loaded", logs_service.status(db, project))
+
+
+def _change_log_sharing(db, project_id, user, enabled):
+    project = _owner_project(db, project_id, user)
+    logs_service.set_enabled(db, project, enabled)
+    record_audit(
+        db,
+        user_id=user.id,
+        action="external_logs_enable" if enabled else "external_logs_disable",
+        resource_type="project",
+        resource_id=project_id,
+    )
+    db.commit()
+    return _no_store("External log sharing updated", logs_service.status(db, project))
+
+
+LOG_OWNER_ERRORS = {**OWNER_ERRORS, 409: {"description": "Connection required"}}
+
+
+@router.post(LOG_PATH, responses=LOG_OWNER_ERRORS)
+def enable_external_logs(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return _change_log_sharing(db, project_id, current_user, True)
+
+
+@router.delete(LOG_PATH, responses=LOG_OWNER_ERRORS)
+def disable_external_logs(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return _change_log_sharing(db, project_id, current_user, False)
+
+
+@router.post(
+    "/external/{project_id}/logs",
+    responses={**INGEST_ERRORS, 403: {"description": "Log sharing disabled"}},
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": LOG_REPORT_SCHEMA}},
+        }
+    },
+)
+async def receive_external_logs(
+    project_id: int,
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+):
+    if credentials is None:
+        raise HTTPException(401, "Telemetry credential required")
+    report = await _read_report(request, ExternalLogReport, LOG_BODY_LIMIT)
+    await run_in_threadpool(
+        logs_service.receive, db, project_id, credentials.credentials, report
+    )
+    return _no_store("External log tail accepted")
