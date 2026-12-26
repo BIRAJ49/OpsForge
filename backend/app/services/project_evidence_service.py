@@ -102,6 +102,7 @@ def _incidents(db: Session, project_id: int) -> list[dict]:
             "id": incident.id,
             "title": public_telemetry(incident.title)[:160],
             "severity": incident.severity,
+            "source": incident.source,
             "status": incident.status,
             "created_at": incident.created_at.isoformat(),
         }

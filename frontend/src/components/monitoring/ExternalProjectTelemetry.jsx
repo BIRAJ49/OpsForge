@@ -20,12 +20,23 @@ function measurement(value, unit) {
 }
 
 function ReportMetrics({ snapshot }) {
-  return <StatStrip label="External project metrics">
-    <DashboardMetric label="Ready pods" value={`${snapshot.ready_pods}/${snapshot.pod_count}`} />
-    <DashboardMetric label="Container restarts" value={snapshot.container_restarts} />
-    <DashboardMetric label="CPU usage" value={measurement(snapshot.cpu_cores, ' cores')} />
-    <DashboardMetric label="Memory usage" value={measurement(snapshot.memory_mib, ' MiB')} />
-  </StatStrip>
+  return <>
+    <StatStrip label="External project metrics">
+      <DashboardMetric label="Ready pods" value={`${snapshot.ready_pods}/${snapshot.pod_count}`} />
+      <DashboardMetric label="Container restarts" value={snapshot.container_restarts} />
+      <DashboardMetric label="CPU usage" value={measurement(snapshot.cpu_cores, ' cores')} />
+      <DashboardMetric label="Memory usage" value={measurement(snapshot.memory_mib, ' MiB')} />
+    </StatStrip>
+    <section aria-label="External application HTTP metrics" className="space-y-2">
+      <h3 className="text-sm font-semibold">External application HTTP metrics</h3>
+      <StatStrip label="External HTTP readings">
+        <DashboardMetric label="HTTP requests" value={measurement(snapshot.requests_per_minute, ' req/min')} />
+        <DashboardMetric label="HTTP 5xx error rate" value={measurement(snapshot.error_rate_percent, '%')} />
+        <DashboardMetric label="HTTP p95 latency" value={measurement(snapshot.p95_latency_ms, ' ms')} />
+      </StatStrip>
+      <p className="text-xs text-slate-400">Self-reported five-minute aggregates from an approved instrumented workload. — indicates an unavailable measurement, not zero.</p>
+    </section>
+  </>
 }
 
 function Credential({ token, projectId, onDismiss }) {

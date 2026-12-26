@@ -137,13 +137,23 @@ def collect(context, namespace):
     except (subprocess.SubprocessError, KeyError, ValueError, InvalidOperation):
         # Metrics API access/availability is optional; pod observations are still useful.
         pass
-    return {
+    report = {
         "pod_count": len(pods),
         "ready_pods": sum(is_ready(pod) for pod in pods),
         "container_restarts": sum(restart_count(pod) for pod in pods),
         "cpu_cores": cpu,
         "memory_mib": memory,
     }
+    port = os.environ.get("OPSFORGE_HTTP_PROMETHEUS_PORT")
+    if port is not None:
+        from urllib.request import ProxyHandler
+
+        from project_http_metrics import collect_http_metrics
+
+        # The local Prometheus query must not use proxies or forward the reporter token.
+        opener = build_opener(ProxyHandler({}), NoRedirect())
+        report.update(collect_http_metrics(port, namespace, opener))
+    return report
 
 
 def serialize(report):
