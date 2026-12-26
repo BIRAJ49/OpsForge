@@ -19,6 +19,7 @@ from app.schemas.healing_action import (
     HealingAnalyzeRequest,
 )
 from app.services.audit_service import record_audit
+from app.services.incident_service import get_incident, guard_external_incident_action
 from app.services.healing_service import (
     analyze,
     approve_action,
@@ -28,14 +29,27 @@ from app.services.healing_service import (
 
 router = APIRouter(prefix="/healing", tags=["healing"])
 ACTION_NOT_FOUND = "Healing action not found"
+INCIDENT_ERRORS = {
+    404: {"description": "Incident not found"},
+    409: {"description": "Incident cannot authorize healing"},
+}
 
 
-@router.post("/analyze")
+def _check_incident_scope(db, user, payload):
+    if payload.incident_id is not None:
+        incident = get_incident(db, payload.incident_id, user)
+        guard_external_incident_action(incident)
+        if payload.project_id is not None and incident.project_id != payload.project_id:
+            raise HTTPException(409, "Incident belongs to a different project")
+
+
+@router.post("/analyze", responses=INCIDENT_ERRORS)
 def analyze_signal(
     payload: HealingAnalyzeRequest,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    _check_incident_scope(db, current_user, payload)
     return success_response("Healing analysis complete", analyze(payload.signal))
 
 
@@ -60,7 +74,7 @@ def list_actions(db: Session = Depends(get_db), current_user=Depends(get_current
     )
 
 
-@router.post("/actions")
+@router.post("/actions", responses=INCIDENT_ERRORS)
 def create_action(
     payload: HealingActionRequest,
     request: Request,
@@ -69,6 +83,7 @@ def create_action(
 ):
     if payload.project_id:
         project_for_user(payload.project_id, db, current_user)
+    _check_incident_scope(db, current_user, payload)
     action = request_action(db, current_user, payload)
     ip, ua = request_meta(request)
     record_audit(
