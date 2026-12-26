@@ -76,7 +76,7 @@ def latency(current_user=Depends(require_admin)):
     return success_response("Latency loaded", monitoring_service.metric("latency"))
 
 
-@router.get("/alerts")
+@router.get("/alerts", responses={503: {"description": "Live alerts unavailable"}})
 def alerts(current_user=Depends(require_admin)):
     return success_response("Alerts loaded", monitoring_service.alerts())
 
