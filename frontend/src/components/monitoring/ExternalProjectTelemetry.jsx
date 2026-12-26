@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader } from '../ui/Card'
 import { DashboardMetric, StatStrip } from '../ui/DashboardPanels'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { usePollingSnapshot } from './usePollingSnapshot'
+import ExternalProjectHistory from './ExternalProjectHistory'
 
 const stateLabels = {
   loading: 'Loading',
@@ -80,7 +81,7 @@ export default function ExternalProjectTelemetry({ projectId }) {
     }
   }
 
-  return <section aria-label="External project monitoring">
+  return <section aria-label="External project monitoring" className="space-y-4">
     <Card>
       <CardHeader title="External deployment monitoring" description="Receive workload metrics from your own cluster, separately from OpsForge-managed deployments." action={<output className="text-sm">{stateLabels[mode] || stateLabels.unavailable}</output>} />
       <CardContent className="space-y-4">
@@ -97,5 +98,6 @@ export default function ExternalProjectTelemetry({ projectId }) {
         {token && <Credential token={token} projectId={projectId} onDismiss={() => setToken('')} />}
       </CardContent>
     </Card>
+    {(connected || mode === 'disabled') && <ExternalProjectHistory key={`${projectId}:${revision}`} projectId={projectId} />}
   </section>
 }
