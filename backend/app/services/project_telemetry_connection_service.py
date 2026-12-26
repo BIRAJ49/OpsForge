@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.project import Project
 from app.models.project_telemetry import ProjectTelemetryConnection
 from app.schemas.project_telemetry import ExternalTelemetry
+from app.services import project_telemetry_history as history
 
 MIN_INTERVAL = timedelta(seconds=30)
 STALE_AFTER = timedelta(minutes=2)
@@ -82,7 +83,7 @@ def status(db: Session, project: Project) -> dict:
         **base,
         "mode": mode,
         "received_at": received_at.isoformat(),
-        "snapshot": connection.snapshot,
+        "snapshot": history.latest_snapshot(connection.snapshot),
     }
 
 
@@ -108,19 +109,25 @@ def receive(
 ) -> None:
     digest = authorize_reporter(db, project_id, token)
     now = datetime.now(UTC)
-    # Conditional write prevents concurrent submissions or a rotated credential
-    # from overwriting the newest observation. One fixed-size row per project.
+    conditions = (
+        ProjectTelemetryConnection.token_digest == digest,
+        or_(
+            ProjectTelemetryConnection.received_at.is_(None),
+            ProjectTelemetryConnection.received_at <= now - MIN_INTERVAL,
+        ),
+    )
+    # Reject ineligible reports before serializing history. Lock and refresh the
+    # eligible row so concurrent owner toggles cannot be overwritten.
+    connection = history.lock_connection(db, project_id, *conditions)
+    if connection is None:
+        raise HTTPException(
+            429, "Telemetry not accepted", headers={"Retry-After": "30"}
+        )
+    stored = history.capture(connection.snapshot, snapshot.model_dump(), now)
     result = db.execute(
         update(ProjectTelemetryConnection)
-        .where(
-            ProjectTelemetryConnection.project_id == project_id,
-            ProjectTelemetryConnection.token_digest == digest,
-            or_(
-                ProjectTelemetryConnection.received_at.is_(None),
-                ProjectTelemetryConnection.received_at <= now - MIN_INTERVAL,
-            ),
-        )
-        .values(received_at=now, snapshot=snapshot.model_dump())
+        .where(ProjectTelemetryConnection.project_id == project_id, *conditions)
+        .values(received_at=now, snapshot=stored)
         .execution_options(synchronize_session=False)
     )
     if result.rowcount != 1:
