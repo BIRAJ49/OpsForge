@@ -57,45 +57,22 @@ def _prometheus_get(path: str, params: dict[str, Any]) -> dict:
     return payload["data"]
 
 
-def _query_value(query: str) -> float:
+def _query_value(query: str) -> float | None:
     data = _prometheus_get("/api/v1/query", {"query": query})
     result = data.get("result") or []
+    if len(result) > 1:
+        raise ValueError("Expected one aggregate metric")
     if not result:
-        return 0.0
-    return float(result[0]["value"][1])
+        return None
+    value = float(result[0]["value"][1])
+    return round(value, 2) if isfinite(value) else None
 
 
 def _query_range(metric_name: str, query: str) -> dict:
-    now = datetime.now(UTC)
-    start = now - timedelta(minutes=30)
-    try:
-        data = _prometheus_get(
-            "/api/v1/query_range",
-            {
-                "query": query,
-                "start": start.timestamp(),
-                "end": now.timestamp(),
-                "step": "5m",
-            },
-        )
-        result = data.get("result") or []
-        values = result[0].get("values", []) if result else []
-        return {
-            "metric": metric_name,
-            "mode": "prometheus",
-            "data": [
-                {
-                    "timestamp": datetime.fromtimestamp(
-                        float(timestamp), UTC
-                    ).isoformat(),
-                    "value": round(float(value), 2),
-                }
-                for timestamp, value in values
-            ],
-        }
-    except Exception as exc:
-        log_failure("Prometheus query failed", exc)
-        return _mock_metric(metric_name)
+    return {
+        "metric": metric_name,
+        **_scoped_range(query, datetime.now(UTC), step="5m"),
+    }
 
 
 PROMETHEUS_QUERIES = {
@@ -108,10 +85,41 @@ PROMETHEUS_QUERIES = {
 }
 
 
+SUMMARY_METRICS = {
+    "cpu_usage": "cpu",
+    "memory_usage": "memory",
+    "request_rate": "request-rate",
+    "error_rate": "error-rate",
+    "api_latency_ms": "latency",
+    "pod_restarts": "restarts",
+}
+
+
+def _monitoring_mode() -> str:
+    if settings.MONITORING_MODE == "prometheus":
+        return "prometheus"
+    if settings.MONITORING_MODE == "mock" and settings.APP_ENV in {
+        "development",
+        "test",
+    }:
+        return "mock"
+    return "disabled"
+
+
+def _missing_overview(mode: str) -> dict:
+    return {
+        "mode": mode,
+        **dict.fromkeys(SUMMARY_METRICS),
+        "active_alerts": None,
+        "service_health": [],
+    }
+
+
 def overview() -> dict:
-    if settings.MONITORING_MODE != "prometheus":
+    mode = _monitoring_mode()
+    if mode == "mock":
         return {
-            "mode": "mock",
+            "mode": mode,
             "cpu_usage": 63,
             "memory_usage": 71,
             "request_rate": 0,
@@ -121,46 +129,47 @@ def overview() -> dict:
             "active_alerts": 0,
             "service_health": [],
         }
+    if mode == "disabled":
+        return _missing_overview(mode)
     try:
-        return {
-            "mode": "prometheus",
-            "cpu_usage": round(_query_value(PROMETHEUS_QUERIES["cpu"]), 2),
-            "memory_usage": round(_query_value(PROMETHEUS_QUERIES["memory"]), 2),
-            "request_rate": round(_query_value(PROMETHEUS_QUERIES["request-rate"]), 2),
-            "error_rate": round(_query_value(PROMETHEUS_QUERIES["error-rate"]), 2),
-            "api_latency_ms": round(_query_value(PROMETHEUS_QUERIES["latency"]), 2),
-            "pod_restarts": round(_query_value(PROMETHEUS_QUERIES["restarts"]), 2),
-            "active_alerts": len(alerts()),
-            "service_health": [],
+        summary = {
+            field: _query_value(PROMETHEUS_QUERIES[metric_name])
+            for field, metric_name in SUMMARY_METRICS.items()
         }
     except Exception as exc:
         log_failure("Prometheus query failed", exc)
-        return {**overview_mock(), "mode": "mock_fallback"}
+        return _missing_overview("unavailable")
 
-
-def overview_mock() -> dict:
+    try:
+        alert_count = len(alerts())
+    except HTTPException:
+        alert_count = None
     return {
-        "cpu_usage": 63,
-        "memory_usage": 71,
-        "request_rate": 0,
-        "error_rate": 0,
-        "api_latency_ms": 0,
-        "pod_restarts": 4,
-        "active_alerts": 0,
+        "mode": "prometheus"
+        if any(v is not None for v in summary.values())
+        else "empty",
+        **summary,
+        "active_alerts": alert_count,
         "service_health": [],
     }
 
 
 def metric(metric_name: str) -> dict:
+    mode = _monitoring_mode()
     query = PROMETHEUS_QUERIES.get(metric_name)
-    if settings.MONITORING_MODE != "prometheus" or not query:
+    if mode == "mock" and query:
         return _mock_metric(metric_name)
+    if mode == "disabled" or not query:
+        return {"metric": metric_name, "mode": "disabled", "data": []}
     return _query_range(metric_name, query)
 
 
 def alerts() -> list[dict]:
-    if settings.MONITORING_MODE != "prometheus":
+    mode = _monitoring_mode()
+    if mode == "mock":
         return []
+    if mode == "disabled":
+        raise HTTPException(503, "Live alerts unavailable")
     try:
         data = _prometheus_get("/api/v1/alerts", {})
         return [
@@ -179,7 +188,7 @@ def alerts() -> list[dict]:
         ]
     except Exception as exc:
         log_failure("Prometheus query failed", exc)
-        return []
+        raise HTTPException(503, "Live alerts unavailable") from None
 
 
 def _project_queries(namespace: str) -> dict[str, str]:
@@ -218,7 +227,7 @@ def _metrics_mode(metrics: dict) -> str:
     return "unavailable"
 
 
-def _scoped_range(query: str, now: datetime) -> dict:
+def _scoped_range(query: str, now: datetime, step: str = "2m") -> dict:
     try:
         data = _prometheus_get(
             "/api/v1/query_range",
@@ -226,7 +235,7 @@ def _scoped_range(query: str, now: datetime) -> dict:
                 "query": query,
                 "start": (now - timedelta(minutes=30)).timestamp(),
                 "end": now.timestamp(),
-                "step": "2m",
+                "step": step,
             },
         )
         results = data.get("result") or []
@@ -246,7 +255,7 @@ def _scoped_range(query: str, now: datetime) -> dict:
                 )
         return {"mode": "prometheus" if points else "empty", "data": points}
     except Exception as exc:
-        log_failure("Project metrics unavailable", exc)
+        log_failure("Prometheus range unavailable", exc)
         return {"mode": "unavailable", "data": []}
 
 

@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
 import { Card, CardHeader, CardContent } from '../ui/Card'
 import { DataSource } from '../ui/DashboardPanels'
 import { StatusBadge } from '../ui/StatusBadge'
 import { Table } from '../ui/Table'
-import { api, unwrap } from '../../services/api'
+import { usePollingSnapshot } from './usePollingSnapshot'
 
 const podColumns = [
   { key: 'name', header: 'Pod' },
@@ -27,38 +26,8 @@ function emptyWorkloads(mode, noun) {
   return `No ${noun} reported in this project namespace.`
 }
 
-function useWorkloadSnapshot(projectId, reload) {
-  const [snapshot, setSnapshot] = useState(null)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    let running = false
-
-    async function load() {
-      if (running) return
-      running = true
-      try {
-        const next = unwrap(await api.get(`/monitoring/projects/${projectId}/workloads`, { signal: controller.signal }))
-        if (!controller.signal.aborted) setSnapshot(next)
-      } catch {
-        if (!controller.signal.aborted) setSnapshot({ mode: 'unavailable' })
-      } finally {
-        running = false
-      }
-    }
-
-    void load()
-    const timer = window.setInterval(load, 30_000)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-    }
-  }, [projectId, reload])
-  return snapshot
-}
-
 export default function ProjectWorkloads({ projectId, reload }) {
-  const snapshot = useWorkloadSnapshot(projectId, reload)
+  const [snapshot] = usePollingSnapshot(`/monitoring/projects/${projectId}/workloads`, reload)
   const mode = snapshot?.mode || 'loading'
   const pods = snapshot?.pods || []
   const controllers = snapshot?.controllers || []

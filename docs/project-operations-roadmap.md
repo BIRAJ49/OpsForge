@@ -49,3 +49,7 @@ Basic CPU, memory, restart, firing-alert and scoped log APIs are implemented in 
 ## Staging acceptance gate
 
 Use an approved disposable repository and staging target. Validate repository registration, image build, Argo CD reconciliation, actual healthy resources, a deliberately failing deployment, alert/log visibility, Git-based rollback and isolation from another project. Run the browser flows and integration tests on the packaged release. Review resource requirements and expected cloud costs before provisioning or changing any running environment. Do not promote to production until the gate passes.
+
+## External project monitoring — reporter connection
+
+A separate external reporter connection supports snapshots from a user's deployed Kubernetes namespace without requiring OpsForge to hold their kubeconfig or remote cluster permissions. Owner-managed write-only credentials, a bounded latest-snapshot API, stale status and a separate Monitoring card are described in [External project monitoring](external-project-monitoring.md). Reports are self-reported and cannot authorize remediation; external history, logs, trusted remote GitOps, and automated installation remain separate slices. The reporter connection is independent of the managed-cluster Prometheus path and does not activate new infrastructure.

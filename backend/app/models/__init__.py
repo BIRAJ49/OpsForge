@@ -18,6 +18,7 @@ from app.models.project_analysis import (
     UploadStatus,
     UploadType,
 )
+from app.models.project_telemetry import ProjectTelemetryConnection
 from app.models.refresh_token import RefreshToken
 from app.models.security_scan import SecurityScan
 from app.models.user import User, UserRole
@@ -37,6 +38,7 @@ __all__ = [
     "Integration",
     "PasswordResetToken",
     "Project",
+    "ProjectTelemetryConnection",
     "UploadedProject",
     "ProjectAnalysis",
     "AnalysisFileSummary",

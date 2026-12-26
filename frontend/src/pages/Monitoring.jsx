@@ -36,8 +36,9 @@ function ClusterMonitoring() {
   const [data, setData] = useState([])
   const [overview, setOverview] = useState(null)
   const [source, setSource] = useState('loading')
+  const [seriesModes, setSeriesModes] = useState({})
   const reduceMotion = useReducedMotion()
-  const stateFor = key => chartState(source, data.some(point => point[key] != null))
+  const stateFor = key => chartState(seriesModes[key] || source, data.some(point => point[key] != null))
 
   useEffect(() => {
     async function loadMonitoring() {
@@ -54,7 +55,9 @@ function ClusterMonitoring() {
         const series = [cpu, memory, requests, errors, latency].map(unwrap)
         setOverview(summary)
         setSource(series.find((item) => /mock|sample|fallback/i.test(item?.mode || ''))?.mode || summary?.mode || 'api')
-        setData(mergeMetricSeries(Object.fromEntries(['cpu', 'memory', 'requests', 'errors', 'latency'].map((key, index) => [key, series[index]?.data]))))
+        const keys = ['cpu', 'memory', 'requests', 'errors', 'latency']
+        setSeriesModes(Object.fromEntries(keys.map((key, index) => [key, series[index]?.mode])))
+        setData(mergeMetricSeries(Object.fromEntries(keys.map((key, index) => [key, series[index]?.data]))))
       } catch {
         setData([])
         setSource('unavailable')
@@ -68,7 +71,7 @@ function ClusterMonitoring() {
       <header className="page-intro mb-0">
         <div>
           <h2 className="page-title">Cluster overview</h2>
-          <p className="page-description">Platform-wide Prometheus metrics, not the selected project's metrics. Local development can use sample data.</p>
+          <p className="page-description">Platform-wide Prometheus metrics, not the selected project's metrics. Missing or unavailable measurements are shown explicitly.</p>
         </div>
         <div className="page-actions"><DataSource source={source} /><ButtonLink to="/app/opsmind?source=monitoring" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink></div>
       </header>
