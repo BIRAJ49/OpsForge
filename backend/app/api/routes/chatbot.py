@@ -89,6 +89,11 @@ def capabilities(current_user: User = Depends(get_current_user)):
             "live_telemetry": settings.CHATBOT_ENABLED
             and settings.CHATBOT_RUNTIME_ENABLED,
             "stored_operational_context": settings.CHATBOT_ENABLED,
+            "knowledge_enabled": settings.CHATBOT_ENABLED
+            and settings.CHATBOT_KNOWLEDGE_ENABLED,
+            "knowledge_index_configured": settings.CHATBOT_ENABLED
+            and settings.CHATBOT_KNOWLEDGE_ENABLED
+            and bool(settings.CHATBOT_KNOWLEDGE_INDEX_PATH),
             "runtime_requires_verified_application": True,
             "mutations": False,
         },

@@ -55,7 +55,10 @@ describe('independent OpsMind', () => {
       id: 'turn-1', question: 'Explain this configuration.', status: 'completed',
       response: { answer: 'Example explanation.', evidence: [
         { id: 'file', status: 'ok', path: 'Dockerfile' },
-      ], validation_status: 'not_run' },
+        { id: 'kb-1', source_type: 'knowledge', origin: 'approved_knowledge', status: 'ok', name: 'Container runbook', validation: 'documented', license_spdx: 'MIT', source_uri: 'https://example.com/runbook', source_revision: 'v1' },
+        { id: 'kb-2', source_type: 'knowledge', origin: 'approved_knowledge', status: 'ok', name: 'Reference', validation: 'static_only', license_spdx: 'Apache-2.0', source_uri: 'https://example.com/config', source_revision: 'v2' },
+        { id: 'live', origin: 'live', status: 'ok', name: 'Snapshot' },
+      ], evidence_ids: ['kb-1'], validation_status: 'not_run' },
     })
     await render('/app/opsmind?project=12&file=33')
     expect(container.querySelectorAll('select')[0].value).toBe('12')
@@ -71,7 +74,22 @@ describe('independent OpsMind', () => {
     }))
     expect(container.textContent).toContain('Example explanation.')
     expect(container.textContent).toContain('not validated')
+    expect(container.textContent).toContain('Approved reference')
+    expect(container.textContent).toContain('Referenced in answer')
+    expect(container.textContent).toContain('Retrieved reference')
+    expect(container.textContent).toContain('Verified live snapshot')
+    expect(container.textContent).toContain('https://example.com/runbook')
     expect(container.querySelectorAll('select')[0].disabled).toBe(true)
+  })
+
+  it('reports an enabled knowledge feature without a configured index', async () => {
+    vi.spyOn(chatbotApi, 'capabilities').mockResolvedValue({
+      enabled: true, model_configured: true, knowledge_enabled: true, knowledge_index_configured: false,
+    })
+    vi.spyOn(chatbotApi, 'list').mockResolvedValue([])
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { data: [] } })
+    await render()
+    expect(container.textContent).toContain('Knowledge retrieval is enabled, but no approved index is configured.')
   })
 
   function mockEnabled(saved = []) {

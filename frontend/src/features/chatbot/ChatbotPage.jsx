@@ -20,7 +20,14 @@ const SOURCES = {
 const LIVE_SOURCES = new Set(['ci', 'gitops', 'kubernetes', 'monitoring', 'logs'])
 const RECORD_SOURCES = new Set(['ci', 'deployments', 'incidents', 'security'])
 
-function Evidence({ items = [] }) {
+function evidenceLabel(item) {
+  if (item.status !== 'ok') return item.status.replaceAll('_', ' ')
+  if (item.origin === 'live') return 'Verified live snapshot'
+  if (item.origin === 'approved_knowledge') return 'Approved reference'
+  return 'Stored context'
+}
+
+function Evidence({ items = [], referenced = [] }) {
   if (items.length === 0) return null
   return (
     <details className="chatbot-evidence">
@@ -29,7 +36,12 @@ function Evidence({ items = [] }) {
         {items.map(item => (
           <li key={item.id}>
             <span>{item.path || item.name || item.source_type}</span>
-            <span className="chatbot-muted">{item.status === 'ok' ? (item.origin === 'live' ? 'Verified live snapshot' : 'Stored context') : item.status.replaceAll('_', ' ')}</span>
+            <span className="chatbot-muted">{evidenceLabel(item)}</span>
+            {item.source_type === 'knowledge' && item.status === 'ok' && <>
+              <span className="chatbot-muted">{referenced.includes(item.id) ? 'Referenced in answer' : 'Retrieved reference'} · {item.validation?.replaceAll('_', ' ')} · {item.license_spdx}</span>
+              <span className="chatbot-muted" style={{ overflowWrap: 'anywhere' }}>{item.source_uri}</span>
+              <span className="chatbot-muted" style={{ overflowWrap: 'anywhere' }}>Revision: {item.source_revision}</span>
+            </>}
             {item.record_ids?.length > 0 && <span className="chatbot-muted">Record IDs: {item.record_ids.join(', ')}</span>}
             {item.window_start && item.window_end && <span className="chatbot-muted">Window: {new Date(item.window_start).toLocaleString()} – {new Date(item.window_end).toLocaleString()}</span>}
             {item.reason && <span className="chatbot-muted">{item.reason}</span>}
@@ -219,6 +231,7 @@ export default function ChatbotPage() {
           {!caps.model_configured && (
             <p className="chatbot-notice" role="status">OpsMind inference is not configured. Evidence summaries remain available; AI diagnosis is unavailable.</p>
           )}
+          {caps.knowledge_enabled && !caps.knowledge_index_configured && <p className="chatbot-notice" role="status">Knowledge retrieval is enabled, but no approved index is configured.</p>}
           <div className="chatbot-workspace">
             <aside className="chatbot-history" aria-label="Conversation history">
               <Button variant="secondary" icon={Plus} onClick={reset} disabled={pending}>New conversation</Button>
@@ -284,7 +297,7 @@ export default function ChatbotPage() {
                         <p>{turn.response.answer}</p>
                         <p className="chatbot-muted">{turn.status === 'degraded' ? 'Limited response' : 'AI-generated suggestion'} · not validated</p>
                         {turn.response.missing_evidence?.length > 0 && <p className="chatbot-muted">Missing evidence: {turn.response.missing_evidence.join('; ')}</p>}
-                        <Evidence items={turn.response.evidence}/>
+                        <Evidence items={turn.response.evidence} referenced={turn.response.evidence_ids}/>
                       </> : <p className="chatbot-muted">{turn.status === 'running' ? 'Answer pending. Reopen this conversation to refresh.' : 'This turn was interrupted. Send a new message to retry.'}</p>}
                     </div>
                   </div>

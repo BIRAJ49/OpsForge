@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     # Independent chatbot configuration. No external provider fallback.
     CHATBOT_ENABLED: bool = False
     CHATBOT_RUNTIME_ENABLED: bool = False
+    CHATBOT_KNOWLEDGE_ENABLED: bool = False
+    CHATBOT_KNOWLEDGE_INDEX_PATH: str = ""
+    CHATBOT_KNOWLEDGE_TOP_K: int = Field(default=3, ge=1, le=4)
     CHATBOT_RUNTIME_BUDGET_SECONDS: int = Field(default=10, ge=2, le=20)
     CHATBOT_MODEL_BASE_URL: str = ""
     CHATBOT_MODEL_NAME: str = ""

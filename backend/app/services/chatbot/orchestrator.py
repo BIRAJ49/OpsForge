@@ -3,6 +3,7 @@
 from app.schemas.chatbot import ContextRequest
 from app.services.chatbot import inference
 from app.services.chatbot.context import collect_context
+from app.services.chatbot.knowledge.retrieval import retrieve
 from app.services.chatbot.tools.runtime import collect_runtime
 from app.services.chatbot.tools.ci import collect_ci
 
@@ -63,6 +64,14 @@ def answer_question(
         for metadata, _ in extra
         if metadata["status"] != "ok"
     ]
+    knowledge_refs, knowledge_context = retrieve(question)
+    evidence.extend(knowledge_refs)
+    context.extend(knowledge_context)
+    missing.extend(
+        f"Approved knowledge: {item['reason']}"
+        for item in knowledge_refs
+        if item["status"] != "ok"
+    )
     result = inference.get_answer(question, context, history)
     if result is not None:
         return {
@@ -89,6 +98,12 @@ def answer_question(
                 "File content was withheld because it is sensitive, too large, or contains possible secrets."
             )
     observations.extend(_describe(details) for _, details in extra)
+    observations.extend(
+        f"Approved reference: {item['name']} ({item['validation']}, revision {item['source_revision']})."
+        if item["status"] == "ok"
+        else f"Approved knowledge: {item['reason']}."
+        for item in knowledge_refs
+    )
     observations.append(
         "The OpsMind model is unavailable or returned an invalid response. "
         "These are evidence summaries only; no fix, deployment or validation was executed."

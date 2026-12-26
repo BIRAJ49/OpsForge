@@ -111,3 +111,27 @@ guarantee. Static checked configurations are not independently verified
 deployment repairs. The offline tooling is locally tested with synthetic
 fixtures. Actual dataset import counts measure review candidates, not
 approved documents, trained weights or deployment readiness.
+
+## Phase 3B — runtime retrieval configuration
+
+After operator review and local evaluation, configure an approved index
+through the independently disabled flags:
+
+```dotenv
+CHATBOT_ENABLED=true
+CHATBOT_KNOWLEDGE_ENABLED=true
+CHATBOT_KNOWLEDGE_INDEX_PATH=/path/to/read-only/knowledge-v001.sqlite
+CHATBOT_KNOWLEDGE_TOP_K=3
+```
+
+Provide the chatbot model endpoint separately. The configured path is
+operator-only and is never exposed to clients. Only the redacted user
+question is used for local retrieval; private project files, history and
+telemetry are not indexed or sent to a retrieval service. Bounded excerpts
+enter the model context as untrusted reference material, not evidence of
+a live project. Conversation evidence contains only provenance, validation
+state, content hashes and index version; raw retrieved excerpts are not
+persisted in the evidence. Answers may include excerpts under existing
+privacy and retention controls. The UI distinguishes retrieved and cited
+references, verified live context and stored records. Unavailable or empty
+retrieval is shown explicitly and no operational action is executed.
