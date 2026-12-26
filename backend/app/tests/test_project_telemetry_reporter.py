@@ -153,3 +153,57 @@ def test_send_posts_only_numeric_snapshot_with_bearer(monkeypatch):
     assert request.get_header("Authorization") == "Bearer example-token"
     assert loads(request.data) == body
     assert opener.open.call_args.kwargs["timeout"] == 10
+
+
+def test_log_tail_checks_scope_and_redacts_before_transmission(monkeypatch):
+    monkeypatch.setattr(reporter, "kubectl", Mock(return_value=pod("api", True, 0)))
+    output = Mock(
+        return_value=(
+            b"2026-12-26T01:00:00Z normal\n"
+            b"2026-12-26T01:00:01Z Authorization: secret-value\n"
+            b"-----BEGIN PRIVATE KEY-----\n"
+            b"2026-12-26T01:00:02Z sensitive-body\n"
+            b"2026-12-26T01:00:03Z -----END PRIVATE KEY-----\n"
+            b"2026-12-26T01:00:04Z ready\n"
+        )
+    )
+    monkeypatch.setattr(reporter, "kubectl_output", output)
+    result = reporter.collect_logs("cluster", "checkout", "api", "app", True, 5)
+    assert result["previous"] is True
+    assert result["truncated"] is True
+    assert [row["message"] for row in result["rows"]] == [
+        "normal",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "ready",
+    ]
+    assert output.call_args.args[:2] == ("cluster", "checkout")
+    assert "--previous=true" in output.call_args.args[2]
+    assert "--tail=50" in output.call_args.args[2]
+    assert "--since=5m" in output.call_args.args[2]
+    assert reporter.endpoint("https://example.com/api", 7, "logs").endswith("/7/logs")
+
+
+@pytest.mark.parametrize(
+    "source", [pod("other", True, 0), pod("api", True, 0, namespace="foreign")]
+)
+def test_log_tail_rejects_foreign_sources(monkeypatch, source):
+    monkeypatch.setattr(reporter, "kubectl", Mock(return_value=source))
+    output = Mock()
+    monkeypatch.setattr(reporter, "kubectl_output", output)
+    with pytest.raises(ValueError, match="source"):
+        reporter.collect_logs("cluster", "checkout", "api", "app")
+    output.assert_not_called()
+
+
+def test_log_tail_clips_long_rows_and_rejects_oversize_output(monkeypatch):
+    monkeypatch.setattr(reporter, "kubectl", Mock(return_value=pod("api", True, 0)))
+    output = Mock(return_value=b"2026-12-26T01:00:00Z " + b"x" * 1500)
+    monkeypatch.setattr(reporter, "kubectl_output", output)
+    report = reporter.collect_logs("cluster", "checkout", "api", "app")
+    assert report["truncated"]
+    assert len(report["rows"][0]["message"]) == 1000
+    output.return_value = b"x" * (reporter.LOG_BYTES * 2 + 1)
+    with pytest.raises(ValueError, match="limit"):
+        reporter.collect_logs("cluster", "checkout", "api", "app")

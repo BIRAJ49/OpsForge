@@ -22,7 +22,7 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _lock_project(db: Session, project: Project) -> None:
+def lock_project(db: Session, project: Project) -> None:
     # Serialize rotation and revocation, including first-time credential issuance.
     db.execute(
         select(Project.id).where(Project.id == project.id).with_for_update()
@@ -32,7 +32,7 @@ def _lock_project(db: Session, project: Project) -> None:
 def rotate(db: Session, project: Project) -> str:
     if not project.monitoring_enabled:
         raise HTTPException(409, "Project monitoring is disabled")
-    _lock_project(db, project)
+    lock_project(db, project)
     token = secrets.token_urlsafe(32)
     connection = db.get(ProjectTelemetryConnection, project.id)
     if connection is None:
@@ -41,19 +41,22 @@ def rotate(db: Session, project: Project) -> str:
     connection.token_digest = _digest(token)
     connection.received_at = None
     connection.snapshot = None
+    connection.logs_enabled = False
+    connection.logs_received_at = None
+    connection.log_snapshot = None
     db.flush()
     return token
 
 
 def revoke(db: Session, project: Project) -> None:
-    _lock_project(db, project)
+    lock_project(db, project)
     connection = db.get(ProjectTelemetryConnection, project.id)
     if connection is not None:
         db.delete(connection)
         db.flush()
 
 
-def _utc(value: datetime) -> datetime:
+def as_utc(value: datetime) -> datetime:
     # SQLite returns naive timestamps; all stored observations are UTC.
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
@@ -73,7 +76,7 @@ def status(db: Session, project: Project) -> dict:
         return base
     if connection.received_at is None:
         return {**base, "mode": "awaiting_data"}
-    received_at = _utc(connection.received_at)
+    received_at = as_utc(connection.received_at)
     mode = "stale" if datetime.now(UTC) - received_at >= STALE_AFTER else "live"
     return {
         **base,
@@ -83,7 +86,7 @@ def status(db: Session, project: Project) -> dict:
     }
 
 
-def _authorize(db: Session, project_id: int, token: str) -> str:
+def authorize_reporter(db: Session, project_id: int, token: str) -> str:
     if len(token) != TOKEN_LENGTH:
         raise HTTPException(401, INVALID_CREDENTIAL)
     digest = _digest(token)
@@ -103,7 +106,7 @@ def _authorize(db: Session, project_id: int, token: str) -> str:
 def receive(
     db: Session, project_id: int, token: str, snapshot: ExternalTelemetry
 ) -> None:
-    digest = _authorize(db, project_id, token)
+    digest = authorize_reporter(db, project_id, token)
     now = datetime.now(UTC)
     # Conditional write prevents concurrent submissions or a rotated credential
     # from overwriting the newest observation. One fixed-size row per project.

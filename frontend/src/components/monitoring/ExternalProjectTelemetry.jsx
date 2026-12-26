@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button } from '../ui/Button'
+import { Button, ButtonLink } from '../ui/Button'
 import { Card, CardContent, CardHeader } from '../ui/Card'
 import { DashboardMetric, StatStrip } from '../ui/DashboardPanels'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
@@ -60,7 +60,7 @@ export default function ExternalProjectTelemetry({ projectId }) {
   const canConnect = connected || mode === 'not_connected'
 
   async function changeCredential(revoke) {
-    if (connected && !window.confirm(revoke ? 'Revoke this reporter and remove its last snapshot?' : 'Rotate the credential? The old reporter will stop working.')) return
+    if (connected && !window.confirm(revoke ? 'Revoke this reporter and remove its last metrics and log snapshots?' : 'Rotate the credential? The old reporter will stop working and log sharing must be enabled again.')) return
     setBusy(true)
     setToken('')
     setError('')
@@ -92,6 +92,7 @@ export default function ExternalProjectTelemetry({ projectId }) {
         {canConnect && <div className="flex flex-wrap gap-2">
           <Button disabled={busy} onClick={() => changeCredential(false)}>{connected ? 'Rotate reporter token' : 'Connect external reporter'}</Button>
           {connected && <Button variant="secondary" disabled={busy} onClick={() => changeCredential(true)}>Revoke reporter</Button>}
+          {connected && <ButtonLink variant="secondary" to={`/app/logs/external/${projectId}`}>External logs</ButtonLink>}
         </div>}
         {token && <Credential token={token} projectId={projectId} onDismiss={() => setToken('')} />}
       </CardContent>

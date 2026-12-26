@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ExternalProjectTelemetry from '../src/components/monitoring/ExternalProjectTelemetry'
 import { api } from '../src/services/api'
@@ -25,7 +26,7 @@ describe('external project telemetry', () => {
   })
 
   async function render(projectId = '7') {
-    await act(async () => root.render(createElement(ExternalProjectTelemetry, { key: projectId, projectId })))
+    await act(async () => root.render(createElement(MemoryRouter, null, createElement(ExternalProjectTelemetry, { key: projectId, projectId }))))
   }
 
   async function click(text) {
@@ -75,6 +76,7 @@ describe('external project telemetry', () => {
     })
     await render()
     expect(container.textContent).toContain('Receiving reports')
+    expect(container.querySelector('a').getAttribute('href')).toBe('/app/logs/external/7')
     expect(container.textContent).toContain('2/3')
     expect(container.textContent).toContain('0.3 cores')
     expect(container.textContent).toContain('200 MiB')
