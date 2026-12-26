@@ -62,7 +62,8 @@
   content: '';
 }
 
-.logs-terminal-source[data-mode="loki"] {
+.logs-terminal-source[data-mode="loki"],
+.logs-terminal-source[data-mode="kubernetes"] {
   color: #8ce0b8;
 }
 

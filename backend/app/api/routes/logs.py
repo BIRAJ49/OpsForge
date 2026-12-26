@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -6,7 +8,8 @@ from app.core.permissions import get_current_user, namespaces_for_user, project_
 from app.core.response import success_response
 from app.models.project import Project
 from app.models.user import UserRole
-from app.services import logs_service
+from app.schemas.project_logs import PodLogQuery
+from app.services import logs_service, project_pod_logs_service
 from app.services.namespace_service import verify_project_namespace
 
 router = APIRouter(prefix="/logs", tags=["logs"])
@@ -113,3 +116,40 @@ def search(
             allow_mock=current_user.role == UserRole.ADMIN,
         ),
     )
+
+
+POD_LOG_RESPONSES = {
+    401: {"description": "Authentication required"},
+    403: {"description": "Access denied"},
+    404: {"description": "Project, pod or container not found"},
+    422: {"description": "Invalid log selection"},
+}
+
+
+@router.get("/projects/{project_id}/targets", responses=POD_LOG_RESPONSES)
+def project_log_targets(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    project = project_for_user(project_id, db, current_user)
+    response = success_response(
+        "Project log targets loaded", project_pod_logs_service.targets(project)
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/projects/{project_id}/pod", responses=POD_LOG_RESPONSES)
+def project_pod_logs(
+    project_id: int,
+    query: Annotated[PodLogQuery, Query()],
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    project = project_for_user(project_id, db, current_user)
+    response = success_response(
+        "Project pod log tail loaded", project_pod_logs_service.pod_logs(project, query)
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
