@@ -20,6 +20,7 @@ from app.services.chatbot.context import conversation_scope, redact, resolve_sco
 from app.services.chatbot.inference import model_configured
 from app.services.chatbot.orchestrator import answer_question
 from app.services.chatbot.tools.operations import collect_records
+from app.services.chatbot.tools.external import collect_external
 from app.services.chatbot.tools.ci import resolve_ci_access
 
 router = APIRouter(tags=["OpsMind"])
@@ -201,13 +202,21 @@ def get_turn(
 def _operational_inputs(db, project, current_user, context):
     if context.source == "ci":
         return None, resolve_ci_access(db, project, current_user)
+    if context.source == "diagnosis":
+        incident = collect_records(db, project, "incidents", context.record_id)
+        if context.record_id is not None and incident[0]["status"] != "ok":
+            raise HTTPException(404, "Operational record not found")
+        return [
+            incident,
+            *collect_external(db, project, context.lookback_minutes),
+        ], None
     if context.source in {"deployments", "incidents", "security"}:
         records = collect_records(db, project, context.source, context.record_id)
         if context.record_id is not None and records[0]["status"] != "ok":
             raise HTTPException(404, "Operational record not found")
-        return records, None
+        return [records], None
     if context.source in {"gitops", "kubernetes", "monitoring", "logs"}:
-        return collect_records(db, project, "deployments"), None
+        return [collect_records(db, project, "deployments")], None
     return None, None
 
 

@@ -93,6 +93,7 @@ describe('external logs', () => {
     await render()
     expect(container.textContent).toContain('Connect an external reporter')
     expect(container.querySelector('a[href="/app/monitoring"]')).toBeTruthy()
+    expect(container.querySelector('a[href="/app/opsmind?project=7&source=diagnosis"]')).toBeTruthy()
     get.mockResolvedValue(data('monitoring_disabled'))
     await render('8')
     expect(container.textContent).toContain('Project monitoring is disabled')

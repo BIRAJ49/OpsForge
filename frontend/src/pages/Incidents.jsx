@@ -95,7 +95,7 @@ export default function Incidents() {
       <header className="page-intro mb-0">
         <div><h1 className="page-title">Incidents</h1>
           <p className="page-description">Review incidents, request rollbacks, and track resolution work.</p></div>
-        {!loadError && !external && selected?.projectId && <ButtonLink to={`/app/opsmind?project=${selected.projectId}&source=incidents&record=${selected.id}`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
+        {!loadError && selected?.projectId && <ButtonLink to={`/app/opsmind?project=${selected.projectId}&source=diagnosis&record=${selected.id}`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
       </header>
 
       {loadError && (

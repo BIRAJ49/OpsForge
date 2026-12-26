@@ -27,6 +27,9 @@ MAX_PODS = 4
 MAX_LIST = 50
 MAX_LOG_LINES = 20
 MAX_RESPONSE = 512_000
+RUNTIME_DISABLED = "Live chatbot evidence is disabled"
+MONITORING_DISABLED = "Monitoring is disabled for this project"
+RUNTIME_UNAVAILABLE = "Live integration unavailable"
 DNS_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$")
 LABEL_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-/]{0,252}$")
 LABEL_VALUE = re.compile(r"^[A-Za-z0-9_.-]{0,63}$")
@@ -442,15 +445,13 @@ def collect_runtime(project, source, minutes):
     if project is None:
         return _record(source, project, "unavailable", reason="Select a project")
     if not settings.CHATBOT_RUNTIME_ENABLED:
-        return _record(
-            source, project, "unavailable", reason="Live chatbot evidence is disabled"
-        )
+        return _record(source, project, "unavailable", reason=RUNTIME_DISABLED)
     if source in {"monitoring", "logs"} and not project.monitoring_enabled:
         return _record(
             source,
             project,
             "unavailable",
-            reason="Monitoring is disabled for this project",
+            reason=MONITORING_DISABLED,
         )
     deadline = monotonic() + settings.CHATBOT_RUNTIME_BUDGET_SECONDS
     try:
@@ -490,20 +491,10 @@ def collect_runtime(project, source, minutes):
                 },
                 reason="Inventory incomplete" if partial else None,
             )
-        if source == "monitoring":
-            details, more_partial = _metrics(namespace, pods, minutes, deadline)
-        elif source == "logs":
-            details, more_partial = _logs(namespace, pods, minutes, deadline)
-        else:
+        if source not in {"monitoring", "logs"}:
             raise ScopeUnavailable("Unsupported live evidence source")
-        partial = partial or more_partial
-        return _record(
-            source,
-            project,
-            "partial" if partial else "ok",
-            minutes=minutes,
-            details=details,
-            reason="Only verified available samples are shown" if partial else None,
+        return _scoped_source(
+            project, source, namespace, pods, minutes, partial, deadline
         )
     except ScopeUnavailable as exc:
         return _record(source, project, "unavailable", reason=str(exc), minutes=minutes)
@@ -513,6 +504,63 @@ def collect_runtime(project, source, minutes):
             source,
             project,
             "unavailable",
-            reason="Live integration unavailable",
+            reason=RUNTIME_UNAVAILABLE,
             minutes=minutes,
         )
+
+
+def _scoped_source(project, source, namespace, pods, minutes, partial, deadline):
+    try:
+        collector = _metrics if source == "monitoring" else _logs
+        details, incomplete = collector(namespace, pods, minutes, deadline)
+        return _record(
+            source,
+            project,
+            "partial" if partial or incomplete else "ok",
+            minutes=minutes,
+            details=details,
+            reason="Only verified available samples are shown"
+            if partial or incomplete
+            else None,
+        )
+    except ScopeUnavailable as exc:
+        return _record(source, project, "unavailable", reason=str(exc), minutes=minutes)
+    except Exception:
+        return _record(
+            source,
+            project,
+            "unavailable",
+            reason=RUNTIME_UNAVAILABLE,
+            minutes=minutes,
+        )
+
+
+def _diagnosis_unavailable(project, minutes, reason):
+    return [
+        _record(source, project, "unavailable", minutes=minutes, reason=reason)
+        for source in ("monitoring", "logs")
+    ]
+
+
+def collect_runtime_diagnosis(project, minutes):
+    """Reuse one verified inventory and a single runtime budget for both sources."""
+    if not settings.CHATBOT_RUNTIME_ENABLED:
+        return _diagnosis_unavailable(project, minutes, RUNTIME_DISABLED)
+    if not project.monitoring_enabled:
+        return _diagnosis_unavailable(project, minutes, MONITORING_DISABLED)
+    deadline = monotonic() + settings.CHATBOT_RUNTIME_BUDGET_SECONDS
+    try:
+        app_name, namespace, application = _read_application(project, deadline)
+        _, pods, partial = _inventory(app_name, namespace, application, deadline)
+    except ScopeUnavailable as exc:
+        return _diagnosis_unavailable(project, minutes, str(exc))
+    except Exception:
+        return _diagnosis_unavailable(project, minutes, RUNTIME_UNAVAILABLE)
+    # Reserve part of the remaining budget for logs even when Prometheus is slow.
+    metric_deadline = (monotonic() + deadline) / 2
+    return [
+        _scoped_source(
+            project, "monitoring", namespace, pods, minutes, partial, metric_deadline
+        ),
+        _scoped_source(project, "logs", namespace, pods, minutes, partial, deadline),
+    ]

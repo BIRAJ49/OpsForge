@@ -73,7 +73,7 @@ function ClusterMonitoring() {
           <h2 className="page-title">Cluster overview</h2>
           <p className="page-description">Platform-wide Prometheus metrics, not the selected project's metrics. Missing or unavailable measurements are shown explicitly.</p>
         </div>
-        <div className="page-actions"><DataSource source={source} /><ButtonLink to="/app/opsmind?source=monitoring" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink></div>
+        <div className="page-actions"><DataSource source={source} /><ButtonLink to="/app/opsmind?source=diagnosis" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink></div>
       </header>
       <StatStrip label="Cluster summary" loading={source === 'loading'}>
         {[

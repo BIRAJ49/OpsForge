@@ -65,6 +65,7 @@ function ProjectLogs({ projectId }) {
     <div className="flex flex-wrap items-center gap-2">
       <ButtonLink to="/app/logs" variant="secondary">All logs</ButtonLink>
       <ButtonLink to="/app/monitoring" variant="secondary">Monitoring</ButtonLink>
+      <ButtonLink to={`/app/opsmind?project=${projectId}&source=diagnosis`} variant="secondary">Ask OpsMind</ButtonLink>
     </div>
     <Card>
       <CardHeader title="External project logs" description={status?.project_name || `Project #${projectId}`} action={<Button variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button>} />
