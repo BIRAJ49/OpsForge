@@ -426,15 +426,15 @@ def test_pipeline_cli_and_evaluation_errors(tmp_path, capsys):
 
     doc = document()
     source = write_rows(tmp_path / "raw.jsonl", [doc.model_dump(mode="json")])
-    candidates = tmp_path / "candidates.jsonl"
-    index = tmp_path / "index.sqlite"
+    candidates = tmp_path / "knowledge.review.jsonl"
+    index = tmp_path / "knowledge.sqlite"
     reviews = write_rows(tmp_path / "reviews.jsonl", [approval(doc)])
     questions = write_rows(
         tmp_path / "queries.jsonl",
         [{"query": "CrashLoopBackOff", "expected_document_ids": ["crash"]}],
     )
-    for name, args in (
-        ("prepare", ["--input", str(source), "--output", str(candidates)]),
+    for name, args, report_name in (
+        ("prepare", ["--input", str(source)], "prepare.report.json"),
         (
             "build",
             [
@@ -442,16 +442,18 @@ def test_pipeline_cli_and_evaluation_errors(tmp_path, capsys):
                 str(candidates),
                 "--approvals",
                 str(reviews),
-                "--index",
-                str(index),
             ],
+            "build.report.json",
         ),
-        ("evaluate", ["--index", str(index), "--queries", str(questions)]),
+        (
+            "evaluate",
+            ["--index", str(index), "--queries", str(questions)],
+            "retrieval-eval.report.json",
+        ),
     ):
-        report = tmp_path / f"{name}.json"
-        pipeline.main([name, *args, "--report", str(report)])
-        assert report.exists()
-        assert json.loads(capsys.readouterr().out)
+        report = tmp_path / report_name
+        pipeline.main([name, *args])
+        assert json.loads(report.read_text()) == json.loads(capsys.readouterr().out)
     for invalid in ([], [{"query": "CrashLoopBackOff"}], [{"query": 123}]):
         write_rows(questions, invalid)
         with pytest.raises(ValueError):
@@ -510,18 +512,9 @@ def test_finalized_release_import_and_heldout_exclusion(tmp_path, capsys):
     release = tmp_path / "release"
     release.mkdir()
     meta, notice, artifact = _release_fixture(release)
-    candidates = tmp_path / "review.jsonl"
-    report = tmp_path / "report.json"
-    main(
-        [
-            "--release-dir",
-            str(release),
-            "--output",
-            str(candidates),
-            "--report",
-            str(report),
-        ]
-    )
+    candidates = tmp_path / "configuration.review.jsonl"
+    report = tmp_path / "configuration.report.json"
+    main(["--release-dir", str(release)])
     result = json.loads(report.read_text())
     assert json.loads(capsys.readouterr().out) == result
     assert result["review_candidates"] == result["joined_artifact_rows"] == 1
@@ -672,3 +665,32 @@ def test_pem_redaction_handles_multiple_and_unterminated_keys():
         redact(f"before {first} between {second}")
         == "before [REDACTED] between [REDACTED]"
     )
+
+
+def test_cli_rejects_caller_selected_destinations(tmp_path, monkeypatch):
+    from app.services.chatbot.knowledge import pipeline, release_import
+
+    root = tmp_path / "output"
+    root.mkdir(mode=0o700)
+    monkeypatch.setenv("OPSMIND_KNOWLEDGE_OUTPUT_ROOT", str(root.resolve()))
+    protected = tmp_path / "protected.json"
+    protected.write_text("protected")
+    for command, args in (
+        (pipeline.main, ["prepare", "--input", "unused", "--output"]),
+        (pipeline.main, ["prepare", "--input", "unused", "--report"]),
+        (
+            pipeline.main,
+            ["build", "--candidates", "unused", "--approvals", "unused", "--index"],
+        ),
+        (
+            pipeline.main,
+            ["evaluate", "--index", "unused", "--queries", "unused", "--report"],
+        ),
+        (release_import.main, ["--release-dir", "unused", "--output"]),
+        (release_import.main, ["--release-dir", "unused", "--report"]),
+    ):
+        with pytest.raises(SystemExit) as err:
+            command([*args, str(protected)])
+        assert err.value.code == 2
+    assert protected.read_text() == "protected"
+    assert list(root.iterdir()) == []

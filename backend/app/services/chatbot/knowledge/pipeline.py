@@ -111,9 +111,9 @@ def validated_output_path(path):
 
 @contextmanager
 def atomic_output(path, *, replace=False):
-    target = validated_output_path(path)
-    root = target.parent
-    name = target.name
+    root = _operator_output_root()
+    name = _output_name(path, root)
+    target = root / name
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         if target.exists() and not replace:
@@ -477,40 +477,40 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="action", required=True)
     prepare = sub.add_parser("prepare")
     prepare.add_argument("--input", action="append", required=True)
-    prepare.add_argument("--output", required=True)
     prepare.add_argument("--heldout-cases", action="append", default=[])
     build = sub.add_parser("build")
     build.add_argument("--candidates", required=True)
     build.add_argument("--approvals", required=True)
-    build.add_argument("--index", required=True)
     build.add_argument("--heldout-cases", action="append", default=[])
     evaluation = sub.add_parser("evaluate")
     evaluation.add_argument("--index", required=True)
     evaluation.add_argument("--queries", required=True)
     evaluation.add_argument("--top-k", type=int, choices=range(1, 7), default=4)
     for command in (prepare, build, evaluation):
-        command.add_argument("--report", required=True)
         command.add_argument("--replace", action="store_true")
     args = parser.parse_args(argv)
-    validated_output_path(args.report)
+    # Output destinations are fixed by the command, never selected by an argument.
     if args.action == "prepare":
+        report = validated_output_path("prepare.report.json")
         result = prepare_documents(
             args.input,
-            args.output,
+            "knowledge.review.jsonl",
             replace=args.replace,
             heldout_cases=args.heldout_cases,
         )
     elif args.action == "build":
+        report = validated_output_path("build.report.json")
         result = build_index(
             args.candidates,
             args.approvals,
-            args.index,
+            "knowledge.sqlite",
             replace=args.replace,
             heldout_cases=args.heldout_cases,
         )
     else:
+        report = validated_output_path("retrieval-eval.report.json")
         result = evaluate(args.index, args.queries, top_k=args.top_k)
-    write_report(args.report, result, replace=args.replace)
+    write_report(report, result, replace=args.replace)
     print(json.dumps(result, sort_keys=True))
 
 

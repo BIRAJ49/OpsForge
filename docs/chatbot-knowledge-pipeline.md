@@ -23,10 +23,10 @@ exports, approval manifests or index files to Git.
 
 Before running the offline commands, create a dedicated absolute output
 directory owned by the operator and not group/world writable. Configure it
-explicitly; command-line output arguments may be single filenames or
-absolute paths directly inside this directory. Parent traversal, nested
-output paths, and symlinks are rejected. No output directory is created
-from a caller-supplied path. For example:
+explicitly. The commands use fixed output filenames inside this directory;
+CLI arguments select inputs only, never write destinations. Symlink outputs
+are rejected. Use a dedicated directory for each knowledge release or version
+(e.g. a local `knowledge-v001` directory) to retain immutable prior releases. For example:
 
 ```bash
 # Set DATA to a dedicated absolute local directory.
@@ -39,9 +39,8 @@ From `backend/`, point to an existing local, audited release directory:
 
 ```bash
 python -m app.services.chatbot.knowledge.release_import \
-  --release-dir "$RELEASE" \
-  --output "$DATA/configuration.review.jsonl" \
-  --report "$DATA/configuration.report.json"
+  --release-dir "$RELEASE"
+# Outputs: configuration.review.jsonl, configuration.report.json
 ```
 
 The importer joins `artifact-corpus-train.jsonl`, `provenance.jsonl` and
@@ -59,9 +58,8 @@ fields are supported by the separate preparation command:
 
 ```bash
 python -m app.services.chatbot.knowledge.pipeline prepare \
-  --input ../docs/chatbot-knowledge/bootstrap.jsonl \
-  --output "$DATA/runbooks.review.jsonl" \
-  --report "$DATA/runbooks.report.json"
+  --input ../docs/chatbot-knowledge/bootstrap.jsonl
+# Outputs: knowledge.review.jsonl, prepare.report.json
 ```
 
 The five authored bootstrap runbooks are **unapproved drafts**, not proof
@@ -94,14 +92,13 @@ After reviewing candidates, save the approved manifest separately:
 ```bash
 python -m app.services.chatbot.knowledge.pipeline build \
   --candidates "$DATA/configuration.review.jsonl" \
-  --approvals "$DATA/knowledge.approvals.jsonl" \
-  --index "$DATA/knowledge-v001.sqlite" \
-  --report "$DATA/build.report.json"
+  --approvals "$DATA/knowledge.approvals.jsonl"
+# Outputs: knowledge.sqlite, build.report.json
 
 python -m app.services.chatbot.knowledge.pipeline evaluate \
-  --index "$DATA/knowledge-v001.sqlite" \
-  --queries "$DATA/retrieval-eval.jsonl" \
-  --report "$DATA/retrieval-eval.report.json"
+  --index "$DATA/knowledge.sqlite" \
+  --queries "$DATA/retrieval-eval.jsonl"
+# Output: retrieval-eval.report.json
 ```
 
 Evaluation rows have a `query` and `expected_document_ids` list. Metrics
