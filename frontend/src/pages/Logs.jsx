@@ -130,7 +130,7 @@ export default function Logs() {
           <p className="page-description">Live logs from the selected isolated project, with service, severity, and text filters.</p>
         </div>
         <div className="page-actions">
-          <ButtonLink to={selectedProject ? `/app/opsmind?project=${selectedProject.id}&source=logs` : "/app/opsmind?source=logs"} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
+          <ButtonLink to={selectedProject ? `/app/opsmind?project=${selectedProject.id}&source=diagnosis` : "/app/opsmind?source=diagnosis"} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
           <Button variant="secondary" icon={RefreshCw} loading={source === 'loki' && loading} onClick={() => setRefreshKey((value) => value + 1)}>Refresh</Button>
         </div>
       </header>

@@ -102,7 +102,7 @@ describe('external project alerts', () => {
     expect(container.textContent).toContain('unverified external observation')
     expect(container.textContent).not.toContain('Analyze with AI')
     expect(container.textContent).not.toContain('Rollback')
-    expect(container.textContent).not.toContain('Ask OpsMind')
+    expect(container.querySelector('a[href="/app/opsmind?project=7&source=diagnosis&record=83"]')).toBeTruthy()
     await click('Resolve')
     expect(post).toHaveBeenCalledWith('/incidents/83/resolve')
     expect(container.querySelector('#incident-detail .incident-status').textContent).toBe('resolved')

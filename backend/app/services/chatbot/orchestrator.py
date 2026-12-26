@@ -3,7 +3,10 @@
 from app.schemas.chatbot import ContextRequest
 from app.services.chatbot import inference
 from app.services.chatbot.context import collect_context
-from app.services.chatbot.tools.runtime import collect_runtime
+from app.services.chatbot.tools.runtime import (
+    collect_runtime,
+    collect_runtime_diagnosis,
+)
 from app.services.chatbot.tools.ci import collect_ci
 
 LIVE_SOURCES = {"gitops", "kubernetes", "monitoring", "logs"}
@@ -28,6 +31,16 @@ def _describe(entry):
             + ", ".join(entry["series"])
             + "."
         )
+    if entry["source_type"] == "external_metrics":
+        metrics = entry["metrics"]
+        return (
+            f"Self-reported external metrics: {metrics['ready_pods']}/{metrics['pod_count']} "
+            f"ready pods; cumulative container restarts: {metrics['container_restarts']}."
+        )
+    if entry["source_type"] == "external_history":
+        return f"Self-reported metric history: {len(entry['points'])} retained readings; no interpolated samples."
+    if entry["source_type"] == "external_logs":
+        return f"Self-reported external logs: {len(entry['logs'])} bounded lines; no root cause established."
     if entry["source_type"] == "logs":
         return f"{len(entry['logs'])} matching scoped Loki log lines in the bounded window; no root cause was established."
     return f"{name}: {state}."
@@ -39,7 +52,7 @@ def answer_question(
     file,
     history: list[dict],
     request: ContextRequest | None = None,
-    records: tuple[dict, dict] | None = None,
+    records: list[tuple[dict, dict]] | None = None,
     ci_access=None,
 ) -> dict:
     request = request or ContextRequest()
@@ -47,13 +60,13 @@ def answer_question(
     evidence, context = collect_context(
         project, file if request.source == "configuration" else None
     )
-    extra = []
-    if records:
-        extra.append(records)
+    extra = list(records or [])
     if request.source == "ci":
         extra.append(collect_ci(project, ci_access, request.record_id))
     if request.source in LIVE_SOURCES:
         extra.append(collect_runtime(project, request.source, request.lookback_minutes))
+    if request.source == "diagnosis":
+        extra.extend(collect_runtime_diagnosis(project, request.lookback_minutes))
     for metadata, details in extra:
         evidence.append(metadata)
         context.append(details)

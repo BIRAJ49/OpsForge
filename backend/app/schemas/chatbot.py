@@ -32,6 +32,7 @@ class ContextRequest(BaseModel):
         "gitops",
         "kubernetes",
         "monitoring",
+        "diagnosis",
         "logs",
         "incidents",
         "security",
@@ -45,6 +46,7 @@ class ContextRequest(BaseModel):
             "ci",
             "deployments",
             "incidents",
+            "diagnosis",
             "security",
         }:
             raise ValueError("This source does not support a record ID")
