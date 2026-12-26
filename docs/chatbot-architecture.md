@@ -574,3 +574,13 @@ Enable the independent flag CHATBOT_RUNTIME_ENABLED in a reviewed development en
 The UI adds context entry points on generated file preview, Deployments, GitOps, Kubernetes, Monitoring, Logs, Incidents and Security. Pages without an unambiguous project require the user to pick one in chat. Read-only operation is still enforced and no existing deployment/monitoring behavior is replaced.
 
 Next milestone: versioned approved DevOps knowledge retrieval and evaluation, then draft patch generation and deterministic validation. No deployment is undertaken by this patch.
+
+### Phase 3A — offline knowledge foundation
+
+The first Phase 3 delivery implements content-bound provenance/approval,
+finalized artifact-release import with held-out lineage/content protection,
+review-candidate preparation, versioned SQLite FTS5 index construction and
+independent retrieval evaluation. See [knowledge pipeline](chatbot-knowledge-pipeline.md).
+The runtime model and generation APIs remain unchanged until the separate
+retrieval integration. Canonical training-case contracts define independent
+SFT holdouts; actual training export and model evaluation are subsequent work.
