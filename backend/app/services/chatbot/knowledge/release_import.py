@@ -16,6 +16,7 @@ from app.services.chatbot.knowledge.pipeline import (
     prepare_documents,
     read_rows,
     write_report,
+    validated_output_path,
 )
 
 
@@ -156,8 +157,7 @@ def _write_joined_release(release, destination, counts):
 
 def prepare_release(release, output, *, heldout_cases=()):
     """Validate a finalized local release without modifying the source or auto-approving."""
-    release, output = Path(release), Path(output)
-    output.parent.mkdir(parents=True, exist_ok=True)
+    release, output = Path(release), validated_output_path(output)
     counts = Counter()
     with TemporaryDirectory(prefix="opsmind-review-", dir=output.parent) as temporary:
         joined = Path(temporary) / "joined.jsonl"
@@ -178,6 +178,7 @@ def main(argv=None):
     parser.add_argument("--report", required=True)
     parser.add_argument("--heldout-cases", action="append", default=[])
     args = parser.parse_args(argv)
+    validated_output_path(args.report)
     result = prepare_release(
         args.release_dir, args.output, heldout_cases=args.heldout_cases
     )

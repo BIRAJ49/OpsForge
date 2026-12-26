@@ -17,6 +17,11 @@ from app.services.chatbot.knowledge.pipeline import (
 )
 
 
+@pytest.fixture(autouse=True)
+def configure_operator_output_root(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPSMIND_KNOWLEDGE_OUTPUT_ROOT", str(tmp_path.resolve()))
+
+
 def write_rows(path, rows):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     return path
@@ -75,7 +80,8 @@ def approved_index(tmp_path):
     reviews = write_rows(tmp_path / "reviews.jsonl", [approval(doc)])
     index = tmp_path / "index.sqlite"
     report = build_index(candidates, reviews, index)
-    assert report["approved_documents"] == 1 and report["chunks"] == 1
+    assert report["approved_documents"] == 1
+    assert report["chunks"] == 1
     return index, doc, report["index_version"]
 
 
@@ -165,7 +171,8 @@ def test_legacy_candidates_remain_static_and_require_review(tmp_path):
     source = write_rows(tmp_path / "legacy.jsonl", [raw, {**raw, "verification": {}}])
     candidates = tmp_path / "candidates.jsonl"
     result = prepare_documents([source], candidates)
-    assert result["review_candidates"] == 1 and result["invalid_records"] == 1
+    assert result["review_candidates"] == 1
+    assert result["invalid_records"] == 1
     row = json.loads(candidates.read_text())
     assert row["document"]["validation"] == "static_only"
     reviews = write_rows(tmp_path / "reviews.jsonl", [])
@@ -394,7 +401,8 @@ def test_retrieval_is_bounded_and_integrity_checked(tmp_path):
     assert version == report["index_version"]
     refs, context = knowledge_evidence(rows, version)
     assert len(refs) == len(context) == 2
-    assert "content" not in refs[0] and context[0]["content"] == rows[0]["content"]
+    assert "content" not in refs[0]
+    assert context[0]["content"] == rows[0]["content"]
     assert refs[0]["validation_reference"] == doc.validation_reference
     assert search(index, "what is the", 3)[0] == []
     assert (
@@ -590,3 +598,77 @@ def test_release_duplicate_provenance_and_artifact_ids_fail_closed(tmp_path):
     with pytest.raises(ValueError, match="Duplicate artifact ID"):
         prepare_release(tmp_path, output)
     assert not output.exists()
+
+
+def test_output_root_blocks_absolute_traversal_nested_names_and_symlinks(
+    tmp_path, monkeypatch
+):
+    from app.services.chatbot.knowledge.pipeline import write_report
+
+    root = tmp_path / "output"
+    root.mkdir(mode=0o700)
+    monkeypatch.setenv("OPSMIND_KNOWLEDGE_OUTPUT_ROOT", str(root.resolve()))
+    outside = tmp_path / "protected.json"
+    outside.write_text("must not change")
+    for path in (
+        outside,
+        root / ".." / "protected.json",
+        "../protected.json",
+        "nested/report.json",
+        "disallowed name.json",
+    ):
+        with pytest.raises(ValueError):
+            write_report(path, {"unexpected": True}, replace=True)
+    link = root / "link.json"
+    link.symlink_to(outside)
+    with pytest.raises(ValueError, match="symlink"):
+        write_report(link, {"unexpected": True}, replace=True)
+    dangling = root / "dangling.json"
+    dangling.symlink_to(tmp_path / "missing.json")
+    with pytest.raises(ValueError, match="symlink"):
+        write_report(dangling, {"unexpected": True})
+    assert outside.read_text() == "must not change"
+    assert not (tmp_path / "missing.json").exists()
+    write_report("report.json", {"count": 2})
+    assert json.loads((root / "report.json").read_text()) == {"count": 2}
+    assert sorted(p.name for p in root.iterdir()) == [
+        "dangling.json",
+        "link.json",
+        "report.json",
+    ]
+
+
+def test_output_root_must_be_explicit_existing_and_private(tmp_path, monkeypatch):
+    from app.services.chatbot.knowledge.pipeline import write_report
+
+    output = tmp_path / "report.json"
+    monkeypatch.delenv("OPSMIND_KNOWLEDGE_OUTPUT_ROOT", raising=False)
+    with pytest.raises(ValueError, match="Set OPSMIND"):
+        write_report(output, {})
+    monkeypatch.setenv("OPSMIND_KNOWLEDGE_OUTPUT_ROOT", "relative")
+    with pytest.raises(ValueError, match="must be absolute"):
+        write_report(output, {})
+    file = tmp_path / "not-directory"
+    file.write_text("protected")
+    monkeypatch.setenv("OPSMIND_KNOWLEDGE_OUTPUT_ROOT", str(file))
+    with pytest.raises(ValueError, match="must be a directory"):
+        write_report(output, {})
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o777)
+    monkeypatch.setenv("OPSMIND_KNOWLEDGE_OUTPUT_ROOT", str(shared))
+    with pytest.raises(ValueError, match="not group/world writable"):
+        write_report("report.json", {})
+    assert not output.exists()
+
+
+def test_pem_redaction_handles_multiple_and_unterminated_keys():
+    from app.services.chatbot.redaction import redact
+
+    # Fabricated marker payloads, not keys or credentials.
+    first = "-----BEGIN PRIVATE KEY-----\nexample-one\n-----END PRIVATE KEY-----"
+    second = "-----BEGIN RSA PRIVATE KEY-----\nexample-two"
+    assert (
+        redact(f"before {first} between {second}")
+        == "before [REDACTED] between [REDACTED]"
+    )

@@ -21,6 +21,20 @@ exports, approval manifests or index files to Git.
 
 ## Using the finalized release
 
+Before running the offline commands, create a dedicated absolute output
+directory owned by the operator and not group/world writable. Configure it
+explicitly; command-line output arguments may be single filenames or
+absolute paths directly inside this directory. Parent traversal, nested
+output paths, and symlinks are rejected. No output directory is created
+from a caller-supplied path. For example:
+
+```bash
+# Set DATA to a dedicated absolute local directory.
+mkdir -p "$DATA"
+chmod 700 "$DATA"
+export OPSMIND_KNOWLEDGE_OUTPUT_ROOT="$DATA"
+```
+
 From `backend/`, point to an existing local, audited release directory:
 
 ```bash
