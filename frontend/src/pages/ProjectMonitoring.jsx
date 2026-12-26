@@ -12,6 +12,8 @@ import { Table } from '../components/ui/Table'
 import ProjectEvidence from '../components/monitoring/ProjectEvidence'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { mergeMetricSeries } from '../utils/metricSeries'
+import ExternalProjectTelemetry from '../components/monitoring/ExternalProjectTelemetry'
+import ExternalProjectAlerts from '../components/monitoring/ExternalProjectAlerts'
 import ProjectWorkloads from '../components/monitoring/ProjectWorkloads'
 
 const telemetryMetrics = [
@@ -178,10 +180,12 @@ export default function ProjectMonitoring() {
           {projects.length ? projects.map(item => <option key={item.id} value={String(item.id)}>{item.name} ({item.environment})</option>) : <option value="">No projects</option>}
         </select>
         <DataSource source={mode} />
-        {projectId && <ButtonLink to={`/app/opsmind?project=${projectId}&source=monitoring`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
+        {projectId && <ButtonLink to={`/app/opsmind?project=${projectId}&source=diagnosis`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
         <Button variant="secondary" icon={RefreshCw} disabled={!projectId} loading={mode === 'loading'} onClick={refresh}>Reload</Button>
       </div>
       {message ? <p role="alert" className="text-sm text-amber-200">{message}</p> : null}
+      {projectId && <ExternalProjectTelemetry key={projectId} projectId={projectId} />}
+      {projectId && <ExternalProjectAlerts key={`external-alerts:${projectId}`} projectId={projectId} reload={reload} />}
       {projectId && <ProjectEvidence key={projectId} projectId={projectId} />}
       <DeploymentHealth application={application} resourceCount={resources.length} loading={mode === 'loading'} />
       {application?.failure_reason && <p role="alert" className="text-sm text-amber-200">{application.failure_reason}</p>}

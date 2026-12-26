@@ -218,6 +218,23 @@ describe('workspace interactions', () => {
     expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(Array(8).fill('—'))
   })
 
+  it('distinguishes failed metric queries from empty measurements in a connected summary', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/monitoring/overview') return response({ mode: 'prometheus', cpu_usage: null, memory_usage: null, request_rate: 0, active_alerts: null })
+      if (path === '/monitoring/cpu') return response({ mode: 'unavailable', data: [] })
+      if (path === '/monitoring/memory') return response({ mode: 'empty', data: [] })
+      if (path.startsWith('/monitoring/')) return response({ mode: 'prometheus', data: [] })
+      return response([])
+    })
+    await render(createElement(Monitoring, { user: { role: 'ADMIN' } }))
+    await click(byButton('Cluster overview'))
+    expect(container.querySelector('.dashboard-source').textContent).toBe('Prometheus')
+    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['—', '—', '0', '—'])
+    const cards = [...container.querySelectorAll('.forge-chart-card')]
+    expect(cards.find(card => card.textContent.includes('CPU usage')).textContent).toContain('Metrics unavailable.')
+    expect(cards.find(card => card.textContent.includes('Memory usage')).textContent).toContain('No data recorded.')
+  })
+
   it('shows scoped workload health and clears it when the selected project changes', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async path => {
       if (path === '/projects') return response([{ id: 1, name: 'Checkout' }, { id: 2, name: 'Billing' }])

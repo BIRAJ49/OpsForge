@@ -14,37 +14,11 @@ from sqlalchemy.orm import Session
 from app.core.permissions import project_for_user
 from app.models.chatbot import ChatConversation
 from app.models.generated_file import GeneratedFile
-from app.services.secret_scanner_service import (
-    CREDENTIAL_URL,
-    HIGH_CONFIDENCE_PATTERNS,
-    SECRET_ASSIGNMENT,
-    scan_text_for_secrets,
-)
+from app.services.chatbot.redaction import _SECRET_STRUCTURE, redact as redact
+from app.services.secret_scanner_service import scan_text_for_secrets
 
 MAX_FILE_CHARS = 12_000
 MAX_FILE_BYTES = 48_000
-REDACTED = "[REDACTED]"
-_BEARER = re.compile(r"(?i)\b(?:Bearer|Basic)\s+[^\s,;\"']+")
-_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
-_PEM = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
-)
-_SECRET_STRUCTURE = re.compile(
-    r"(?im)(?:^\s*|[,{]\s*)['\"]?(?:kind['\"]?\s*:\s*['\"]?Secret\b|stringData\s*:|"
-    r"(?:[\w.-]*(?:password|secret|token|private[_-]?key|api[_-]?key))\s*:\s*[|>])"
-)
-
-
-def redact(value: str) -> str:
-    """Best-effort defense; arbitrary secrets cannot be perfectly detected."""
-    value = _PEM.sub(REDACTED, value)
-    for pattern in HIGH_CONFIDENCE_PATTERNS:
-        value = pattern.sub(REDACTED, value)
-    value = _BEARER.sub(REDACTED, value)
-    value = _JWT.sub(REDACTED, value)
-    value = CREDENTIAL_URL.sub(REDACTED, value)
-    value = SECRET_ASSIGNMENT.sub(REDACTED, value)
-    return value
 
 
 def resolve_scope(db: Session, user, project_id: int | None, file_id: int | None):

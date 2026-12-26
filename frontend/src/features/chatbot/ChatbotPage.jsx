@@ -12,13 +12,30 @@ const SOURCES = {
   ci: 'GitHub Actions workflow runs',
   gitops: 'Argo CD status',
   kubernetes: 'Kubernetes workload health',
+  diagnosis: 'Deployment diagnosis (metrics, logs and incidents)',
   monitoring: 'Scoped monitoring metrics',
   logs: 'Scoped runtime logs',
   incidents: 'Incident records',
   security: 'Security scan records',
 }
 const LIVE_SOURCES = new Set(['ci', 'gitops', 'kubernetes', 'monitoring', 'logs'])
-const RECORD_SOURCES = new Set(['ci', 'deployments', 'incidents', 'security'])
+const RECORD_SOURCES = new Set(['ci', 'deployments', 'incidents', 'security', 'diagnosis'])
+
+const LOOKBACK_SOURCES = new Set(['diagnosis', 'monitoring', 'logs'])
+
+function evidenceLabel(item) {
+  if (item.origin === 'self_reported') {
+    return `Self-reported · ${item.status.replaceAll('_', ' ')}`
+  }
+  if (item.status !== 'ok') return item.status.replaceAll('_', ' ')
+  return item.origin === 'live' ? 'Verified live snapshot' : 'Stored context'
+}
+
+function scopeLabel(source, caps) {
+  if (source === 'diagnosis') return 'managed, self-reported and stored evidence'
+  if (!LIVE_SOURCES.has(source)) return 'stored context'
+  return caps.live_telemetry ? 'live evidence requires verified ownership' : 'live evidence disabled'
+}
 
 function Evidence({ items = [] }) {
   if (items.length === 0) return null
@@ -29,7 +46,7 @@ function Evidence({ items = [] }) {
         {items.map(item => (
           <li key={item.id}>
             <span>{item.path || item.name || item.source_type}</span>
-            <span className="chatbot-muted">{item.status === 'ok' ? (item.origin === 'live' ? 'Verified live snapshot' : 'Stored context') : item.status.replaceAll('_', ' ')}</span>
+            <span className="chatbot-muted">{evidenceLabel(item)}</span>
             {item.record_ids?.length > 0 && <span className="chatbot-muted">Record IDs: {item.record_ids.join(', ')}</span>}
             {item.window_start && item.window_end && <span className="chatbot-muted">Window: {new Date(item.window_start).toLocaleString()} – {new Date(item.window_end).toLocaleString()}</span>}
             {item.reason && <span className="chatbot-muted">{item.reason}</span>}
@@ -254,7 +271,7 @@ export default function ChatbotPage() {
                   onChange={event => { setSource(event.target.value); setRecordId('') }}>
                   {Object.entries(SOURCES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select></label>
-                {(source === 'monitoring' || source === 'logs') && <label>Lookback<select value={lookback} disabled={pending}
+                {LOOKBACK_SOURCES.has(source) && <label>Lookback<select value={lookback} disabled={pending}
                   onChange={event => setLookback(Number(event.target.value))}>
                   {[15, 30, 60].map(minutes => <option key={minutes} value={minutes}>{minutes} minutes</option>)}
                 </select></label>}
@@ -263,15 +280,16 @@ export default function ChatbotPage() {
                 {currentProject ? <span>{currentProject.name} · {currentProject.environment}</span> : <span>General chat</span>}
                 {fileId && <span><FileCode2 size={14}/>{currentFile?.file_path || `File #${fileId}`}</span>}
                 {recordId && <span>Record #{recordId}</span>}
-                <span className="chatbot-muted">Read-only · {LIVE_SOURCES.has(source) ? (caps.live_telemetry ? 'live evidence requires verified ownership' : 'live evidence disabled') : 'stored context'}</span>
+                <span className="chatbot-muted">Read-only · {scopeLabel(source, caps)}</span>
                 {!projectId && source !== 'configuration' && <span className="chatbot-muted">Select a project to request evidence.</span>}
               </div>
+              {source === 'diagnosis' && <p className="chatbot-notice">Diagnosis uses available project metrics, shared redacted log excerpts and incident records. Evidence may be sent to the configured OpsMind model; answers are saved in the conversation. External reports are not independently verified.</p>}
               <div className="chatbot-messages" aria-live="polite" aria-busy={pending}>
                 {turns.length === 0 && <div className="chatbot-empty">
                   <Bot size={28}/>
                   <h2>What are you working on?</h2>
                   <p>Select a project or generated file, then ask for an explanation or guidance.</p>
-                  <div>{['Explain this configuration.', 'What should I check before deploying?'].map(prompt => (
+                  <div>{(source === 'diagnosis' ? ['Diagnose this deployment using the available evidence.'] : ['Explain this configuration.', 'What should I check before deploying?']).map(prompt => (
                     <button type="button" key={prompt} disabled={pending} onClick={() => setQuestion(prompt)}>{prompt}</button>
                   ))}</div>
                 </div>}

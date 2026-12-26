@@ -251,4 +251,34 @@ describe('independent OpsMind', () => {
     expect(container.textContent).toContain('Ownership not verified')
   })
 
+  it('requests combined diagnosis for the scoped incident and labels self-reported evidence', async () => {
+    mockEnabled()
+    vi.spyOn(chatbotApi, 'create').mockResolvedValue({ id: 'diagnosis', project_id: 12 })
+    const send = vi.spyOn(chatbotApi, 'send').mockResolvedValue({
+      id: 'turn-diagnosis', question: 'Diagnose this deployment using the available evidence.', status: 'completed',
+      response: {
+        answer: 'Readiness is a hypothesis, not a verified cause.',
+        evidence: [
+          { id: 'external_metrics', name: 'External metrics', origin: 'self_reported', status: 'ok' },
+          { id: 'external_history', name: 'External metric history', origin: 'self_reported', status: 'partial', reason: 'Last retained sample is stale' },
+          { id: 'logs', name: 'Logs', origin: 'live', status: 'ok' },
+        ],
+      },
+    })
+    await render('/app/opsmind?project=12&source=diagnosis&record=83')
+    expect(container.querySelectorAll('select')[2].value).toBe('diagnosis')
+    expect(container.textContent).toContain('Evidence may be sent to the configured OpsMind model')
+    expect(container.textContent).toContain('Record #83')
+    await change(container.querySelectorAll('select')[3], '15')
+    await click(buttonWithText('Diagnose this deployment'))
+    await submit()
+    expect(send).toHaveBeenCalledWith('diagnosis', expect.objectContaining({
+      context: { source: 'diagnosis', record_id: 83, lookback_minutes: 15 },
+    }))
+    expect(container.textContent).toContain('Self-reported · ok')
+    expect(container.textContent).toContain('Self-reported · partial')
+    expect(container.textContent).toContain('Verified live snapshot')
+    expect(container.textContent).toContain('Last retained sample is stale')
+  })
+
 })

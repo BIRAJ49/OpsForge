@@ -39,7 +39,7 @@ The following describes the inspected code, not a claim about live production co
 | Existing component | Integration point and boundary |
 | --- | --- |
 | React routing | `frontend/src/App.jsx` already protects user routes. Add a new chatbot route and a scoped launcher on authenticated DevOps pages. |
-| Existing AI Assistant | `frontend/src/pages/AIAssistant.jsx` shows a sample incident review; `backend/app/api/routes/ai_assistant.py` is a placeholder. Preserve both for the initial release, rather than converting or removing them. |
+| Legacy AI Assistant | The hardcoded sample incident review has been removed. The authenticated `/app/ai-assistant` route redirects to OpsMind with its query parameters; the backend placeholder exposes no endpoints. The existing incident analysis API remains available. |
 | Frontend API | Reuse authentication and error conventions from `frontend/src/services/api.js`. |
 | FastAPI | Register the new router in `backend/app/main.py`, under the configured API prefix. |
 | Authentication | `get_current_user`, `project_for_user`, and `namespaces_for_user` in `backend/app/core/permissions.py`; strengthen chatbot checks to a selected project and environment, not merely any visible namespace. |
@@ -574,3 +574,13 @@ Enable the independent flag CHATBOT_RUNTIME_ENABLED in a reviewed development en
 The UI adds context entry points on generated file preview, Deployments, GitOps, Kubernetes, Monitoring, Logs, Incidents and Security. Pages without an unambiguous project require the user to pick one in chat. Read-only operation is still enforced and no existing deployment/monitoring behavior is replaced.
 
 Next milestone: versioned approved DevOps knowledge retrieval and evaluation, then draft patch generation and deterministic validation. No deployment is undertaken by this patch.
+
+### Phase 3A — offline knowledge foundation
+
+The first Phase 3 delivery implements content-bound provenance/approval,
+finalized artifact-release import with held-out lineage/content protection,
+review-candidate preparation, versioned SQLite FTS5 index construction and
+independent retrieval evaluation. See [knowledge pipeline](chatbot-knowledge-pipeline.md).
+The runtime model and generation APIs remain unchanged until the separate
+retrieval integration. Canonical training-case contracts define independent
+SFT holdouts; actual training export and model evaluation are subsequent work.

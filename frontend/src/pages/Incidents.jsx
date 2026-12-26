@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { incidents } from '../data/mockData'
 import { api, unwrap, apiErrorMessage } from '../services/api'
+import { incidentSourceLabel, isExternalIncident } from '../utils/incidentSource'
 import './incidents.css'
 
 const actions = [
@@ -32,6 +33,8 @@ export default function Incidents() {
   const [pendingActions, setPendingActions] = useState([])
   const selected = rows.find((incident) => incidentKey(incident) === selectedKey) || rows[0]
   const notice = selected && feedback[incidentKey(selected)]
+  const external = isExternalIncident(selected)
+  const availableActions = external ? actions.filter(action => action.endpoint === 'resolve') : actions
 
   useEffect(() => {
     async function loadIncidents() {
@@ -44,6 +47,7 @@ export default function Incidents() {
           projectId: incident.project_id,
           title: incident.title,
           severity: incident.severity,
+          source: incident.source,
           service: incident.affected_service,
           status: incident.status,
           rootCause: incident.root_cause_summary || 'No root cause recorded yet.',
@@ -91,7 +95,7 @@ export default function Incidents() {
       <header className="page-intro mb-0">
         <div><h1 className="page-title">Incidents</h1>
           <p className="page-description">Review incidents, request rollbacks, and track resolution work.</p></div>
-        {!loadError && selected?.projectId && <ButtonLink to={`/app/opsmind?project=${selected.projectId}&source=incidents&record=${selected.id}`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
+        {!loadError && selected?.projectId && <ButtonLink to={`/app/opsmind?project=${selected.projectId}&source=diagnosis&record=${selected.id}`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
       </header>
 
       {loadError && (
@@ -155,6 +159,10 @@ export default function Incidents() {
                     <dd className="incident-service">{selected.service}</dd>
                   </div>
                   <div>
+                    <dt>Source</dt>
+                    <dd>{incidentSourceLabel(selected)}</dd>
+                  </div>
+                  <div>
                     <dt>Reported</dt>
                     <dd>{selected.created}</dd>
                   </div>
@@ -163,10 +171,11 @@ export default function Incidents() {
               <div className="incident-detail-body">
                 <h3>Root cause</h3>
                 <p>{selected.rootCause}</p>
+                {external && <p className="mt-2 text-sm text-slate-400">This is an unverified external observation for manual investigation. Resolving the record does not verify recovery or trigger remediation.</p>}
               </div>
               <footer className="incident-detail-footer">
                 <div role="group" aria-label="Incident actions" className="incident-actions">
-                  {actions.map((action) => (
+                  {availableActions.map((action) => (
                     <Button
                       key={action.endpoint}
                       size="sm"
