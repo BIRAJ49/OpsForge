@@ -103,3 +103,53 @@ def test_rollout_observation(app, expected):
     service.observe_rollout(rollout, app)
     assert rollout.status == expected
     assert bool(rollout.deployed_at) == (expected == "healthy")
+
+
+def test_rollout_api_requires_confirmation_and_tracks_health(client, monkeypatch):
+    from app.tests.test_project_operations import _create_project, _token
+
+    member = _token(client, "rollout-owner@example.com")
+    outsider = _token(client, "rollout-other@example.com")
+    target = _create_project(client, member, "rollout")
+    auth = {"Authorization": f"Bearer {member}"}
+    foreign = {"Authorization": f"Bearer {outsider}"}
+    endpoint = f"/api/projects/{target['id']}/deploy"
+    app = {"registered": True, "single_source": True, "current_revision": REVISION}
+    status = AsyncMock(return_value=app)
+    sync = AsyncMock(return_value={"status": "pending"})
+    monkeypatch.setattr(service.argocd_service, "status", status)
+    monkeypatch.setattr(service.argocd_service, "sync", sync)
+    assert client.post(endpoint, headers=auth, json={}).status_code == 409
+    assert (
+        client.post(endpoint, headers=foreign, json={"confirmed": True}).status_code
+        == 404
+    )
+    sync.assert_not_awaited()
+    created = client.post(endpoint, headers=auth, json={"confirmed": True})
+    assert created.status_code == 201, created.text
+    deployment = created.json()["data"]
+    assert deployment["git_revision"] == REVISION
+    assert deployment["status"] == "sync_requested"
+    assert deployment["deployed_at"] is None
+    release = f"/api/deployments/{deployment['id']}"
+    assert client.get(release, headers=foreign).status_code == 404
+    assert client.post(f"{release}/refresh", headers=foreign).status_code == 404
+    assert client.post(f"{release}/restart", headers=auth).status_code == 409
+    assert client.post(f"{release}/rollback", headers=auth).status_code == 409
+    assert (
+        client.post(f"{release}/scale", headers=auth, json={"replicas": 2}).status_code
+        == 409
+    )
+    assert client.get("/api/deployments/999999", headers=auth).status_code == 404
+    status.return_value = {
+        **app,
+        "sync_status": "Synced",
+        "health_status": "Healthy",
+        "last_synced_revision": REVISION,
+    }
+    observed = client.post(f"{release}/refresh", headers=auth).json()["data"]
+    assert observed["status"] == "healthy"
+    assert observed["deployed_at"]
+    history = client.get(f"/api/projects/{target['id']}/deployments", headers=auth)
+    assert history.json()["data"][0]["status"] == "healthy"
+    assert client.get(release, headers=auth).json()["data"]["status"] == "healthy"

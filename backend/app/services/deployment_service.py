@@ -78,9 +78,3 @@ def observe_rollout(deployment: Deployment, app: dict) -> None:
         deployment.status = "failed"
     else:
         deployment.status = "progressing"
-
-
-def action_response(
-    deployment: Deployment, action: str, extra: dict | None = None
-) -> dict:
-    raise HTTPException(409, "Use Healing Actions or a reviewed GitOps proposal")

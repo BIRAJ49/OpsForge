@@ -10,9 +10,11 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column(
-        "deployments", sa.Column("git_revision", sa.String(40), nullable=True)
-    )
+    columns = sa.inspect(op.get_bind()).get_columns("deployments")
+    if not any(column["name"] == "git_revision" for column in columns):
+        op.add_column(
+            "deployments", sa.Column("git_revision", sa.String(40), nullable=True)
+        )
 
 
 def downgrade():
