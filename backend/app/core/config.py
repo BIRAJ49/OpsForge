@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     LOKI_QUERY_TIMEOUT_SECONDS: int = 12
     LOKI_DEFAULT_NAMESPACE: str = "opsforge-system"
 
+    INFRASTRUCTURE_AWS_ENABLED: bool = False
+
     TRIVY_ENABLED: bool = False
     TRIVY_PATH: str = "trivy"
 

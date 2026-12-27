@@ -292,21 +292,26 @@ describe('release workspace flows', () => {
   })
 
   it('shows Terraform templates returned by the API', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(enveloped([
-      { id: 'aws_network', name: 'AWS network', content: 'module "network" {}' },
-    ]))
-
+    vi.spyOn(api, 'get').mockImplementation(async path => enveloped(
+      path.endsWith('/templates') ? [
+        { id: 'aws_network', name: 'AWS network', content: 'module "network" {}' },
+      ] : path.endsWith('/aws-connection') ? {
+        enabled: false, external_id: 'external-id', connection: null, default_region: 'us-east-1',
+      } : { plan: null },
+    ))
     await render(createElement(Infrastructure))
-    expect(container.querySelector('table').textContent).toContain('AWS network')
+    expect(container.querySelector('option[value="aws_network"]').textContent).toContain('AWS network')
     expect(container.querySelector('pre').textContent).toBe('module "network" {}')
     expect(container.textContent).toContain('Terraform Template Preview')
+    expect(container.textContent).toContain('Live AWS access is disabled')
   })
 
-  it('includes a clear sample plan when Terraform templates cannot load', async () => {
+  it('does not fabricate a plan when Terraform templates cannot load', async () => {
     vi.spyOn(api, 'get').mockRejectedValue(new Error('Unavailable'))
     await render(createElement(Infrastructure))
-    expect(container.textContent).toContain('Sample plan')
-    expect(container.querySelector('pre').textContent).toContain('aws_eks_node_group.platform_gpu')
+    expect(container.querySelectorAll('[role="alert"]').length).toBe(3)
+    expect(container.querySelector('pre')).toBeNull()
+    expect(container.textContent).not.toContain('Sample plan')
   })
 
   it('renders workspace metrics and activity from the corresponding dashboard APIs', async () => {
