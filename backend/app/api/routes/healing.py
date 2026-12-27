@@ -1,5 +1,7 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import or_
+from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -20,10 +22,12 @@ from app.schemas.healing_action import (
 )
 from app.services.audit_service import record_audit
 from app.services.incident_service import get_incident, guard_external_incident_action
+from app.services.integration_service import get_user_secret
 from app.services.healing_service import (
     analyze,
     approve_action,
-    execute_action,
+    perform_action,
+    validate_execution,
     request_action,
 )
 
@@ -112,7 +116,7 @@ def approve(
     db: Session = Depends(get_db),
     admin=Depends(require_admin),
 ):
-    action = db.get(HealingAction, action_id)
+    action = db.get(HealingAction, action_id, with_for_update=True)
     if not action:
         raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
     approve_action(action, admin)
@@ -135,7 +139,7 @@ def approve(
 @router.post(
     "/actions/{action_id}/execute", responses={404: {"description": ACTION_NOT_FOUND}}
 )
-def execute(
+async def execute(
     action_id: int,
     request: Request,
     db: Session = Depends(get_db),
@@ -150,9 +154,20 @@ def execute(
         elif action.requested_by != current_user.id:
             raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
     project = db.get(Project, action.project_id) if action.project_id else None
-    execute_action(action, current_user, project)
+    validate_execution(action, project)
+    token = get_user_secret(db, "github", current_user)
+    claimed = db.execute(
+        update(HealingAction)
+        .where(
+            HealingAction.id == action.id,
+            HealingAction.status == action.status,
+        )
+        .values(status="executing")
+    )
+    if claimed.rowcount != 1:
+        raise HTTPException(409, "Action already claimed")
     ip, ua = request_meta(request)
-    record_audit(
+    audit = record_audit(
         db,
         user_id=current_user.id,
         action="Healing action execution",
@@ -160,8 +175,22 @@ def execute(
         resource_id=action.id,
         ip_address=ip,
         user_agent=ua,
+        status="executing",
     )
     db.commit()
+    try:
+        result = await perform_action(action, project, token)
+    except HTTPException as exc:
+        action.status = "rejected" if exc.status_code < 500 else "not_confirmed"
+        audit.status = action.status
+        db.commit()
+        raise
+    action.result = result
+    action.status = result["status"]
+    action.executed_at = datetime.now(UTC)
+    audit.status = action.status
+    db.commit()
     return success_response(
-        "Healing action executed", HealingActionOut.model_validate(action).model_dump()
+        "Healing action submitted; verify rollout or review pull request",
+        HealingActionOut.model_validate(action).model_dump(),
     )

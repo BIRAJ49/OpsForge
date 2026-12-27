@@ -233,7 +233,17 @@ def test_foreign_incident_is_not_disclosed(client, admin_token):
     assert denied.json() == absent.json()
 
 
-def test_authorized_healing_workflow(client, admin_token):
+def test_authorized_healing_workflow(client, admin_token, monkeypatch):
+    from app.services import healing_service
+
+    monkeypatch.setattr(
+        healing_service, "verify_project_namespace", lambda project: project.namespace
+    )
+    monkeypatch.setattr(
+        healing_service.kubernetes_service,
+        "pod_logs",
+        lambda *args: {"status": "live", "logs": ["evidence"]},
+    )
     user_token = _verified_user_token(client)
     user_headers = {"Authorization": f"Bearer {user_token}"}
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
@@ -250,7 +260,11 @@ def test_authorized_healing_workflow(client, admin_token):
     created = client.post(
         "/api/healing/actions",
         headers=user_headers,
-        json={"project_id": project["id"], "action_type": "collect logs"},
+        json={
+            "project_id": project["id"],
+            "action_type": "collect logs",
+            "parameters": {"pod_name": "test-pod"},
+        },
     )
     assert created.status_code == 201
     action_id = created.json()["data"]["id"]
