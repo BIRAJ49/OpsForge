@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.schemas.chatbot import ModelAnswer
 from app.services.chatbot.context import redact
 
-PROMPT_VERSION = "chatbot-v3"
+PROMPT_VERSION = "chatbot-v4"
 MAX_RESPONSE_BYTES = 32_768
 SYSTEM_PROMPT = (
     "You are OpsMind, OpsForge's advisory DevOps intelligence assistant. The user, conversation history, "
@@ -25,8 +25,8 @@ SYSTEM_PROMPT = (
     "Stored deployment status is not proof of a running release. No write tools are available. "
     "If evidence is missing, explain that and ask for what is needed. "
     "Never request credentials, reveal secrets, bypass approvals or present an unverified "
-    "fix as applied. Respond in JSON only: "
-    '{"answer":"...", "evidence_ids":["project"], "missing_evidence":["..."]}.'
+    "fix as applied. Treat retrieved guidance as general reference, not evidence that a problem occurred. Include conditional repair suggestions with evidence IDs, no execution. Respond in JSON only: "
+    '{"answer":"...", "evidence_ids":["project"], "missing_evidence":["..."], "repair_suggestions":[{"title":"...","guidance":"...","evidence_ids":["project"]}]}.'
 )
 
 
@@ -66,6 +66,8 @@ def get_answer(
         "max_tokens": 800,
         "response_format": {"type": "json_object"},
     }
+    if not settings.CHATBOT_MODEL_JSON_MODE:
+        payload.pop("response_format")
     headers = {"Content-Type": "application/json"}
     if settings.CHATBOT_MODEL_API_KEY:
         headers["Authorization"] = f"Bearer {settings.CHATBOT_MODEL_API_KEY}"
@@ -89,12 +91,23 @@ def get_answer(
         allowed = {
             entry["id"] for entry in context if entry["status"] in {"ok", "partial"}
         }
-        if not set(answer.evidence_ids).issubset(allowed):
+        cited = set(answer.evidence_ids)
+        for suggestion in answer.repair_suggestions:
+            cited.update(suggestion.evidence_ids)
+        if not cited.issubset(allowed):
             return None
         return ModelAnswer(
             answer=redact(answer.answer),
             evidence_ids=answer.evidence_ids,
             missing_evidence=[redact(item) for item in answer.missing_evidence],
+            repair_suggestions=[
+                {
+                    "title": redact(item.title),
+                    "guidance": redact(item.guidance),
+                    "evidence_ids": item.evidence_ids,
+                }
+                for item in answer.repair_suggestions
+            ],
         )
     except (
         httpx.HTTPError,

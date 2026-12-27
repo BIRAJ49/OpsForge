@@ -60,12 +60,22 @@ class MessageCreate(BaseModel):
     context: ContextRequest = Field(default_factory=ContextRequest)
 
 
+class RepairSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: ShortText
+    guidance: Annotated[str, StringConstraints(min_length=1, max_length=1800)]
+    evidence_ids: list[str] = Field(min_length=1, max_length=4)
+
+
 class ModelAnswer(BaseModel):
     """Only these model fields are accepted; the server supplies status and evidence."""
 
     model_config = ConfigDict(extra="forbid")
     answer: AnswerText
     evidence_ids: list[str] = Field(default_factory=list, max_length=8)
+    repair_suggestions: list[RepairSuggestion] = Field(
+        default_factory=list, max_length=3
+    )
     missing_evidence: list[Annotated[str, StringConstraints(max_length=240)]] = Field(
         default_factory=list, max_length=8
     )

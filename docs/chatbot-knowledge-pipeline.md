@@ -2,7 +2,8 @@
 
 This additive offline tool prepares a reviewed DevOps knowledge base. The
 existing AI generation, project-analysis and diagnosis APIs are unchanged.
-It neither trains a model nor enables runtime retrieval. Do not commit corpus
+It neither trains a model nor grants approval by itself. Runtime retrieval is
+opt-in using the approved index described below. Do not commit corpus
 exports, approval manifests or index files to Git.
 
 ## Data flow
@@ -15,9 +16,9 @@ exports, approval manifests or index files to Git.
 3. An authorized human reviews exact fingerprints, documentation provenance,
    license notices, technical validity and shared-use rights.
 4. Build a versioned SQLite FTS5 index from only explicitly approved candidates.
-5. Evaluate retrieval against independent queries. Later Phase 3B will wire
-   the read-only index to OpsMind; Phase 3C will prepare and evaluate distinct
-   chatbot SFT data.
+5. Evaluate retrieval against independent queries. Phase 3B can use the
+   read-only index at runtime; Phase 3C prepares and evaluates distinct chatbot
+   SFT data.
 
 ## Using the finalized release
 
@@ -122,3 +123,11 @@ guarantee. Static checked configurations are not independently verified
 deployment repairs. The offline tooling is locally tested with synthetic
 fixtures. Actual dataset import counts measure review candidates, not
 approved documents, trained weights or deployment readiness.
+
+## Optional runtime retrieval
+
+After independent review and retrieval evaluation, mount the immutable index
+read-only into the backend and configure `CHATBOT_KNOWLEDGE_ENABLED=true` and
+`CHATBOT_KNOWLEDGE_PATH` to its mounted path. With no model, OpsMind returns
+only scoped evidence summaries and reference citations, not model-generated
+repairs. Missing or invalid indexes are reported without exposing file paths.

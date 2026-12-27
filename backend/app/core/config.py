@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     OPENROUTER_MAX_MODEL_ATTEMPTS: int = 12
     # Independent chatbot configuration. No external provider fallback.
     CHATBOT_ENABLED: bool = False
+    CHATBOT_KNOWLEDGE_ENABLED: bool = False
+    CHATBOT_KNOWLEDGE_PATH: str = ""
+    CHATBOT_MODEL_JSON_MODE: bool = True
     CHATBOT_RUNTIME_ENABLED: bool = False
     CHATBOT_RUNTIME_BUDGET_SECONDS: int = Field(default=10, ge=2, le=20)
     CHATBOT_MODEL_BASE_URL: str = ""
