@@ -16,7 +16,7 @@ from app.services.namespace_service import is_isolated_project, verify_project_n
 
 
 async def scale_context(project, params):
-    if not is_isolated_project(project):
+    if not is_isolated_project(project) or not project.github_repo_url:
         raise HTTPException(409, "An isolated GitOps application is required")
     app = await argo.status(project)
     if (
@@ -55,7 +55,8 @@ def scaled_manifest(content, project, workload, replicas):
     metadata = doc.get("metadata") or {}
     spec = doc.get("spec")
     if (
-        metadata.get("name") != workload
+        not isinstance(metadata, dict)
+        or metadata.get("name") != workload
         or metadata.get("namespace", project.namespace) != project.namespace
         or not isinstance(spec, dict)
         or spec.get("replicas") == replicas
@@ -91,7 +92,10 @@ async def propose_scale(project, params, token):
         if blob.get("size", 0) > 100_000 or blob.get("encoding") != "base64":
             raise HTTPException(409, "Manifest exceeds supported review size")
         try:
-            content = base64.b64decode(blob["content"]).decode("utf-8")
+            encoded = blob["content"]
+            if len(encoded) > 150_000:
+                raise ValueError("Oversized manifest")
+            content = base64.b64decode(encoded).decode("utf-8")
         except (KeyError, ValueError, UnicodeError) as exc:
             raise HTTPException(502, "Manifest could not be decoded") from exc
         updated = scaled_manifest(content, project, params["workload"], replicas)

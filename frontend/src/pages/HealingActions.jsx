@@ -66,7 +66,7 @@ export default function HealingActions({ user }) {
     try {
       const executed = unwrap(await api.post(`/healing/actions/${action.id}/execute`))
       setRows((current) => current.map((item) => (item.id === executed.id ? executed : item)))
-      setMessage(`Healing action #${executed.id}: ${executed.status}.`)
+      setMessage(`Healing action #${executed.id} ${executed.status.replaceAll('_', ' ')}.`)
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not execute healing action'))
     }
@@ -127,7 +127,7 @@ export default function HealingActions({ user }) {
                       ) : null}
                       {row.result?.pull_request_url && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(row.result.pull_request_url) ? <a className="text-cyan-200 underline" href={row.result.pull_request_url} target="_blank" rel="noreferrer">Review GitOps pull request</a> : null}
                       {row.result?.message ? (
-                        <div className="rounded-md border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">{row.result.message}</div>
+                        <div className="rounded-md border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">Action result recorded.</div>
                       ) : null}
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2 xl:justify-end">

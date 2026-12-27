@@ -185,6 +185,10 @@ async def execute(
         audit.status = action.status
         db.commit()
         raise
+    except Exception as exc:
+        action.status = audit.status = "not_confirmed"
+        db.commit()
+        raise HTTPException(502, "Healing outcome could not be confirmed") from exc
     action.result = result
     action.status = result["status"]
     action.executed_at = datetime.now(UTC)
