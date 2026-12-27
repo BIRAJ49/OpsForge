@@ -55,7 +55,8 @@ describe('independent OpsMind', () => {
       id: 'turn-1', question: 'Explain this configuration.', status: 'completed',
       response: { answer: 'Example explanation.', evidence: [
         { id: 'file', status: 'ok', path: 'Dockerfile' },
-      ], validation_status: 'not_run' },
+        { id: 'knowledge-probe', source_type: 'knowledge', name: 'Probe guidance', status: 'ok', source: 'opsforge://runbooks/probe', revision: '1', version: 'general' },
+      ], repair_suggestions: [{ title: 'Review probe', guidance: 'Compare port and health path.', evidence_ids: ['knowledge-probe'] }], validation_status: 'not_run' },
     })
     await render('/app/opsmind?project=12&file=33')
     expect(container.querySelectorAll('select')[0].value).toBe('12')
@@ -70,6 +71,10 @@ describe('independent OpsMind', () => {
       message: 'Explain this configuration.', client_message_id: expect.any(String),
     }))
     expect(container.textContent).toContain('Example explanation.')
+    expect(container.textContent).toContain('Proposed repairs · not executed or validated')
+    expect(container.textContent).toContain('Review probe')
+    expect(container.textContent).toContain('opsforge://runbooks/probe')
+    expect(container.textContent).toContain('Approved reference guidance')
     expect(container.textContent).toContain('not validated')
     expect(container.querySelectorAll('select')[0].disabled).toBe(true)
   })
