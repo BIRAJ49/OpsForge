@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,6 +12,7 @@ from app.models.project import Project
 from app.models.user import UserRole
 from app.schemas.security_scan import SecurityScanOut
 from app.services.trivy_service import scan_project
+from app.services.integration_service import get_user_secret
 
 router = APIRouter(prefix="/security", tags=["security"])
 
@@ -17,12 +20,18 @@ router = APIRouter(prefix="/security", tags=["security"])
 @router.post("/scan/project/{project_id}")
 def scan(
     project_id: int,
-    scan_type: str = "image",
+    scan_type: Literal[
+        "image", "dependencies", "configuration", "secrets", "source"
+    ] = "image",
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
-    result = scan_project(db, project, scan_type)
+    if not project.security_scan_enabled:
+        raise HTTPException(409, "Security scanning is disabled for this project")
+    result = scan_project(
+        db, project, scan_type, get_user_secret(db, "github", current_user)
+    )
     db.commit()
     return success_response(
         "Security scan report created",
