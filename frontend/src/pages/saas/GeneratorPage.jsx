@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Check, Wand2 } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
-import { api, apiErrorMessage } from '../../services/api'
+import { environments } from '../../utils/workspacePreferences'
+import { api, apiErrorMessage, unwrap } from '../../services/api'
 import {
   DIFFICULTIES,
   PROJECT_TYPES,
@@ -48,6 +49,18 @@ export default function GeneratorPage({ user }) {
   const [requirement, setRequirement] = useState('')
   const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState('')
+  const [environment, setEnvironment] = useState('dev')
+  const [environmentReady, setEnvironmentReady] = useState(!user)
+
+  useEffect(() => {
+    if (!user) return
+    let active = true
+    api.get('/users/me/settings', { timeout: 5000 }).then(unwrap)
+      .then(data => { if (active && data.preferences) setEnvironment(data.preferences.default_environment) })
+      .catch(() => { /* Keep the explicit development default on unavailable settings. */ })
+      .finally(() => { if (active) setEnvironmentReady(true) })
+    return () => { active = false }
+  }, [user])
 
   async function createBackendProject(project) {
     if (!user) return project
@@ -58,7 +71,7 @@ export default function GeneratorPage({ user }) {
         app_type: 'fullstack',
         stack: project.tools.join(' + '),
         deployment_type: deploymentMap[project.projectType] || 'gitops',
-        environment: 'dev',
+        environment,
         monitoring_enabled: ['Monitoring', 'Self-Healing DevOps', 'Kubernetes'].includes(project.projectType),
         security_scan_enabled: true,
         ai_assistant_enabled: project.projectType === 'Self-Healing DevOps',
@@ -78,6 +91,7 @@ export default function GeneratorPage({ user }) {
   async function submit(event) {
     event.preventDefault()
     setNotice('')
+    if (!environmentReady) return
     if (generationMode === 'ai' && !requirement.trim()) {
       setNotice('Describe what you want to build first. OpsForge infers the stack, features, files and steps from that description.')
       return
@@ -166,6 +180,12 @@ export default function GeneratorPage({ user }) {
             </span>
           </label>
 
+          {user && <label className="grid gap-2"><span className="forge-label">Project environment</span>
+            <select className="forge-field" value={environment} disabled={!environmentReady || loading} onChange={event => setEnvironment(event.target.value)}>
+              {environments.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>}
+
           {generationMode === 'ai' ? (
             <div className="grid gap-2">
               <p className="forge-label">Or start from an example</p>
@@ -236,7 +256,7 @@ export default function GeneratorPage({ user }) {
           <p className="text-sm text-slate-400">
             {user ? 'Generated projects are saved to your account.' : 'Guest projects are saved in this browser.'}
           </p>
-          <Button size="lg" icon={Wand2} loading={loading} disabled={loading}>
+          <Button size="lg" icon={Wand2} loading={loading} disabled={loading || !environmentReady}>
             {loading ? 'Generating…' : generationMode === 'template' ? 'Generate from template' : 'Generate project'}
           </Button>
         </div>
