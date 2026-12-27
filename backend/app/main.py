@@ -34,6 +34,7 @@ from app.api.routes import (
     projects,
     security,
     users,
+    workspace_settings,
 )
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
@@ -150,6 +151,7 @@ register_exception_handlers(app)
 for router in [
     auth.router,
     users.router,
+    workspace_settings.router,
     guest.router,
     admin.router,
     projects.router,

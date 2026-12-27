@@ -240,7 +240,8 @@ describe('redesigned pages', () => {
     expect(container.querySelector('#result-page')).toBeTruthy()
   })
 
-  it('saves a signed-in generation to the API before opening the result', async () => {
+  it('saves a signed-in generation using the workspace default environment', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(enveloped({ preferences: { default_environment: 'prod' } }))
     const post = vi.spyOn(api, 'post')
       .mockResolvedValueOnce(enveloped({ id: 9 }))
       .mockResolvedValueOnce(enveloped({}))
@@ -252,6 +253,7 @@ describe('redesigned pages', () => {
     await type(container.querySelector('textarea'), 'A Go API with Redis on Kubernetes')
     await submit()
     await settle()
+    expect(post).toHaveBeenCalledWith('/projects', expect.objectContaining({ environment: 'prod' }))
     expect(post).toHaveBeenCalledWith('/projects/9/generate')
     expect(container.querySelector('#result-page')).toBeTruthy()
   })
