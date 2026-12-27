@@ -387,9 +387,17 @@ def _normalize_generated_file(
     content = payload.get("content")
     if not isinstance(content, str) or not content.strip() or len(content) > 40_000:
         return None
-    content = GENERATED_SECRET_VALUE.sub(_mask_generated_value, content)
     template = fallback_spec["content"]
     file_type = fallback_spec["file_type"]
+    if file_type == "env":
+        # Generated environment files are authoritative. Accept only a response
+        # that preserves every setting, and never publish model-written comments.
+        return (
+            fallback_spec
+            if _env_setting_lines(content) == _env_setting_lines(template)
+            else None
+        )
+    content = GENERATED_SECRET_VALUE.sub(_mask_generated_value, content)
     path = fallback_spec["file_path"]
     if file_type == "docker":
         content = _normalize_docker_file(content, template, path, analysis)
@@ -402,6 +410,14 @@ def _normalize_generated_file(
     if content is None:
         return None
     return {**fallback_spec, "content": content}
+
+
+def _env_setting_lines(content: str) -> list[str]:
+    return [
+        line
+        for line in content.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
 
 
 def _mask_generated_value(match: re.Match) -> str:
@@ -809,6 +825,17 @@ def suggest_generated_file_content(
     diagnostics: dict[str, Any] | None = None,
     deadline: float | None = None,
 ) -> dict[str, str] | None:
+    if spec.get("file_type") == "env":
+        # Environment settings are deterministic. Do not spend model time
+        # rediscovering them or let a model modify defaults or credentials.
+        _set_diagnostics(
+            diagnostics,
+            **ai_runtime_status(),
+            attempted=False,
+            last_error=None,
+            skipped_reason="environment_template_preserved",
+        )
+        return None
     if not _ai_ready(diagnostics):
         return None
 
