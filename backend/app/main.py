@@ -21,6 +21,7 @@ from app.api.routes import (
     guest,
     healing,
     infrastructure,
+    infrastructure_workspace,
     incidents,
     integrations,
     kubernetes,
@@ -33,6 +34,7 @@ from app.api.routes import (
     projects,
     security,
     users,
+    workspace_settings,
 )
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
@@ -149,6 +151,7 @@ register_exception_handlers(app)
 for router in [
     auth.router,
     users.router,
+    workspace_settings.router,
     guest.router,
     admin.router,
     projects.router,
@@ -167,6 +170,7 @@ for router in [
     ai_assistant.router,
     security.router,
     infrastructure.router,
+    infrastructure_workspace.router,
     integrations.router,
     audit_logs.router,
     healing.router,

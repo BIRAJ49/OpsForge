@@ -233,7 +233,7 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
           <Route path="/app/ai-assistant" element={<ProtectedRoute user={user} userOnly><LegacyOpsMindRoute /></ProtectedRoute>} />
           <Route path="/app/security" element={<ProtectedRoute user={user} userOnly><Security /></ProtectedRoute>} />
           <Route path="/app/infrastructure" element={<ProtectedRoute user={user} userOnly><Infrastructure /></ProtectedRoute>} />
-          <Route path="/app/settings" element={<ProtectedRoute user={user} userOnly><Settings /></ProtectedRoute>} />
+          <Route path="/app/settings" element={<ProtectedRoute user={user} userOnly><Settings onProfileUpdated={onAuthenticated} /></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute user={user}><Profile user={user} onLogout={onLogout} /></ProtectedRoute>} />
 
           <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />

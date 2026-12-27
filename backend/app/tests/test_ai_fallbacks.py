@@ -359,3 +359,55 @@ def test_generated_file_refinement_stops_at_the_deadline(monkeypatch, configured
     soon = time.monotonic() + 5
     assert ai.suggest_generated_file_content(SPEC, {}, {}, diagnostics, soon)
     assert post.call_args.kwargs["timeout"] <= 5
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        None,
+        "DATABASE_URL=replace-with-secure-value\nPOSTGRES_PASSWORD=\nPORT=8001\n",
+        "DATABASE_URL=replace-with-secure-value\nPOSTGRES_PASSWORD=\n",
+        "DATABASE_URL=replace-with-secure-value\nPOSTGRES_PASSWORD=\nPORT=8000\nPORT=8001\n",
+        "PORT=8000\nDATABASE_URL=replace-with-secure-value\nPOSTGRES_PASSWORD=\n",
+        "DATABASE_URL=replace-with-secure-value\nPOSTGRES_PASSWORD=replace-with-secure-value\nPORT=8000\n",
+    ],
+)
+def test_generated_env_rejects_changed_assignments(changed):
+    if changed is None:
+        synthetic_password = token_urlsafe()
+        changed = (
+            f"DATABASE_URL=postgres://test:{synthetic_password}@localhost:5432/demo\n"
+            f"POSTGRES_PASSWORD={synthetic_password}\nPORT=5432\n"
+        )
+    spec = {
+        "file_name": ".env.example",
+        "file_path": ".env.example",
+        "file_type": "env",
+        "content": "DATABASE_URL=replace-with-secure-value\nPOSTGRES_PASSWORD=\nPORT=8000\n",
+    }
+
+    assert ai._normalize_generated_file({"content": changed}, spec, {}, {}) is None
+
+
+def test_generated_env_keeps_original_values_and_comments(monkeypatch, self_hosted):
+    spec = {
+        "file_name": ".env.example",
+        "file_path": ".env.example",
+        "file_type": "env",
+        "content": "# Operator configuration\nDATABASE_URL=replace-with-secure-value\nPOSTGRES_PASSWORD=\nPORT=8000\n",
+    }
+    candidate = spec["content"].replace(
+        "# Operator configuration", "# Model-generated comment"
+    )
+    assert ai._normalize_generated_file({"content": candidate}, spec, {}, {}) == spec
+
+    post = Mock()
+    monkeypatch.setattr(ai.httpx, "post", post)
+    diagnostics = {}
+    result = ai.suggest_generated_file_content(spec, {}, {}, diagnostics)
+
+    assert result is None
+    assert diagnostics["attempted"] is False
+    assert diagnostics["last_error"] is None
+    assert diagnostics["skipped_reason"] == "environment_template_preserved"
+    post.assert_not_called()
