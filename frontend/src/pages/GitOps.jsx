@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Bot, GitCommitHorizontal, Plus, RefreshCw, Rocket, RotateCw } from 'lucide-react'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { Button, ButtonLink } from '../components/ui/Button'
@@ -49,7 +50,7 @@ function RollbackReview({ message, preview, result, busy, onPropose, onCancel })
         <Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
     </section>}
-    {result?.pull_request_url && <output className="mt-3 block text-sm text-cyan-100">Rollback proposed. <a className="underline" href={result.pull_request_url} target="_blank" rel="noreferrer">Review pull request #{result.pull_request_number} on GitHub</a>. No deployment has been performed.</output>}
+    {result?.pull_request_url && <output className="mt-3 block text-sm text-cyan-100">Rollback proposed. <a className="underline" href={result.pull_request_url} target="_blank" rel="noreferrer">Review pull request #{result.pull_request_number} on GitHub</a>. No deployment has been performed. After you merge it, follow the rollout on the <Link className="underline" to="/app/deployments">Deployments page</Link>.</output>}
   </>
 }
 

@@ -217,4 +217,4 @@ def test_retry_success_reconciles_latest_git_state(monkeypatch):
     assert asyncio.run(argo.retry(project))["status"] == "pending"
     proof.assert_called_once_with(project)
     assert client.__aenter__.return_value.post.await_count == 1
-    assert "json" not in client.__aenter__.return_value.post.await_args.kwargs
+    assert client.__aenter__.return_value.post.await_args.kwargs["json"] == {}

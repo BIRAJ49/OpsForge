@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
+from kubernetes.client import ApiException
 
 from app.services import kubernetes_service as kube
 
@@ -26,7 +27,8 @@ def test_unavailable_and_failed_cluster_operations(monkeypatch):
         lambda: subject.pod_events("example"),
         lambda: subject.detailed_pod_ai_fix("example"),
         subject.analyze_cluster_incidents,
-        lambda: subject.restart_pod_owner("example"),
+        lambda: subject.pod_deployment("example", "allowed"),
+        lambda: subject.restart_deployment("example", "allowed"),
     ]
     for operation in operations:
         with pytest.raises(HTTPException) as err:
@@ -37,6 +39,11 @@ def test_unavailable_and_failed_cluster_operations(monkeypatch):
     subject.core.list_pod_for_all_namespaces.side_effect = RuntimeError(
         "internal diagnostic"
     )
+    for call in (
+        subject.core.read_namespaced_pod,
+        subject.apps.patch_namespaced_deployment,
+    ):
+        call.side_effect = ApiException(status=500, reason="internal diagnostic")
     for operation in operations:
         with pytest.raises(HTTPException) as err:
             operation()
@@ -50,16 +57,16 @@ def test_namespace_visibility_and_missing_pods(monkeypatch):
     for operation in (
         subject.pod_logs,
         subject.pod_events,
-        subject.restart_pod_owner,
         subject.detailed_pod_ai_fix,
     ):
         with pytest.raises(HTTPException) as err:
             operation("example", namespaces={"allowed"})
         assert err.value.status_code == 404
-    for operation in (subject.restart_pod_owner, subject.detailed_pod_ai_fix):
-        with pytest.raises(HTTPException) as err:
-            operation("example", namespace="other", namespaces={"allowed"})
-        assert err.value.status_code == 403
+    with pytest.raises(HTTPException) as err:
+        subject.detailed_pod_ai_fix(
+            "example", namespace="other", namespaces={"allowed"}
+        )
+    assert err.value.status_code == 403
     subject.core.read_namespaced_pod.assert_not_called()
     with pytest.raises(HTTPException) as err:
         subject.list_resource("invalid")
@@ -103,7 +110,7 @@ def test_live_resource_list_and_safe_log_tail(monkeypatch):
     )
     assert subject._safe_log_lines("example", "allowed") == []
     with pytest.raises(HTTPException) as err:
-        subject.restart_pod_owner("example", "allowed", {"allowed"})
+        subject.pod_deployment("example", "allowed")
     assert err.value.status_code == 409
     monkeypatch.setattr(kube, "ai_runtime_status", lambda: {})
     assert subject.analyze_cluster_incidents({"allowed"})["incidents"] == []
@@ -151,7 +158,7 @@ def test_resource_adapters_and_incident_fallback(monkeypatch):
     monkeypatch.setattr(kube, "suggest_detailed_kubernetes_fix", lambda *args: None)
     assert len(subject.analyze_cluster_incidents({"allowed"})["incidents"]) == 1
     with pytest.raises(HTTPException) as err:
-        subject.restart_pod_owner("example", "allowed", {"allowed"})
+        subject.pod_deployment("example", "allowed")
     assert err.value.status_code == 409
     subject.apps.read_namespaced_replica_set.side_effect = RuntimeError(
         "internal diagnostic"

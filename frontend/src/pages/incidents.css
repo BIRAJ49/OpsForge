@@ -233,14 +233,8 @@
   translate: -50% -50%;
 }
 
-.incident-actions .forge-button--warning {
-  --button-bg: #fff8ed;
-  --button-hover: #fff0d9;
-  --button-text: #714912;
-  --button-border: #dec49e;
-}
-
 .incident-feedback {
+  display: block;
   margin-top: .85rem;
   font-size: .875rem;
   line-height: 1.5;
