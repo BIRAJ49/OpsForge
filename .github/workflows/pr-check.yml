@@ -385,6 +385,42 @@ jobs:
           backend-vulnerabilities.json
           frontend-vulnerabilities.json
 
+  generated_apps:
+    name: Generated apps start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look for changes to the generated files
+        id: generator
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changes=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- \
+            backend/app/services/generate_from_analysis_service.py \
+            backend/app/services/project_analyzer_service.py \
+            backend/app/services/stack_detector_service.py \
+            .github/scripts/verify-generated-apps.sh \
+            .github/scripts/write-sample-apps.py)
+          echo "${changes:-The generated files stay the same.}"
+          echo "changed=${changes:+true}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        if: steps.generator.outputs.changed
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        if: steps.generator.outputs.changed
+        run: python -m pip install --disable-pip-version-check -r backend/requirements.txt
+      - name: Start sample apps from their generated files
+        if: steps.generator.outputs.changed
+        run: .github/scripts/verify-generated-apps.sh
+
   required_gate:
     name: CI and security gate
     if: always()
@@ -396,6 +432,7 @@ jobs:
       - source_security
       - sonarqube
       - container_security
+      - generated_apps
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -406,6 +443,7 @@ jobs:
           CONTAINER_RESULT: ${{ needs.container_security.result }}
           DEPENDENCY_RESULT: ${{ needs.dependency_security.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
+          GENERATED_APPS_RESULT: ${{ needs.generated_apps.result }}
           SONARQUBE_RESULT: ${{ needs.sonarqube.result }}
           SOURCE_RESULT: ${{ needs.source_security.result }}
         run: |
@@ -429,6 +467,7 @@ jobs:
           require_success "Source and configuration security" "$SOURCE_RESULT"
           require_success "SonarQube quality gate" "$SONARQUBE_RESULT"
           require_success "Container security" "$CONTAINER_RESULT"
+          require_success "Generated apps start" "$GENERATED_APPS_RESULT"
 
           if (( failures > 0 )); then
             echo "$failures required control(s) did not succeed." >&2

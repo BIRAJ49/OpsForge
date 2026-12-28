@@ -95,7 +95,7 @@ admin passwords. Keep `.env` owner-readable only and never commit it.
 | Argo CD | `ARGOCD_SERVER`, `ARGOCD_TOKEN`, `ARGOCD_NAMESPACE`, `ARGOCD_APP_FORMAT`, `ARGOCD_TENANT_PROJECT`, sync/prune/self-heal flags |
 | Analysis | `MAX_UPLOAD_SIZE_MB`, file/count/depth/path limits, `UPLOAD_TEMP_DIR`, `ALLOW_GITHUB_IMPORT`, `ALLOW_ZIP_UPLOAD`, cleanup toggle |
 | AI | `AI_ENABLED`, `AI_PROVIDER`, `AI_REQUEST_TIMEOUT_SECONDS`, `AI_GENERATION_BUDGET_SECONDS`, `AI_GENERATION_CONCURRENCY`, provider settings |
-| Telemetry | `MONITORING_MODE=mock\|prometheus`, `PROMETHEUS_URL`, query timeout; `LOGS_MODE=mock\|loki`, `LOKI_URL`, namespace/timeout |
+| Telemetry | `MONITORING_MODE=mock\|prometheus`, `PROMETHEUS_URL`, query timeout; `LOGS_MODE=off\|loki`, `LOKI_URL`, namespace/timeout |
 | On-demand scan | `TRIVY_ENABLED=false` by default; `TRIVY_PATH` only for a separately installed local scanner |
 
 The backend upload-size default is 50 MB in code and the example env opts into
@@ -154,7 +154,8 @@ off). CI is not run by upload or generation. See
   sync and refresh endpoints can make changes when configured. They are not
   the release process for OpsForge itself.
 - **Monitoring/logs:** Prometheus and Loki adapters are implemented. Local
-  defaults are mock; live failures may return `mock` or `mock_fallback`.
+  defaults are mock metrics and no logs. When Loki is off or fails, log requests
+  answer `unavailable` without rows.
   Prometheus overview request/error/latency queries currently measure Kubernetes
   API server traffic, not OpsForge HTTP SLOs. Logs are namespace constrained.
 - **Healing:** production restart, scale and rollback actions require ADMIN
@@ -168,10 +169,11 @@ off). CI is not run by upload or generation. See
   Actions. Do not enable synchronous on-demand scans in the public backend
   without a constrained worker.
 
-Integration secrets are masked in status responses, but the current
-`Integration.secret_value` is a database text field, not an envelope-encrypted
-vault. Externalize and rotate secrets before treating the storage as production
-grade.
+Integration secrets, such as GitHub tokens, are encrypted in the database and
+masked in status responses. The key is derived from `JWT_SECRET_KEY`. Changing
+that value therefore signs everybody out and disconnects GitHub, and users have
+to connect it again. Database backups from before migration 0012 still hold
+readable secrets. Revoke those tokens, or delete the backups.
 
 ## AI configuration
 

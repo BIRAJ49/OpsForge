@@ -7,13 +7,15 @@ import { Table } from '../components/ui/Table'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { WorkloadMap } from '../components/ui/WorkloadMap'
 import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
-import { k8sResources, pods } from '../data/mockData'
+import { PanelError } from '../components/ui/PanelState'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 
 export default function Kubernetes() {
   const [resources, setResources] = useState([])
   const [podRows, setPodRows] = useState([])
   const [source, setSource] = useState("loading")
+  const [loadError, setLoadError] = useState('')
+  const [reload, setReload] = useState(0)
   const [selectedPod, setSelectedPod] = useState(null)
   const [podPanel, setPodPanel] = useState(null)
   const [panelLoading, setPanelLoading] = useState(false)
@@ -50,14 +52,12 @@ export default function Kubernetes() {
           memory: pod.memory || '—',
           age: pod.age || '—',
         })))
-      } catch {
-        setSource("sample")
-        setResources(k8sResources)
-        setPodRows(pods)
+      } catch (error) {
+        setLoadError(apiErrorMessage(error, 'Could not load the cluster data.'))
       }
     }
     void loadKubernetes()
-  }, [])
+  }, [reload])
 
   useEffect(() => {
     async function loadProjects() {
@@ -69,6 +69,12 @@ export default function Kubernetes() {
     }
     void loadProjects()
   }, [])
+
+  function retry() {
+    setSource('loading')
+    setLoadError('')
+    setReload((value) => value + 1)
+  }
 
   async function loadPodLogs(row) {
     if (source !== 'live') return
@@ -231,10 +237,11 @@ export default function Kubernetes() {
           <Button icon={ShieldAlert} onClick={analyzeClusterIncidents}>Analyze cluster incidents</Button>
         </div>
       </div>
-      <StatStrip label="Cluster resources" loading={source === "loading"}>
+      {loadError && <PanelError onRetry={retry}>{loadError}</PanelError>}
+      {!loadError && <StatStrip label="Cluster resources" loading={source === "loading"}>
         {(source === "loading" ? ["Pods", "Deployments", "Services", "Ingress", "Configmaps", "HPA"].map(label => ({ label })) : resources).map((resource) => <DashboardMetric key={resource.label} label={resource.label} value={resource.value} detail={resource.status} loading={source === "loading"} />)}
-      </StatStrip>
-      <WorkloadMap pods={podRows} source={source} onInspect={loadPodLogs} />
+      </StatStrip>}
+      {!loadError && <WorkloadMap pods={podRows} source={source} onInspect={loadPodLogs} />}
       {(incidentScan || incidentError) ? (
         <Card>
           <CardHeader
@@ -436,7 +443,7 @@ export default function Kubernetes() {
           </CardContent>
         </Card>
       ) : null}
-      <Card>
+      {!loadError && <Card>
         <CardHeader title="Pods" description="Runtime pod status, resource usage, restarts, and age." />
         <CardContent className="space-y-4">
           <div className="rounded-lg border border-cyan-400/30 bg-slate-950/80">
@@ -556,7 +563,7 @@ export default function Kubernetes() {
             loadingLabel="Loading pods…"
           />
         </CardContent>
-      </Card>
+      </Card>}
       <Modal
         open={Boolean(selectedPod)}
         title={podPanel?.type === 'events' ? 'Pod Events' : 'Pod Logs'}

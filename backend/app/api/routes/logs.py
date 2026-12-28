@@ -7,7 +7,6 @@ from app.core.database import get_db
 from app.core.permissions import get_current_user, namespaces_for_user, project_for_user
 from app.core.response import success_response
 from app.models.project import Project
-from app.models.user import UserRole
 from app.schemas.project_logs import PodLogQuery
 from app.services import logs_service, project_pod_logs_service
 from app.services.namespace_service import verify_project_namespace
@@ -72,7 +71,6 @@ def logs(
             search=search,
             namespace=visible_namespace,
             limit=limit,
-            allow_mock=current_user.role == UserRole.ADMIN and project_id is None,
         ),
     )
 
@@ -88,9 +86,7 @@ def services(
         "Log services loaded",
         []
         if visible_namespace == "__no_project_namespace__"
-        else logs_service.services(
-            namespace=visible_namespace, allow_mock=current_user.role == UserRole.ADMIN
-        ),
+        else logs_service.services(namespace=visible_namespace),
     )
 
 
@@ -113,7 +109,6 @@ def search(
             severity=severity,
             search=q,
             namespace=visible_namespace,
-            allow_mock=current_user.role == UserRole.ADMIN,
         ),
     )
 

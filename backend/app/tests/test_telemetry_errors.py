@@ -15,7 +15,7 @@ def test_redaction_preserves_non_sensitive_lines():
     assert public_telemetry("ordinary message") == "ordinary message"
 
 
-def test_loki_redacts_and_falls_back(monkeypatch, caplog):
+def test_loki_redacts_and_reports_outages(monkeypatch, caplog):
     monkeypatch.setattr(logs_service.settings, "LOGS_MODE", "loki")
     response = Mock()
     response.json.return_value = {
@@ -39,8 +39,8 @@ def test_loki_redacts_and_falls_back(monkeypatch, caplog):
     assert [row["message"] for row in result["rows"]] == ["[REDACTED]", "healthy"]
     assert logs_service.services("dev") == ["example"]
     get.side_effect = RuntimeError("internal diagnostic")
-    assert logs_service.logs()["error"] == "LOGS_FALLBACK"
-    assert logs_service.services()
+    assert logs_service.logs()["error"] == "LOGS_UNAVAILABLE"
+    assert logs_service.services() == []
     assert "internal diagnostic" not in caplog.text
 
 

@@ -9,49 +9,7 @@ from app.core.logging import log_failure
 from app.core.telemetry import public_telemetry
 
 
-MOCK_LOGS = [
-    {
-        "service": "billing-api",
-        "severity": "ERROR",
-        "message": "Database connection failed after 30s timeout",
-    },
-    {
-        "service": "checkout-service",
-        "severity": "INFO",
-        "message": "Order workflow completed request_id=ord_81f9",
-    },
-    {
-        "service": "api-gateway",
-        "severity": "WARNING",
-        "message": "Too many 5xx errors detected for /v1/payments",
-    },
-    {
-        "service": "worker-queue",
-        "severity": "CRITICAL",
-        "message": "High memory usage and OOMKilled container observed",
-    },
-]
-
-
-def _mock_logs(
-    service: str | None = None, severity: str | None = None, search: str | None = None
-) -> list[dict]:
-    now = datetime.now(UTC)
-    rows = []
-    for idx, item in enumerate(MOCK_LOGS):
-        row = {
-            "timestamp": (now - timedelta(minutes=idx * 3)).isoformat(),
-            "source": "mock",
-            **item,
-        }
-        if service and row["service"] != service:
-            continue
-        if severity and row["severity"].lower() != severity.lower():
-            continue
-        if search and search.lower() not in row["message"].lower():
-            continue
-        rows.append(row)
-    return rows
+UNAVAILABLE = {"mode": "unavailable", "rows": [], "error": "LOGS_UNAVAILABLE"}
 
 
 def _severity_from_line(line: str) -> str:
@@ -141,13 +99,9 @@ def logs(
     search: str | None = None,
     namespace: str | None = None,
     limit: int = 500,
-    allow_mock: bool = True,
 ) -> dict:
     if settings.LOGS_MODE != "loki":
-        if not allow_mock:
-            return {"mode": "unavailable", "rows": [], "error": "LOGS_UNAVAILABLE"}
-        rows = _mock_logs(service=service, severity=severity, search=search)
-        return {"mode": "mock", "rows": rows, "error": None}
+        return UNAVAILABLE
     try:
         selected_namespace = namespace or settings.LOKI_DEFAULT_NAMESPACE
         rows = _loki_query(selected_namespace, service, search, limit)
@@ -156,17 +110,12 @@ def logs(
         return {"mode": "loki", "rows": rows, "error": None}
     except Exception as exc:
         log_failure("Loki query failed", exc)
-        if not allow_mock:
-            return {"mode": "unavailable", "rows": [], "error": "LOGS_UNAVAILABLE"}
-        rows = _mock_logs(service=service, severity=severity, search=search)
-        return {"mode": "mock_fallback", "rows": rows, "error": "LOGS_FALLBACK"}
+        return UNAVAILABLE
 
 
-def services(namespace: str | None = None, allow_mock: bool = True) -> list[str]:
+def services(namespace: str | None = None) -> list[str]:
     if settings.LOGS_MODE != "loki":
-        if not allow_mock:
-            return []
-        return sorted({row["service"] for row in MOCK_LOGS})
+        return []
     try:
         rows = _loki_query(
             namespace or settings.LOKI_DEFAULT_NAMESPACE, None, None, 500
@@ -174,6 +123,4 @@ def services(namespace: str | None = None, allow_mock: bool = True) -> list[str]
         return sorted({row["service"] for row in rows if row.get("service")})
     except Exception as exc:
         log_failure("Loki service discovery failed", exc)
-        if not allow_mock:
-            return []
-        return sorted({row["service"] for row in MOCK_LOGS})
+        return []

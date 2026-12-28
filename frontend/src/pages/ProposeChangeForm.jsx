@@ -17,9 +17,9 @@ function ImageField({ id }) {
   )
 }
 
-export default function ProposeChangeForm({ projects, onCreated }) {
+export default function ProposeChangeForm({ projects, initialProjectId, onCreated }) {
   const id = useId()
-  const [projectId, setProjectId] = useState(String(projects[0].id))
+  const [projectId, setProjectId] = useState(String(initialProjectId ?? projects[0].id))
   const [kind, setKind] = useState('image')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

@@ -9,6 +9,7 @@ from kubernetes.client import ApiException
 
 from app.api.routes import healing as routes
 from app.core.database import SessionLocal
+from app.models.audit_log import AuditLog
 from app.models.healing_action import HealingAction
 from app.models.project import Environment, Project
 from app.schemas.healing_action import PARAMETERS
@@ -17,6 +18,7 @@ from app.services import healing_service
 from app.services.kubernetes_service import kubernetes_service
 from app.tests.github_repository import URL
 from app.tests.gitops_workspace import Workspace
+from app.tests.test_project_operations import _token
 
 RESTART = {
     "action_type": "restart deployment",
@@ -76,16 +78,26 @@ class HealingWorkspace(Workspace):
             "/healing/actions", {"project_id": self.project, **payload}, status
         )
 
-    def execute(self, action, status=200, headers=None):
+    def step(self, action, name, status=200, headers=None):
         return self.post(
-            f"/healing/actions/{action['id']}/execute", None, status, headers
+            f"/healing/actions/{action['id']}/{name}", None, status, headers
         )
+
+    def execute(self, action, status=200, headers=None):
+        return self.step(action, "execute", status, headers)
 
     def actions(self, headers=None):
         response = self.client.get(
             "/api/healing/actions", headers=headers or self.headers
         )
         return response.json()["data"]
+
+    def audited(self, action):
+        with SessionLocal() as db:
+            entries = db.query(AuditLog).filter_by(
+                resource_type="healing_action", resource_id=str(action["id"])
+            )
+            return [entry.action for entry in entries.order_by(AuditLog.id)]
 
     def incident(self, **details):
         return self.post(
@@ -204,6 +216,38 @@ def test_production_changes_wait_for_an_administrator(workspace):
     again = workspace.post(approve, status=409, headers=workspace.admin)
     assert again == "ACTION_ALREADY_HANDLED"
     assert workspace.execute(action)["status"] == "restart_requested"
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_administrators_decline_requests_that_have_not_run(workspace, approved):
+    workspace.make_production()
+    action = workspace.request(RESTART)
+    if approved:
+        workspace.step(action, "approve", headers=workspace.admin)
+    assert workspace.step(action, "decline", 403) == "FORBIDDEN"
+    declined = workspace.step(action, "decline", headers=workspace.admin)
+    assert (declined["status"], declined["project_name"]) == ("declined", "shop")
+    for name in ("approve", "decline", "cancel", "execute"):
+        refused = workspace.step(action, name, 409, workspace.admin)
+        assert refused == "ACTION_ALREADY_HANDLED"
+    workspace.apps.patch_namespaced_deployment.assert_not_called()
+    assert workspace.audited(action)[-1] == "Healing action decline"
+
+
+def test_owners_cancel_their_requests_until_they_run(workspace, client):
+    action = workspace.request(RESTART)
+    assert workspace.step({"id": 999}, "cancel", 404) == "NOT_FOUND"
+    stranger = {"Authorization": f"Bearer {_token(client, 'stranger@example.com')}"}
+    assert workspace.step(action, "cancel", 404, stranger) == "NOT_FOUND"
+    assert workspace.step(action, "cancel")["status"] == "cancelled"
+    assert workspace.execute(action, 409) == "ACTION_ALREADY_HANDLED"
+    workspace.apps.patch_namespaced_deployment.assert_not_called()
+    assert workspace.audited(action)[-1] == "Healing action cancellation"
+
+    executed = workspace.request(RESTART)
+    workspace.execute(executed)
+    assert workspace.step(executed, "cancel", 409) == "ACTION_ALREADY_HANDLED"
+    assert workspace.actions()[0]["status"] == "restart_requested"
 
 
 def test_scale_opens_a_pull_request_that_is_followed_as_a_deployment(workspace):
