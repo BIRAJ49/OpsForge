@@ -193,6 +193,7 @@ describe('security scans', () => {
     await open()
     await click('Run a scan')
     expect(container.textContent).toContain('Security scans are switched off for this project.')
+    expect(container.querySelector('dialog a[href="/app/projects"]').textContent).toBe('Projects page')
     expect(button('Run scan').disabled).toBe(true)
     await act(async () => container.querySelector('dialog[open] [aria-label="Close dialog"]').click())
     expect(container.querySelector('dialog form')).toBeNull()

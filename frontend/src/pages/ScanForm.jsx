@@ -1,5 +1,6 @@
 import { Play } from 'lucide-react'
 import { useId, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ProjectSelect, RadioGroup } from '../components/WorkloadFields'
 import { Button } from '../components/ui/Button'
 import { Field } from '../components/ui/Field'
@@ -65,7 +66,7 @@ export default function ScanForm({ projects, onFinished }) {
       <ProjectSelect id={id} projects={projects} value={projectId} onChange={value => choose(setProjectId, value)} />
       <RadioGroup name="scan" legend="What should be scanned?" options={scanTypes} value={scanType} onChange={value => choose(setScanType, value)} />
       {readsCode(scanType) && !switchedOff && <CodeSource id={id} linked={Boolean(project.github_repo_url)} source={source} onChange={setChosenSource} />}
-      {switchedOff && <output className="text-sm text-amber-200">Security scans are switched off for this project.</output>}
+      {switchedOff && <output className="text-sm text-amber-200">Security scans are switched off for this project. Turn them on in its settings on the <Link className="underline" to="/app/projects">Projects page</Link>.</output>}
       {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-md text-xs text-slate-400">{busy ? 'This can take a few minutes. The result is saved even if you leave this page.' : scanTypes.find(type => type.value === scanType).help}</p>
