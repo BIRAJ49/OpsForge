@@ -1,62 +1,79 @@
-import logging
+"""Scan a project's images or files with Trivy and keep only safe finding details."""
+
 import json
+import logging
+import os
+import re
 import shutil
 import subprocess
-import re
 import tempfile
+import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
+from fastapi import HTTPException, UploadFile
 from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
 from app.models.generated_file import GeneratedFile
+from app.models.project import Project
+from app.models.security_scan import SecurityScan
 from app.services.github_repo_analyzer_service import (
     clone_github_repo,
     github_repo_parts,
 )
-from app.services.upload_service import cleanup_upload_path
+from app.services.upload_service import cleanup_upload_path, extract_zip_upload
+from app.utils.scan_report import FINDING_GROUPS, public_scan_report
 
-from fastapi import HTTPException
-from sqlalchemy.orm import Session
+IMAGE = "image"
+CONFIGURATION = "configuration"
+SCANNERS = {
+    IMAGE: "vuln",
+    "dependencies": "vuln",
+    CONFIGURATION: "misconfig,secret",
+    "secrets": "secret",
+    "source": "vuln,misconfig,secret",
+}
+# Terraform is left out for code we did not generate: a module can name any address,
+# and Trivy would call it from this server. --offline-scan does not prevent that.
+SAFE_CHECKS = "dockerfile,kubernetes,helm,cloudformation,azure-arm,terraformplan-json"
+# The scanner does not need the backend's database password or provider keys.
+ENVIRONMENT = ("PATH", "HOME", "TMPDIR", "HTTPS_PROXY", "NO_PROXY")
+TIMEOUT_SECONDS = 240  # The web proxy stops waiting after 300.
+MAX_REPORT_BYTES = 16 * 1024 * 1024
+PUBLISHED_IMAGE = re.compile(r"image: (ghcr\.io/[a-z0-9._/-]+:[\w.-]+)")
+FILES_REQUIRED = "Generate a supported set of deployment files first"
+_running = threading.Lock()
 
-from app.core.config import settings
-from app.models.project import Project
-from app.models.security_scan import SecurityScan
-from app.utils.scan_report import public_scan_report
+
+def scanner_available() -> bool:
+    return settings.TRIVY_ENABLED and shutil.which(settings.TRIVY_PATH) is not None
 
 
-FINDING_GROUPS = ("Vulnerabilities", "Misconfigurations", "Secrets")
-SCAN_MODES = {"image", "dependencies", "configuration", "secrets", "source"}
-
-
-def _summarize(result: dict) -> dict:
-    counts = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
-    for result_item in result.get("Results", []):
+def _count(report: dict) -> dict[str, int]:
+    counts = dict.fromkeys(("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"), 0)
+    for result in report["Results"]:
         for group in FINDING_GROUPS:
-            for item in result_item.get(group) or []:
-                severity = item.get("Severity")
-                if severity in counts:
-                    counts[severity] += 1
+            for finding in result.get(group, []):
+                severity = finding.get("Severity")
+                counts[severity if severity in counts else "UNKNOWN"] += 1
     return counts
 
 
-def _normalize_image_ref(image: str) -> str:
-    if not image:
-        return image
-    if "/" not in image:
-        return image
-    parts = image.split("/")
-    return "/".join([parts[0].lower(), *[part.lower() for part in parts[1:]]])
-
-
-def _safe_default_image(project: Project) -> str:
-    project_name = (
-        re.sub(r"[^a-z0-9._-]+", "-", project.name.lower()).strip("-")
-        or f"project-{project.id}"
+def _published_images(db: Session, project: Project) -> list[str]:
+    """The images the generated workflow publishes, as the manifests name them."""
+    manifests = db.scalars(
+        select(GeneratedFile.content).where(
+            GeneratedFile.project_id == project.id,
+            GeneratedFile.file_path.startswith("k8s/"),
+        )
     )
-    image = settings.GHCR_IMAGE_FORMAT.replace("{project-name}", project_name).replace(
-        "{tag}", "latest"
-    )
-    return _normalize_image_ref(image)
+    images = {name for text in manifests for name in PUBLISHED_IMAGE.findall(text)}
+    if not images:
+        raise HTTPException(409, FILES_REQUIRED)
+    return sorted(images)
 
 
 def _generated_snapshot(db, project, root):
@@ -64,7 +81,7 @@ def _generated_snapshot(db, project, root):
         select(GeneratedFile).where(GeneratedFile.project_id == project.id).limit(201)
     ).all()
     if not rows or len(rows) > 200:
-        raise HTTPException(409, "Generate a supported set of deployment files first")
+        raise HTTPException(409, FILES_REQUIRED)
     total = 0
     for row in rows:
         path = PurePosixPath(row.file_path)
@@ -88,110 +105,139 @@ def _generated_snapshot(db, project, root):
 
 
 @contextmanager
-def _scan_target(db, project, scan_type, token):
-    if scan_type == "image":
-        image = (
-            _normalize_image_ref(project.registry_image)
-            if project.registry_image
-            else _safe_default_image(project)
-        )
-        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,499}", image):
-            raise HTTPException(400, "Image reference is invalid")
-        yield "image", "vuln", image, image
-        return
-    if scan_type == "configuration":
-        with tempfile.TemporaryDirectory(prefix="opsforge-config-scan-") as temp:
-            root = Path(temp)
-            _generated_snapshot(db, project, root)
-            yield "fs", "misconfig,secret", str(root), "Generated deployment files"
-        return
-    if not project.github_repo_url:
+def _source_code(project: Project, token: str | None, archive: UploadFile | None):
+    if archive is not None:
+        root, _ = extract_zip_upload(archive)
+        label = "Uploaded ZIP"
+    elif project.github_repo_url:
+        owner, repo = github_repo_parts(project.github_repo_url)
+        root = clone_github_repo(project.github_repo_url, token=token)
+        label = f"{owner}/{repo} (default branch)"
+    else:
         raise HTTPException(409, "Link a GitHub repository for source scanning")
-    owner, repo = github_repo_parts(project.github_repo_url)
-    root = clone_github_repo(project.github_repo_url, token=token)
     try:
-        scanners = {
-            "dependencies": "vuln",
-            "secrets": "secret",
-            "source": "vuln,misconfig,secret",
-        }
-        yield (
-            "fs",
-            scanners[scan_type],
-            str(root),
-            f"{owner}/{repo} (default-branch snapshot)",
-        )
+        yield root, label
     finally:
         cleanup_upload_path(root)
 
 
-def scan_project(
-    db: Session, project: Project, scan_type: str = "image", token=None
-) -> SecurityScan:
-    if scan_type not in SCAN_MODES:
-        raise HTTPException(400, "Unsupported scan type")
-    if not settings.TRIVY_ENABLED or not shutil.which(settings.TRIVY_PATH):
-        raise HTTPException(503, "Scanner unavailable")
-    with _scan_target(db, project, scan_type, token) as (
-        command,
-        scanners,
+@contextmanager
+def _scan_target(db, project, scan_type, token, archive):
+    """Yield the images or the folder to scan, with a name for the report."""
+    if scan_type == IMAGE:
+        images = _published_images(db, project)
+        yield images, ", ".join(images)
+    elif scan_type == CONFIGURATION:
+        with tempfile.TemporaryDirectory(prefix="opsforge-config-scan-") as temp:
+            _generated_snapshot(db, project, Path(temp))
+            yield [temp], "Generated deployment files"
+    else:
+        with _source_code(project, token, archive) as (root, label):
+            yield [str(root)], label
+
+
+def _command(scan_type: str, target: str, report: Path) -> list[str]:
+    options = ["--misconfig-scanners", SAFE_CHECKS]
+    if scan_type == IMAGE:
+        options = ["--image-src", "remote"]
+    elif scan_type == CONFIGURATION:
+        options = []
+    return [
+        settings.TRIVY_PATH,
+        "image" if scan_type == IMAGE else "fs",
+        "--format",
+        "json",
+        "--output",
+        str(report),
+        "--no-progress",
+        "--list-all-pkgs=false",
+        "--offline-scan",
+        "--scanners",
+        SCANNERS[scan_type],
+        *options,
+        "--",
         target,
-        label,
+    ]
+
+
+def _run_scan(scan_type: str, target: str, timeout: float) -> list | None:
+    """Return Trivy's result groups, or None when it did not finish properly."""
+    environment = {name: os.environ[name] for name in ENVIRONMENT if name in os.environ}
+    environment["TRIVY_DISABLE_TELEMETRY"] = "true"
+    environment["TRIVY_SKIP_VERSION_CHECK"] = "true"
+    # Its own folder, so a trivy.yaml in the scanned code cannot configure the scan.
+    with tempfile.TemporaryDirectory(prefix="opsforge-scan-") as workspace:
+        report = Path(workspace) / "report.json"
+        try:
+            subprocess.run(
+                _command(scan_type, target, report),
+                cwd=workspace,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                check=True,
+            )
+            if report.stat().st_size > MAX_REPORT_BYTES:
+                raise ValueError("Report is too large")
+            result = json.loads(report.read_bytes())
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            logging.getLogger(__name__).warning(
+                "Security scan failed reason=%s", type(exc).__name__
+            )
+            return None
+    if not isinstance(result, dict) or result.get("SchemaVersion") != 2:
+        return None
+    # Trivy leaves "Results" out when there is nothing to report.
+    return result.get("Results") or []
+
+
+@contextmanager
+def _one_at_a_time():
+    if not _running.acquire(blocking=False):
+        raise HTTPException(429, "Another security scan is running")
+    try:
+        yield
+    finally:
+        _running.release()
+
+
+def scan_project(
+    db: Session,
+    project: Project,
+    scan_type: str = IMAGE,
+    token: str | None = None,
+    archive: UploadFile | None = None,
+) -> SecurityScan:
+    if scan_type not in SCANNERS:
+        raise HTTPException(400, "Unsupported scan type")
+    if archive is not None and scan_type in {IMAGE, CONFIGURATION}:
+        raise HTTPException(400, "This scan does not use an uploaded ZIP")
+    if not scanner_available():
+        raise HTTPException(503, "Scanner unavailable")
+    with (
+        _one_at_a_time(),
+        _scan_target(db, project, scan_type, token, archive) as (targets, label),
     ):
-        result, succeeded = _run_scan(command, scanners, target, label)
-    counts = _summarize(result)
+        deadline = time.monotonic() + TIMEOUT_SECONDS
+        reports = [
+            _run_scan(scan_type, target, max(0, deadline - time.monotonic()))
+            for target in targets
+        ]
+    groups = [group for report in reports for group in report or []]
+    result = public_scan_report({"ArtifactName": label, "Results": groups})
+    counts = _count(result)
     scan = SecurityScan(
         project_id=project.id,
         scan_type=scan_type,
-        status="completed" if succeeded else "failed",
+        status="failed" if None in reports else "completed",
         critical_count=counts["CRITICAL"],
         high_count=counts["HIGH"],
         medium_count=counts["MEDIUM"],
         low_count=counts["LOW"],
-        result_json=public_scan_report(result),
+        result_json={**result, "UnknownCount": counts["UNKNOWN"]},
     )
     db.add(scan)
     db.flush()
     return scan
-
-
-def _run_scan(command, scanners, target, label):
-    cmd = [
-        settings.TRIVY_PATH,
-        command,
-        "--format",
-        "json",
-        "--no-progress",
-        "--timeout",
-        "5m",
-        "--scanners",
-        scanners,
-        "--",
-        target,
-    ]
-    try:
-        completed = subprocess.run(
-            cmd, check=False, capture_output=True, text=True, timeout=360
-        )
-    except subprocess.TimeoutExpired:
-        logging.getLogger(__name__).warning("Scan timed out")
-        completed = None
-        result = {"ArtifactName": target, "error": "Trivy scan timed out"}
-    else:
-        try:
-            result = json.loads(completed.stdout or "{}") if completed.stdout else {}
-        except json.JSONDecodeError:
-            result = {}
-        if not isinstance(result, dict):
-            result = {}
-        if completed.returncode != 0 or not isinstance(result.get("Results"), list):
-            logging.getLogger(__name__).warning(
-                "Scan failed exit_status=%d", completed.returncode
-            )
-    if not isinstance(result, dict):
-        result = {}
-    result["ArtifactName"] = label
-    valid = isinstance(result.get("Results"), list)
-    return public_scan_report(result), bool(
-        completed and completed.returncode == 0 and valid
-    )

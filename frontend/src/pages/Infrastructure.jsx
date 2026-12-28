@@ -34,7 +34,7 @@ function TerraformTemplates() {
 
 export default function Infrastructure() {
   return <section className="space-y-5" aria-label="Infrastructure">
-    <header className="page-intro mb-0"><div><h1 className="page-title">Infrastructure</h1><p className="page-description">AWS inventory, Terraform plan review, and cloud cost estimates.</p></div></header>
+    <header className="page-intro"><div><h1 className="page-title">Infrastructure</h1><p className="page-description">AWS inventory, Terraform plan review, and cloud cost estimates.</p></div></header>
     <AwsInventory />
     <TerraformReview />
     <TerraformTemplates />

@@ -157,15 +157,16 @@ off). CI is not run by upload or generation. See
   defaults are mock; live failures may return `mock` or `mock_fallback`.
   Prometheus overview request/error/latency queries currently measure Kubernetes
   API server traffic, not OpsForge HTTP SLOs. Logs are namespace constrained.
-- **Healing:** production restart/rollback healing actions require ADMIN
-  approval in the service; a restart with a pod name may restart its owner
-  through Kubernetes. Other paths may only record pending external action.
-  Inspect returned status and cluster evidence before claiming success.
+- **Healing:** production restart, scale and rollback actions require ADMIN
+  approval in the service. A restart goes through Kubernetes; scale and
+  rollback open a pull request. Neither proves recovery, so check the returned
+  status and cluster evidence ([Healing actions](../docs/healing-actions.md)).
 - **Trivy:** the API container deliberately has no scanner. For isolated local
   development, install Trivy separately and set `TRIVY_PATH` and
-  `TRIVY_ENABLED=true`. The production release gate scans exact images and
-  dependencies in GitHub Actions. Do not enable synchronous on-demand scans
-  in the public backend without a constrained worker.
+  `TRIVY_ENABLED=true` ([Security scans](../docs/security-scans.md)). The
+  production release gate scans exact images and dependencies in GitHub
+  Actions. Do not enable synchronous on-demand scans in the public backend
+  without a constrained worker.
 
 Integration secrets are masked in status responses, but the current
 `Integration.secret_value` is a database text field, not an envelope-encrypted

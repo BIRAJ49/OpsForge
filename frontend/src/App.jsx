@@ -242,6 +242,7 @@ function RouteTransitions({ user, onAuthenticated, onLogout }) {
           <Route path="/admin/generated-projects" element={<ProtectedRoute user={user} admin><SaasAdminProjects /></ProtectedRoute>} />
           <Route path="/admin/system-usage" element={<ProtectedRoute user={user} admin><SystemUsage /></ProtectedRoute>} />
           <Route path="/admin/monitoring" element={<ProtectedRoute user={user} admin><Monitoring user={user} /></ProtectedRoute>} />
+          <Route path="/admin/healing-actions" element={<ProtectedRoute user={user} admin><HealingActions user={user} /></ProtectedRoute>} />
           <Route path="/admin/audit-logs" element={<ProtectedRoute user={user} admin><AdminAuditLogs /></ProtectedRoute>} />
           <Route path="*" element={<ErrorScreen title="Page not found" />} />
         </Routes>

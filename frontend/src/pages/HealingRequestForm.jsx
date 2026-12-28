@@ -1,73 +1,96 @@
-import { useEffect, useState } from 'react'
+import { Wrench } from 'lucide-react'
+import { useId, useState } from 'react'
+import { ApplicationProblem, ProjectSelect, RadioGroup, WorkloadFields } from '../components/WorkloadFields'
 import { Button } from '../components/ui/Button'
-import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import { Field } from '../components/ui/Field'
+import { useGitOpsApplication } from '../hooks/useGitOpsApplication'
 import { api, apiErrorMessage, unwrap } from '../services/api'
+import { applicationProblem } from '../utils/gitops'
 
-const fieldStyle = 'h-10 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm'
+const RESTART = 'restart deployment'
+const SCALE = 'scale deployment'
+const ROLLBACK = 'rollback deployment'
+const actions = [{ value: RESTART, label: 'Restart' }, { value: SCALE, label: 'Scale' }, { value: ROLLBACK, label: 'Roll back' }]
+const effects = {
+  [RESTART]: 'Kubernetes replaces the running pods. The version stays the same.',
+  [SCALE]: 'Opens a pull request that changes the replica count in Git.',
+  [ROLLBACK]: 'Opens a pull request that restores the deployment files of an earlier version.',
+}
 
-export default function HealingRequestForm({ onCreated }) {
-  const [projects, setProjects] = useState([])
-  const [projectId, setProjectId] = useState('')
-  const [kind, setKind] = useState('restart deployment')
-  const [target, setTarget] = useState('')
-  const [manifest, setManifest] = useState('')
-  const [replicas, setReplicas] = useState('1')
-  const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
+function versionLabel({ revision, deployedAt }) {
+  return `${revision.slice(0, 12)}, synced ${new Date(deployedAt).toLocaleString()}`
+}
 
-  useEffect(() => {
-    api.get('/projects').then(response => {
-      const items = unwrap(response)
-      setProjects(items)
-      setProjectId(items.length ? String(items[0].id) : '')
-    }).catch(error => setMessage(apiErrorMessage(error, 'Could not load projects')))
-  }, [])
+function VersionField({ id, versions }) {
+  return (
+    <Field id={`${id}-revision`} label="Version to restore">
+      <select id={`${id}-revision`} name="revision" className="forge-field" required>
+        {versions.map(version => <option key={version.revision} value={version.revision}>{versionLabel(version)}</option>)}
+      </select>
+    </Field>
+  )
+}
 
-  async function parameters() {
-    if (kind === 'restart deployment') return { pod_name: target }
-    if (kind === 'scale deployment') {
-      const status = unwrap(await api.get(`/projects/${projectId}/gitops/status`))
-      if (!status.registered || !status.current_revision) throw new Error('A stable GitOps revision is required.')
-      if (!window.confirm(`Propose ${replicas} replicas for ${target} from Git revision ${status.current_revision.slice(0, 12)}? This requires PR review before rollout.`)) return null
-      return { workload: target, manifest_path: manifest, replicas: Number(replicas), expected_head: status.current_revision }
-    }
-    const preview = unwrap(await api.get(`/projects/${projectId}/gitops/rollback-preview`, { params: { revision: target } }))
-    if (!window.confirm(`Review rollback to ${preview.revision}:\n${preview.changes.map(item => `${item.change}: ${item.path}`).join('\n')}\nRequest a reviewed rollback PR?`)) return null
-    return { revision: preview.revision, expected_head: preview.head, expected_path: preview.path, expected_repo: preview.repository, expected_branch: preview.branch }
+function confirmRollback(preview) {
+  const files = preview.changes.map(item => `${item.change}: ${item.path}`).join('\n')
+  return window.confirm(`Restoring ${preview.revision.slice(0, 12)} changes these files:\n${files}\nRequest this rollback?`)
+}
+
+/** Pin a Git change to the state that was reviewed; null when the reviewer declines. */
+async function reviewedParameters(projectId, kind, values) {
+  const workload = values.get('workload')
+  if (kind === RESTART) return { workload }
+  if (kind === SCALE) {
+    const status = unwrap(await api.get(`/projects/${projectId}/gitops/status`))
+    return { workload, replicas: Number(values.get('replicas')), expected_head: status.current_revision }
   }
+  const preview = unwrap(await api.get(`/projects/${projectId}/gitops/rollback-preview`, { params: { revision: values.get('revision') } }))
+  if (!confirmRollback(preview)) return null
+  return { revision: preview.revision, expected_head: preview.head, expected_path: preview.path, expected_repo: preview.repository, expected_branch: preview.branch }
+}
+
+export default function HealingRequestForm({ projects, onCreated }) {
+  const id = useId()
+  const [projectId, setProjectId] = useState(String(projects[0].id))
+  const [kind, setKind] = useState(RESTART)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const application = useGitOpsApplication(projectId)
+  const problem = applicationProblem(application, kind === ROLLBACK ? 'version' : 'workload')
 
   async function submit(event) {
     event.preventDefault()
+    const values = new FormData(event.currentTarget)
     setBusy(true)
-    setMessage('')
+    setError('')
     try {
-      const params = await parameters()
-      if (params) {
-        await api.post('/healing/actions', { project_id: Number(projectId), action_type: kind, parameters: params })
-        setTarget('')
-        onCreated()
-      }
-    } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not request remediation'))
+      const parameters = await reviewedParameters(projectId, kind, values)
+      if (parameters) onCreated(unwrap(await api.post('/healing/actions', { project_id: Number(projectId), action_type: kind, parameters })))
+    } catch (failure) {
+      setError(apiErrorMessage(failure, 'Could not request this action.'))
     } finally {
       setBusy(false)
     }
   }
 
-  return <Card>
-    <CardHeader title="Request remediation" description="Restart a project pod owner, or propose a durable scale or rollback through Git." />
-    <CardContent>
-      <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
-        <label className="grid gap-1">Project<select className={fieldStyle} value={projectId} onChange={event => setProjectId(event.target.value)} required>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-        <label className="grid gap-1">Action<select className={fieldStyle} value={kind} onChange={event => { setKind(event.target.value); setTarget('') }}><option>restart deployment</option><option>scale deployment</option><option>rollback deployment</option></select></label>
-        <label className="grid gap-1">{{'restart deployment': 'Pod name', 'scale deployment': 'Deployment name', 'rollback deployment': 'Prior Git revision'}[kind]}<input className={fieldStyle} value={target} onChange={event => setTarget(event.target.value)} required /></label>
-        {kind === 'scale deployment' && <>
-          <label className="grid gap-1">Manifest filename (k8s/)<input className={fieldStyle} value={manifest} onChange={event => setManifest(event.target.value)} required /></label>
-          <label className="grid gap-1">Replicas<input className={fieldStyle} type="number" min="1" max="50" value={replicas} onChange={event => setReplicas(event.target.value)} required /></label>
-        </>}
-        <Button type="submit" loading={busy} disabled={!projectId}>Request action</Button>
-      </form>
-      {message && <p role="alert" className="mt-3 text-sm text-amber-200">{message}</p>}
-    </CardContent>
-  </Card>
+  function choose(update, value) {
+    update(value)
+    setError('')
+  }
+
+  return (
+    <form className="grid gap-5" aria-label="Request a healing action" onSubmit={submit}>
+      <ProjectSelect id={id} projects={projects} value={projectId} onChange={value => choose(setProjectId, value)} />
+      <RadioGroup name="action" legend="What should happen?" options={actions} value={kind} onChange={value => choose(setKind, value)} />
+      {!problem && (kind === ROLLBACK
+        ? <VersionField id={id} versions={application.versions} />
+        : <WorkloadFields id={id} workloads={application.workloads} withReplicas={kind === SCALE} />)}
+      {problem && <ApplicationProblem application={application} problem={problem} />}
+      {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-md text-xs text-slate-400">{effects[kind]} Nothing happens until the request is executed.</p>
+        <Button type="submit" icon={Wrench} loading={busy} disabled={Boolean(problem)}>Request action</Button>
+      </div>
+    </form>
+  )
 }

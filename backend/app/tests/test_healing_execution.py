@@ -1,309 +1,398 @@
-from types import SimpleNamespace
+"""Take healing requests from the API to Git, the cluster and the incident record."""
+
+from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
+from kubernetes.client import ApiException
 
-from app.models.project import Environment
-from app.services import healing_service as healing
-from app.services.healing_gitops_service import scaled_manifest
+from app.api.routes import healing as routes
+from app.core.database import SessionLocal
+from app.models.healing_action import HealingAction
+from app.models.project import Environment, Project
+from app.schemas.healing_action import PARAMETERS
+from app.services import gitops_lifecycle_service as git
+from app.services import healing_service
+from app.services.kubernetes_service import kubernetes_service
+from app.tests.github_repository import URL
+from app.tests.gitops_workspace import Workspace
 
-
-def project():
-    return SimpleNamespace(namespace="tenant", environment=Environment.prod)
-
-
-@pytest.mark.parametrize(
-    "kind", ["restart deployment", "scale deployment", "rollback deployment"]
-)
-def test_production_approval_required(kind):
-    action = SimpleNamespace(status="requested", action_type=kind)
-    target = project()
-    with pytest.raises(HTTPException) as exc:
-        healing.validate_execution(action, target)
-    assert exc.value.status_code == 403
-    action.status = "approved"
-    healing.validate_execution(action, target)
-    action.status = "executing"
-    with pytest.raises(HTTPException):
-        healing.validate_execution(action, target)
+RESTART = {
+    "action_type": "restart deployment",
+    "parameters": {"workload": "shop-backend"},
+}
+INCIDENT = {
+    "title": "Checkout is slow",
+    "severity": "high",
+    "affected_service": "shop-backend",
+}
 
 
-@pytest.mark.asyncio
-async def test_restart_is_scoped_and_not_claimed_healthy(monkeypatch):
-    action = SimpleNamespace(
-        action_type="restart deployment", parameters={"pod_name": "pod"}
-    )
-    monkeypatch.setattr(healing, "verify_project_namespace", lambda _: "tenant")
-    restart = MagicMock(return_value={"status": "executed"})
-    monkeypatch.setattr(healing.kubernetes_service, "restart_pod_owner", restart)
-    result = await healing.perform_action(action, project(), None)
-    assert result["status"] == "restart_requested"
-    restart.assert_called_once_with("pod", "tenant", {"tenant"})
-    action.parameters["namespace"] = "other"
-    with pytest.raises(HTTPException):
-        await healing.perform_action(action, project(), None)
+def owned_by(kind=None, name=None):
+    owners = [NS(kind=kind, name=name)] if kind else []
+    return NS(metadata=NS(name="example", namespace="tenant", owner_references=owners))
 
 
-@pytest.mark.asyncio
-async def test_scale_routes_to_git_proposal(monkeypatch):
-    action = SimpleNamespace(action_type="scale deployment", parameters={"replicas": 3})
-    proposal = AsyncMock(return_value={"status": "pull_request_created"})
-    monkeypatch.setattr(healing, "propose_scale", proposal)
-    target = project()
-    result = await healing.perform_action(action, target, "token")
-    assert result["status"] == "pull_request_created"
-    proposal.assert_awaited_once_with(target, action.parameters, "token")
-
-
-def test_manifest_changes_only_replica_count():
-    content = "kind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector: {}\n"
-    assert "replicas: 3" in scaled_manifest(content, project(), "web", 3)
-    with pytest.raises(HTTPException):
-        scaled_manifest(content, project(), "other", 3)
-    with pytest.raises(HTTPException):
-        scaled_manifest(content, project(), "web", 1)
-
-
-@pytest.mark.asyncio
-async def test_scale_opens_review_branch_not_tracked_branch(monkeypatch):
-    import base64
-    from app.services import healing_gitops_service as service
-
-    target = project()
-    target.id = 42
-    target.github_repo_url = "https://github.com/example/repo"
-    target.namespace = "opsforge-tenant-" + "a" * 32 + "-prod"
-    head = "b" * 40
-    params = {
-        "workload": "web",
-        "replicas": 4,
-        "manifest_path": "web.yaml",
-        "expected_head": head,
-    }
-    app = {
-        "registered": True,
-        "single_source": True,
-        "path": "k8s",
-        "target_revision": service.settings.GITHUB_DEFAULT_BRANCH,
-        "current_revision": head,
-        "app_name": "app",
-        "resources": [
-            {"kind": "Deployment", "name": "web", "namespace": target.namespace}
-        ],
-    }
-    monkeypatch.setattr(service.argo, "status", AsyncMock(return_value=app))
-    monkeypatch.setattr(service, "verify_project_namespace", MagicMock())
-    monkeypatch.setattr(service.git, "_require_unshared_repository", MagicMock())
-    monkeypatch.setattr(service.git, "_head", AsyncMock(return_value=head))
-    monkeypatch.setattr(service.git, "_root", AsyncMock(return_value="c" * 40))
-    monkeypatch.setattr(
-        service.git,
-        "_scope",
-        AsyncMock(return_value=("d" * 40, {"web.yaml": ("e" * 40, "100644")})),
-    )
-    body = base64.b64encode(
-        b"kind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n"
-    ).decode()
-    json_call = AsyncMock(
-        side_effect=[
-            {"size": len(body), "encoding": "base64", "content": body},
-            {},
-            {"number": 17},
+class HealingWorkspace(Workspace):
+    def __init__(self, client, monkeypatch, admin_token):
+        super().__init__(client, monkeypatch)
+        self.admin = {"Authorization": f"Bearer {admin_token}"}
+        self.core, self.apps = MagicMock(), MagicMock()
+        monkeypatch.setattr(kubernetes_service, "_load_config", lambda: True)
+        monkeypatch.setattr(kubernetes_service, "core", self.core)
+        monkeypatch.setattr(kubernetes_service, "apps", self.apps)
+        monkeypatch.setattr(
+            healing_service, "verify_project_namespace", lambda _: "tenant"
+        )
+        monkeypatch.setattr(git.settings, "GITOPS_ROLLBACK_ENABLED", True)
+        self.core.read_namespaced_pod.return_value = owned_by("ReplicaSet", "rs")
+        self.apps.read_namespaced_replica_set.return_value = owned_by(
+            "Deployment", "shop-backend"
+        )
+        self.apps.read_namespaced_deployment.return_value = NS(
+            metadata=NS(name="shop-backend")
+        )
+        self.application["resources"] = [
+            {"kind": "Service", "name": "shop-frontend"},
+            {"kind": "Deployment", "name": "shop-backend"},
         ]
-    )
-    monkeypatch.setattr(service.git, "_json", json_call)
-    commit = AsyncMock(return_value="f" * 40)
-    monkeypatch.setattr(service, "_commit_generated_files", commit)
-    result = await service.propose_scale(target, params, "token")
-    assert result["pull_request_url"] == "https://github.com/example/repo/pull/17"
-    file = commit.await_args.args[4][0]
-    assert file.file_path == "k8s/web.yaml"
-    assert "replicas: 4" in file.content
-    calls = json_call.await_args_list
-    assert calls[1].kwargs["json"]["ref"].startswith("refs/heads/opsforge/scale-42-")
-    assert calls[2].kwargs["json"]["base"] == service.settings.GITHUB_DEFAULT_BRANCH
-    assert calls[2].kwargs["json"]["head"].startswith("opsforge/scale-")
-    with pytest.raises(HTTPException):
-        await service.propose_scale(
-            target, {**params, "expected_head": "a" * 40}, "token"
+
+    def make_production(self):
+        with SessionLocal() as db:
+            db.get(Project, self.project).environment = Environment.prod
+            db.commit()
+
+    def post(self, path, payload=None, status=200, headers=None):
+        response = self.client.post(
+            f"/api{path}", headers=headers or self.headers, json=payload
+        )
+        assert response.status_code == status, response.text
+        body = response.json()
+        return body["data"] if status < 400 else body["error_code"]
+
+    def request(self, payload, status=201):
+        return self.post(
+            "/healing/actions", {"project_id": self.project, **payload}, status
         )
 
+    def execute(self, action, status=200, headers=None):
+        return self.post(
+            f"/healing/actions/{action['id']}/execute", None, status, headers
+        )
 
-@pytest.mark.asyncio
-async def test_rollback_uses_pinned_preview(monkeypatch):
-    action = SimpleNamespace(
-        action_type="rollback deployment",
-        parameters={
-            "revision": "a" * 40,
-            "expected_head": "b" * 40,
-            "expected_path": "k8s",
-            "expected_repo": "https://github.com/example/repo",
-            "expected_branch": "main",
-        },
+    def actions(self, headers=None):
+        response = self.client.get(
+            "/api/healing/actions", headers=headers or self.headers
+        )
+        return response.json()["data"]
+
+    def incident(self, **details):
+        return self.post(
+            "/incidents", {"project_id": self.project, **INCIDENT, **details}, 201
+        )
+
+    def release(self, content):
+        """Deploy another version, as Argo CD would record it."""
+        previous = self.repository.branches["main"]
+        current = self.repository.push({"k8s/backend-deployment.yaml": content})
+        self.application["history"] = [
+            {"revision": sha, "deployedAt": day, "rollback_candidate": True}
+            for sha, day in ((current, "2026-12-02"), (previous, "2026-12-01"))
+        ]
+        self.sync_to(current)
+        return previous, current
+
+
+@pytest.fixture
+def workspace(client, monkeypatch, admin_token):
+    return HealingWorkspace(client, monkeypatch, admin_token)
+
+
+def test_restart_targets_the_deployment_behind_a_pod(workspace):
+    action = workspace.request(
+        {
+            "action_type": "restart deployment",
+            "parameters": {
+                "pod_name": "shop-backend-7d9-x1",
+                "namespace": "tenant",
+                "status": "CrashLoopBackOff",
+                "recommended_command": "not stored",
+            },
+        }
     )
-    target = project()
-    rollback = AsyncMock(return_value={"status": "pull_request_created"})
-    monkeypatch.setattr(healing.gitops_lifecycle_service, "rollback", rollback)
-    result = await healing.perform_action(action, target, "token")
-    assert result["status"] == "pull_request_created"
-    assert rollback.await_args.kwargs["expected_head"] == "b" * 40
-    action.parameters.pop("expected_head")
-    with pytest.raises(HTTPException):
-        await healing.perform_action(action, target, "token")
+    assert action["project_name"] == "shop"
+    assert action["requires_admin_approval"] is False
+    assert action["parameters"] == {
+        "workload": "shop-backend",
+        "pod_name": "shop-backend-7d9-x1",
+        "namespace": "tenant",
+        "status": "CrashLoopBackOff",
+    }
+    workspace.apps.patch_namespaced_deployment.assert_not_called()
+    # The pod is replaced before somebody runs the request.
+    workspace.core.read_namespaced_pod.side_effect = ApiException(status=404)
+    executed = workspace.execute(action)
+    assert executed["status"] == "restart_requested"
+    assert executed["executed_at"]
+    patch = workspace.apps.patch_namespaced_deployment.call_args.kwargs
+    assert (patch["name"], patch["namespace"]) == ("shop-backend", "tenant")
+    assert "health" not in executed["result"]
+    assert workspace.execute(action, 409) == "ACTION_ALREADY_HANDLED"
 
 
 @pytest.mark.parametrize(
-    ("failure", "http_status", "action_status"),
+    ("pod", "owner", "namespace", "status", "code"),
     [
-        (HTTPException(409, "The reviewed target changed"), 409, "rejected"),
-        (HTTPException(503, "private provider diagnostics"), 503, "not_confirmed"),
-        (RuntimeError("private provider diagnostics"), 502, "not_confirmed"),
+        (ApiException(status=404), None, "tenant", 404, "POD_NOT_FOUND"),
+        (ApiException(status=500), None, "tenant", 502, "UPSTREAM_FAILURE"),
+        (None, None, "tenant", 409, "POD_WITHOUT_DEPLOYMENT"),
+        (None, None, "other", 409, "CONFLICT"),
     ],
 )
-def test_execution_failures_are_recorded_and_not_retried(
-    client, monkeypatch, failure, http_status, action_status
+def test_unusable_pods_are_refused_before_anything_is_recorded(
+    workspace, pod, owner, namespace, status, code
 ):
-    from app.api.routes import healing as routes
-    from app.tests.test_project_operations import _create_project, _token
+    workspace.core.read_namespaced_pod.side_effect = pod
+    workspace.core.read_namespaced_pod.return_value = owned_by(owner)
+    parameters = {"pod_name": "shop-job-1", "namespace": namespace}
+    payload = {"action_type": "restart deployment", "parameters": parameters}
+    assert workspace.request(payload, status) == code
+    assert workspace.actions() == []
 
-    token = _token(client, "healing-failure@example.com")
-    target = _create_project(client, token, "healing-failure")
-    headers = {"Authorization": f"Bearer {token}"}
-    perform = AsyncMock(side_effect=failure)
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code", "outcome"),
+    [
+        (ApiException(status=404), 409, "DEPLOYMENT_NOT_RUNNING", "rejected"),
+        (ApiException(status=500), 502, "UPSTREAM_FAILURE", "not_confirmed"),
+    ],
+)
+def test_failed_restarts_are_recorded_and_not_repeated(
+    workspace, failure, status, code, outcome
+):
+    action = workspace.request(RESTART)
+    workspace.apps.patch_namespaced_deployment.side_effect = failure
+    assert workspace.execute(action, status) == code
+    row = workspace.actions()[0]
+    assert (row["status"], row["executed_at"]) == (outcome, None)
+    assert workspace.execute(action, 409) == "ACTION_ALREADY_HANDLED"
+    workspace.apps.patch_namespaced_deployment.assert_called_once()
+
+
+def test_unexpected_failures_stay_private(workspace, monkeypatch):
+    perform = AsyncMock(side_effect=RuntimeError("private diagnostics"))
     monkeypatch.setattr(routes, "perform_action", perform)
-    created = client.post(
-        "/api/healing/actions",
-        headers=headers,
-        json={
-            "project_id": target["id"],
-            "action_type": "restart deployment",
-            "parameters": {"pod_name": "example"},
-        },
+    action = workspace.request(RESTART)
+    assert workspace.execute(action, 502) == "UPSTREAM_FAILURE"
+    assert workspace.actions()[0]["status"] == "not_confirmed"
+
+
+def test_production_changes_wait_for_an_administrator(workspace):
+    workspace.make_production()
+    action = workspace.request(RESTART)
+    assert action["requires_admin_approval"] is True
+    assert workspace.execute(action, 403) == "APPROVAL_REQUIRED"
+    approve = f"/healing/actions/{action['id']}/approve"
+    assert workspace.post(approve, status=403) == "FORBIDDEN"
+    listed = workspace.actions(workspace.admin)
+    assert [(row["id"], row["project_name"]) for row in listed] == [
+        (action["id"], "shop")
+    ]
+    approved = workspace.post(approve, headers=workspace.admin)
+    assert approved["status"] == "approved"
+    again = workspace.post(approve, status=409, headers=workspace.admin)
+    assert again == "ACTION_ALREADY_HANDLED"
+    assert workspace.execute(action)["status"] == "restart_requested"
+
+
+def test_scale_opens_a_pull_request_that_is_followed_as_a_deployment(workspace):
+    head = workspace.repository.branches["main"]
+    parameters = {"workload": "shop-backend", "replicas": 4, "expected_head": head}
+    action = workspace.request(
+        {"action_type": "scale deployment", "parameters": parameters}
     )
-    assert created.status_code == 201
-    action_id = created.json()["data"]["id"]
-    endpoint = f"/api/healing/actions/{action_id}/execute"
-    failed = client.post(endpoint, headers=headers)
-    assert failed.status_code == http_status, failed.text
-    assert "private provider diagnostics" not in failed.text
-    actions = client.get("/api/healing/actions", headers=headers).json()["data"]
-    assert actions[0]["status"] == action_status
-    assert actions[0]["executed_at"] is None
-    assert client.post(endpoint, headers=headers).status_code == 409
-    perform.assert_awaited_once()
+    workspace.token = None
+    assert workspace.execute(action, 409) == "GITHUB_CONNECTION_REQUIRED"
+    workspace.token = "token"
+    executed = workspace.execute(action)
+    assert executed["status"] == "pull_request_created"
+    assert executed["result"]["pull_request_url"] == f"{URL}/pull/1"
+    workspace.repository.merge(1)
+    deployment = workspace.refresh({"id": executed["deployment_id"]})
+    assert deployment["change_summary"] == "scale shop-backend to 4"
+    assert deployment["status"] == "awaiting_sync"
 
 
-def test_request_rejects_cross_project_deployment_and_unscoped_mutation():
-    db = MagicMock()
-    requester = SimpleNamespace(id=1)
-    payload = SimpleNamespace(
-        action_type="restart deployment",
-        parameters={},
-        project_id=2,
-        deployment_id=3,
-        incident_id=None,
+def test_scale_is_rejected_when_the_repository_moved_on(workspace):
+    head = workspace.repository.branches["main"]
+    parameters = {"workload": "shop-backend", "replicas": 4, "expected_head": head}
+    action = workspace.request(
+        {"action_type": "scale deployment", "parameters": parameters}
     )
-    db.get.return_value = SimpleNamespace(project_id=9)
-    with pytest.raises(HTTPException) as exc:
-        healing.request_action(db, requester, payload)
-    assert exc.value.status_code == 404
-    db.add.assert_not_called()
-    payload.project_id = payload.deployment_id = None
-    with pytest.raises(HTTPException) as exc:
-        healing.request_action(db, requester, payload)
-    assert exc.value.status_code == 409
-    db.add.assert_not_called()
+    workspace.repository.push({"README.md": "later"})
+    assert workspace.execute(action, 409) == "GIT_STATE_CHANGED"
+    assert workspace.actions()[0]["status"] == "rejected"
+    assert not workspace.repository.pulls
 
 
-def test_approval_and_missing_project_contracts():
-    from app.models.user import UserRole
-
-    action = SimpleNamespace(status="requested", action_type="restart deployment")
-    user = SimpleNamespace(id=1, role=UserRole.USER)
-    with pytest.raises(HTTPException) as exc:
-        healing.approve_action(action, user)
-    assert exc.value.status_code == 403
-    user.role = UserRole.ADMIN
-    action.status = "approved"
-    with pytest.raises(HTTPException) as exc:
-        healing.approve_action(action, user)
-    assert exc.value.status_code == 409
-    with pytest.raises(HTTPException) as exc:
-        healing.validate_execution(action, None)
-    assert exc.value.status_code == 409
-
-
-@pytest.mark.asyncio
-async def test_log_collection_refuses_missing_pods_and_unknown_outcomes(monkeypatch):
-    action = SimpleNamespace(action_type="collect logs", parameters={})
-    target = project()
-    monkeypatch.setattr(healing, "verify_project_namespace", lambda _: target.namespace)
-    logs = MagicMock(return_value={"status": "error", "logs": ["private"]})
-    monkeypatch.setattr(healing.kubernetes_service, "pod_logs", logs)
-    with pytest.raises(HTTPException) as exc:
-        await healing.perform_action(action, target, None)
-    assert exc.value.status_code == 400
-    logs.assert_not_called()
-    action.parameters["pod_name"] = "pod"
-    with pytest.raises(HTTPException) as exc:
-        await healing.perform_action(action, target, None)
-    assert exc.value.status_code == 502
-    assert "private" not in exc.value.detail
-    action.action_type = "mark resolved"
-    with pytest.raises(HTTPException) as exc:
-        await healing.perform_action(action, target, None)
-    assert exc.value.status_code == 409
-
-
-@pytest.mark.asyncio
-async def test_scaling_rejects_invalid_inputs_and_untracked_workloads(monkeypatch):
-    from app.services import healing_gitops_service as service
-
-    target = project()
-    params = {"replicas": 0, "manifest_path": "web.yaml", "workload": "web"}
-    status = AsyncMock()
-    monkeypatch.setattr(service.argo, "status", status)
-    with pytest.raises(HTTPException) as exc:
-        await service.propose_scale(target, params, "token")
-    assert exc.value.status_code == 400
-    params.update(replicas=2, manifest_path="../web.yaml")
-    with pytest.raises(HTTPException) as exc:
-        await service.propose_scale(target, params, "token")
-    assert exc.value.status_code == 400
-    status.assert_not_awaited()
-
-    target.github_repo_url = "https://github.com/example/repo"
-    monkeypatch.setattr(service, "is_isolated_project", lambda _: False)
-    with pytest.raises(HTTPException) as exc:
-        await service.scale_context(target, params)
-    assert exc.value.status_code == 409
-    status.assert_not_awaited()
-    monkeypatch.setattr(service, "is_isolated_project", lambda _: True)
-    status.return_value = {"registered": False}
-    with pytest.raises(HTTPException) as exc:
-        await service.scale_context(target, params)
-    assert exc.value.status_code == 409
-
-    status.return_value = {
-        "registered": True,
-        "single_source": True,
-        "path": "k8s",
-        "target_revision": service.settings.GITHUB_DEFAULT_BRANCH,
-        "current_revision": "b" * 40,
-        "app_name": "app",
-        "resources": [{"kind": "Deployment", "name": "web", "namespace": "foreign"}],
+def test_incident_rollback_restores_the_previous_version_through_git(workspace):
+    previous, current = workspace.release("kind: Deployment\n")
+    incident = workspace.incident()
+    action = workspace.post(f"/incidents/{incident['id']}/rollback", status=201)
+    assert (action["action_type"], action["incident_id"]) == (
+        "rollback deployment",
+        incident["id"],
+    )
+    assert action["parameters"] == {
+        "revision": previous,
+        "expected_head": current,
+        "expected_path": "k8s",
+        "expected_repo": URL,
+        "expected_branch": "main",
     }
-    monkeypatch.setattr(service, "verify_project_namespace", MagicMock())
-    monkeypatch.setattr(service.git, "_require_unshared_repository", MagicMock())
+    assert not workspace.repository.pulls
+    executed = workspace.execute(action)
+    assert executed["status"] == "pull_request_created"
+    path = "k8s/backend-deployment.yaml"
+    restored = workspace.repository.files(workspace.repository.pulls[1]["head"])
+    original = workspace.repository.trees[
+        workspace.repository.commits[previous]["tree"]
+    ]
+    assert restored == original
+    assert workspace.repository.files()[path] == "kind: Deployment\n"
+
+
+@pytest.mark.parametrize(
+    "service", ["shop-backend", "tenant/shop-backend-7d9f8b6c5-x2k4p"]
+)
+def test_incident_restart_finds_the_deployment(workspace, service):
+    incident = workspace.incident(affected_service=service)
+    action = workspace.post(f"/incidents/{incident['id']}/restart", status=201)
+    assert action["parameters"]["workload"] == "shop-backend"
+    assert action["incident_id"] == incident["id"]
+    assert action["status"] == "requested"
+
+
+@pytest.mark.parametrize(
+    ("button", "code"),
+    [("restart", "INCIDENT_TARGET_UNKNOWN"), ("rollback", "ROLLBACK_UNAVAILABLE")],
+)
+def test_incidents_without_a_clear_target_explain_why(workspace, button, code):
+    incident = workspace.incident(affected_service="shop-frontend")
+    path = f"/incidents/{incident['id']}/{button}"
+    assert workspace.post(path, status=409) == code
+    assert workspace.actions() == []
+
+
+def test_incident_actions_update_the_incident(workspace):
+    created = workspace.execute(
+        workspace.request({"action_type": "create incident", "parameters": INCIDENT})
+    )
+    assert created["status"] == "executed"
+    path = f"/api/incidents/{created['incident_id']}"
+    incident = workspace.client.get(path, headers=workspace.headers).json()["data"]
+    assert (incident["title"], incident["status"]) == (INCIDENT["title"], "open")
+    resolve = {"action_type": "mark resolved", "incident_id": incident["id"]}
+    assert workspace.execute(workspace.request(resolve))["status"] == "executed"
+    incident = workspace.client.get(path, headers=workspace.headers).json()["data"]
+    assert incident["status"] == "resolved"
+    assert incident["resolved_by"]
+
+
+def test_incident_that_was_deleted_cannot_be_resolved():
+    action = NS(action_type="mark resolved", incident_id=None)
     with pytest.raises(HTTPException) as exc:
-        await service.scale_context(target, params)
+        healing_service._update_incident(None, action, None, None, {})
     assert exc.value.status_code == 409
 
 
-@pytest.mark.parametrize("manifest", ["kind: [", "kind: Service"])
-def test_scaling_rejects_non_deployment_or_invalid_manifest(manifest):
-    target = project()
+def test_log_collection_keeps_no_log_lines(workspace):
+    payload = {"action_type": "collect logs", "parameters": {"pod_name": "web-1"}}
+    workspace.core.list_pod_for_all_namespaces.return_value = NS(
+        items=[NS(metadata=NS(name="web-1", namespace="tenant"))]
+    )
+    workspace.core.read_namespaced_pod_log.return_value = "private customer data"
+    executed = workspace.execute(workspace.request(payload))
+    assert executed["status"] == "executed"
+    assert "private customer data" not in str(executed)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"action_type": "delete cluster"},
+        {"action_type": "restart deployment"},
+        {
+            "action_type": "restart deployment",
+            "parameters": {"workload": "web; rm -rf /"},
+        },
+        {
+            "action_type": "scale deployment",
+            "parameters": {"workload": "web", "replicas": 3},
+        },
+        {
+            "action_type": "scale deployment",
+            "parameters": {
+                "workload": "web",
+                "replicas": 51,
+                "expected_head": "a" * 40,
+            },
+        },
+        {
+            "action_type": "rollback deployment",
+            "parameters": {"revision": "a" * 40},
+        },
+        {"action_type": "collect logs", "parameters": {}},
+        {"action_type": "create incident", "parameters": {"title": "Slow"}},
+        {"action_type": "mark resolved"},
+    ],
+)
+def test_incomplete_requests_are_refused_when_they_are_made(workspace, payload):
+    assert workspace.request(payload, 422) == "VALIDATION_ERROR"
+    assert workspace.actions() == []
+
+
+def test_requests_stay_within_one_project(workspace):
+    no_project = {**RESTART, "project_id": None}
+    assert workspace.request(no_project, 409) == "CONFLICT"
+    foreign_deployment = {**RESTART, "deployment_id": 999}
+    assert workspace.request(foreign_deployment, 404) == "NOT_FOUND"
+    assert workspace.actions() == []
+
+
+def test_older_requests_without_reviewed_details_are_not_run(workspace):
+    with SessionLocal() as db:
+        action = HealingAction(
+            project_id=workspace.project,
+            action_type="scale deployment",
+            parameters={"workload": "shop-backend", "replicas": 4},
+            status="requested",
+        )
+        orphan = HealingAction(
+            action_type="collect logs",
+            requested_by=db.get(Project, workspace.project).owner_id,
+            status="requested",
+        )
+        db.add_all([action, orphan])
+        db.commit()
+        older, orphaned = {"id": action.id}, {"id": orphan.id}
+    assert workspace.execute(older, 409) == "HEALING_REQUEST_INCOMPLETE"
+    assert workspace.execute(orphaned, 409) == "CONFLICT"
+    names = {row["id"]: row["project_name"] for row in workspace.actions()}
+    assert names == {older["id"]: "shop", orphaned["id"]: None}
+    assert not workspace.repository.requests
+
+
+def test_analysis_recommends_actions_the_api_accepts():
+    signal = "CrashLoopBackOff: deployment failed after the new image was released"
+    result = healing_service.analyze(signal)
+    assert result["analysis"]["severity"] in {"high", "critical"}
+    assert set(result["recommended_actions"]) <= set(PARAMETERS)
+    assert {"collect logs", "create incident"} <= set(result["recommended_actions"])
+
+
+def test_only_administrators_approve():
     with pytest.raises(HTTPException) as exc:
-        scaled_manifest(manifest, target, "web", 3)
-    assert exc.value.status_code == 409
+        healing_service.approve_action(NS(status="requested"), NS(id=1, role="USER"))
+    assert exc.value.status_code == 403

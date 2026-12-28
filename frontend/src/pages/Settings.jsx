@@ -131,7 +131,7 @@ export default function Settings({ onProfileUpdated }) {
   }
 
   return <section className="max-w-4xl space-y-5" aria-label="Workspace settings">
-    <header className="page-intro mb-0"><div><h1 className="page-title">Settings</h1><p className="page-description">{data?.preferences.workspace_name || 'Workspace configuration'}</p></div></header>
+    <header className="page-intro"><div><h1 className="page-title">Settings</h1><p className="page-description">{data?.preferences.workspace_name || 'Workspace configuration'}</p></div></header>
     {error && <p role="alert" className="text-amber-200">{error}</p>}
     {notice && <p role="status" className="text-emerald-200">{notice}</p>}
     {data ? <>
