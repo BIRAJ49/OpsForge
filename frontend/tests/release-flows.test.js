@@ -251,14 +251,17 @@ describe('release workspace flows', () => {
     expect(feedback().textContent).toContain('This incident does not name a deployment.')
   })
 
-  it('shows sample incidents with disabled actions when the API is unavailable', async () => {
-    vi.spyOn(api, 'get').mockRejectedValue(new Error('Unavailable'))
-    const post = vi.spyOn(api, 'post')
-
+  it('shows an error instead of made-up incidents and loads them on Retry', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('private diagnostic'))
     await render(createElement(Incidents))
-    expect(container.querySelector('.incident-load-notice').textContent).toContain('Showing sample incidents')
-    expect(button('Analyze with AI').disabled).toBe(true)
-    expect(post).not.toHaveBeenCalled()
+    expect(container.querySelector('[role="alert"]').textContent).toBe('Could not load incidents.')
+    expect(button('Analyze with AI')).toBeUndefined()
+    expect(container.textContent).not.toContain('No incidents to review.')
+    expect(container.textContent).not.toContain('private diagnostic')
+    get.mockResolvedValue(enveloped([demoIncident]))
+    await click(button('Retry'))
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelector('#incident-detail-title').textContent).toBe(demoIncident.title)
   })
 
   it.each([true, false])('keeps investigation incident history project-scoped (available: %s)', async available => {
@@ -275,8 +278,7 @@ describe('release workspace flows', () => {
       }
       await render(createElement(Incidents))
       expect(container.textContent).not.toContain('Foreign record')
-      expect(container.textContent).not.toContain('Showing sample incidents')
-      expect(container.textContent).toContain(available ? demoIncident.title : 'Incident history unavailable.')
+      expect(container.textContent).toContain(available ? demoIncident.title : 'Could not load incidents.')
     } finally {
       window.history.replaceState(null, '', '/')
     }
@@ -745,7 +747,7 @@ describe('release workspace flows', () => {
     vi.spyOn(api, 'get').mockImplementation(async path => {
       if (path === '/projects') return enveloped([{ namespace: 'opsforge-tenant-00000000000000000000000000000001-dev' }])
       if (path.startsWith('/logs/services')) return enveloped([])
-      return enveloped({ mode: 'mock_fallback', error: 'internal diagnostic', rows: [] })
+      return enveloped({ mode: 'unavailable', error: 'internal diagnostic', rows: [] })
     })
     await render(createElement(Logs))
     expect(container.textContent).toContain('Live project logs are unavailable.')

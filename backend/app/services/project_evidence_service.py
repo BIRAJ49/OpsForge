@@ -67,9 +67,7 @@ def _alerts(namespace: str) -> dict:
 
 
 def _log_sample(namespace: str) -> dict:
-    result = logs_service.logs(
-        namespace=namespace, limit=SAMPLE_LIMIT, allow_mock=False
-    )
+    result = logs_service.logs(namespace=namespace, limit=SAMPLE_LIMIT)
     if result["mode"] != "loki":
         return UNAVAILABLE
     rows = [row for row in result["rows"] if row.get("namespace") == namespace]

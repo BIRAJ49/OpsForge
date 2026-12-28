@@ -31,8 +31,8 @@ Nginx and proxies the API internally. In root Compose, open the configured
 - `src/pages/saas/` and `src/pages/admin/`: public, user and admin views.
 - `src/components/layout/`, `src/components/ui/`: shared layout and components.
 - `src/services/api.js`: API base URL and bearer-token handling.
-- `src/index.css`, `src/config/`, `src/data/`, `src/utils/`: styling, route
-  configuration, local generation/sample data and helpers.
+- `src/index.css`, `src/config/`, `src/utils/`: styling, route configuration,
+  local generation and helpers.
 - `nginx.conf`: existing SPA route allowlist, API proxy, 50 MiB request limit,
   browser security headers and frontend health endpoint.
 
@@ -47,7 +47,8 @@ Nginx and proxies the API internally. In root Compose, open the configured
   publish and retrieve generated output.
 - `/app/deployments`, `/app/gitops`, `/app/kubernetes`, `/app/monitoring`,
   `/app/logs`, `/app/incidents`, `/app/healing-actions`, `/app/security`:
-  operational pages. Data may be disconnected or sample/fallback.
+  operational pages. When their data cannot be loaded, they say so instead of
+  showing sample rows.
 - `/admin/dashboard`, `/admin/user-management`, `/admin/generated-projects`,
   `/admin/system-usage`, `/admin/audit-logs`: admin workspace.
 
@@ -60,7 +61,7 @@ project-specific GitHub push path even though React Router does.
 
 Retain the established landing-page theme and layout; refine other surfaces
 using shared tokens and accessible components. Dashboards use real response data
-where available, with explicit empty/loading/error/sample states. Recharts
+where available, with explicit empty/loading/error states. Recharts
 charts preserve numeric series. Framer Motion and Lenis should respect reduced
 motion and accessibility; optional React Three Fiber is an on-demand status
 view with a 2D fallback. Keep keyboard focus visible and test mobile widths,

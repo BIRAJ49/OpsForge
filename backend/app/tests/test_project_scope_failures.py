@@ -214,22 +214,20 @@ def test_isolated_sync_checks_scope_before_request(monkeypatch):
     mock_client.__aenter__.return_value.post.assert_not_called()
 
 
-def test_project_logs_never_fall_back_to_demo_data(monkeypatch):
-    project = _project()
-    monkeypatch.setattr(logs_service.settings, "LOGS_MODE", "mock")
-    assert (
-        logs_service.logs(namespace=project.namespace, allow_mock=False)["rows"] == []
-    )
-    assert logs_service.services(namespace=project.namespace, allow_mock=False) == []
-    monkeypatch.setattr(logs_service.settings, "LOGS_MODE", "loki")
+@pytest.mark.parametrize("mode", ["off", "loki"])
+def test_logs_are_never_made_up(client, admin_token, monkeypatch, mode):
+    monkeypatch.setattr(logs_service.settings, "LOGS_MODE", mode)
     monkeypatch.setattr(
         logs_service, "_loki_query", Mock(side_effect=RuntimeError("offline"))
     )
-    assert (
-        logs_service.logs(namespace=project.namespace, allow_mock=False)["mode"]
-        == "unavailable"
-    )
-    assert logs_service.services(namespace=project.namespace, allow_mock=False) == []
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    for path in ("/api/logs", "/api/logs/search?q=error"):
+        assert client.get(path, headers=headers).json()["data"] == {
+            "mode": "unavailable",
+            "rows": [],
+            "error": "LOGS_UNAVAILABLE",
+        }
+    assert client.get("/api/logs/services", headers=headers).json()["data"] == []
 
 
 def test_log_routes_scope_ownership_and_empty_project(client, monkeypatch):
@@ -245,7 +243,7 @@ def test_log_routes_scope_ownership_and_empty_project(client, monkeypatch):
     other = _create_project(client, _token(client, "logs-other@example.com"), "other")
     verify = Mock(return_value=project["namespace"])
     monkeypatch.setattr(logs_routes, "verify_project_namespace", verify)
-    monkeypatch.setattr(logs_service.settings, "LOGS_MODE", "mock")
+    monkeypatch.setattr(logs_service.settings, "LOGS_MODE", "off")
     assert (
         client.get(
             f"/api/logs?namespace={other['namespace']}", headers=headers

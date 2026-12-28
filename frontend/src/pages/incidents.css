@@ -240,23 +240,6 @@
   line-height: 1.5;
 }
 
-.incident-load-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: .55rem;
-  padding: .65rem .8rem;
-  border: 1px solid #e7d3a8;
-  border-radius: 7px;
-  background: #fff8eb;
-  color: #704711;
-  font-size: .875rem;
-}
-
-.incident-load-notice svg {
-  flex: none;
-  margin-top: .12rem;
-}
-
 @container incidents (min-width: 27rem) {
   .incident-actions {
     gap: .45rem;

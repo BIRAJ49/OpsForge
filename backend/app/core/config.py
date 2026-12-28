@@ -123,7 +123,7 @@ class Settings(BaseSettings):
     )
     PROMETHEUS_QUERY_TIMEOUT_SECONDS: int = 12
     PROJECT_HTTP_METRICS_ENABLED: bool = False
-    LOGS_MODE: str = "mock"
+    LOGS_MODE: str = "off"
     LOKI_URL: str = "http://loki.monitoring.svc.cluster.local:3100"
     LOKI_QUERY_TIMEOUT_SECONDS: int = 12
     LOKI_DEFAULT_NAMESPACE: str = "opsforge-system"
