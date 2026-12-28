@@ -94,12 +94,13 @@ background model-training or deployment worker.
 
 ## Deployment models
 
-The [release procedure](release-process.md) is the current source-repository
-contract. [Dedicated staging](../deploy/ec2-staging/README.md) is the lean
-single-node K3s/Argo CD target, with its own database, credentials and tunnel.
-[Existing production](../deploy/ec2-production/README.md) uses Compose behind
-Cloudflare with the exact staging-proven digest pair. Both can be stopped and
-both are non-HA; neither should be confused with the independent AI dataset
+[Production-only GitOps](production-only-gitops.md) is the release flow in use:
+Argo CD reconciles production from the OpsForge-GitOps repository, and the earlier
+[Compose deployment](../deploy/ec2-production/README.md) is switched off. The longer
+[release procedure](release-process.md) runs through
+[dedicated staging](../deploy/ec2-staging/README.md), a lean single-node K3s/Argo CD
+host with its own database, credentials and tunnel, which is stopped. Both hosts are
+non-HA; neither should be confused with the independent AI dataset
 collector or the proposed hardened K3s platform. The [platform guide](production-platform.md)
 and [roadmap](gitops-production-roadmap.md) distinguish those designs.
 
@@ -107,8 +108,9 @@ and [roadmap](gitops-production-roadmap.md) distinguish those designs.
 
 - No automatic project build/security CI when a user uploads a repository.
 - No guarantee that generated code or model answers build or deploy; review them.
-- No full conversational AI-agent endpoint: the AI-assistant router is an
-  extension point; implemented AI operations are profile/file/incident services.
+- OpsMind answers questions about a project but cannot change anything. It needs
+  a connected model and has no approved knowledge documents yet; see
+  [OpsMind architecture](chatbot-architecture.md).
 - Synchronous on-demand scans, direct workload mutation, credential-at-rest
   protection, strict tenant isolation and multi-AZ availability need further
   design before deploying untrusted customer workloads.

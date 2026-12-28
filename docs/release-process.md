@@ -1,5 +1,9 @@
 # Source CI, staging verification and production promotion
 
+**Not the flow in use.** Staging is stopped and `ENABLE_PRODUCTION_ONLY_GITOPS=true`
+selects [Production-only GitOps](production-only-gitops.md): `dev` goes straight to
+`main`, and the staging steps below are skipped.
+
 This is the release contract implemented in the application repository. It is
 different from a generated CI workflow in a user's repository. User upload,
 analysis, file generation and download do not invoke any of these workflows.
