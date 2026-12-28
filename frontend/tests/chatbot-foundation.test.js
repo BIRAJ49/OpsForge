@@ -55,7 +55,7 @@ describe('independent OpsMind', () => {
       id: 'turn-1', question: 'Explain this configuration.', status: 'completed',
       response: { answer: 'Example explanation.', evidence: [
         { id: 'file', status: 'ok', path: 'Dockerfile' },
-        { id: 'knowledge-probe', source_type: 'knowledge', name: 'Probe guidance', status: 'ok', source: 'opsforge://runbooks/probe', revision: '1', version: 'general' },
+        { id: 'knowledge-probe', source_type: 'knowledge', name: 'Probe guidance', status: 'ok', source_uri: 'repo://opsforge/docs/probe.md', source_revision: '1', index_version: 'knowledge-v1', license_spdx: 'LicenseRef-Operator-Owned' },
       ], repair_suggestions: [{ title: 'Review probe', guidance: 'Compare port and health path.', evidence_ids: ['knowledge-probe'] }], validation_status: 'not_run' },
     })
     await render('/app/opsmind?project=12&file=33')
@@ -73,7 +73,9 @@ describe('independent OpsMind', () => {
     expect(container.textContent).toContain('Example explanation.')
     expect(container.textContent).toContain('Proposed repairs · not executed or validated')
     expect(container.textContent).toContain('Review probe')
-    expect(container.textContent).toContain('opsforge://runbooks/probe')
+    expect(container.textContent).toContain('repo://opsforge/docs/probe.md')
+    expect(container.textContent).toContain('knowledge-v1')
+    expect(container.textContent).toContain('LicenseRef-Operator-Owned')
     expect(container.textContent).toContain('Approved reference guidance')
     expect(container.textContent).toContain('not validated')
     expect(container.querySelectorAll('select')[0].disabled).toBe(true)
