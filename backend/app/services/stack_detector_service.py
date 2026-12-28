@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import tomllib
@@ -66,6 +67,10 @@ MAX_SOURCE_FILES = 400
 SOURCE_FILE_LIMIT = 200_000
 DEFAULT_PYTHON_VERSION = (3, 12)
 PRESERVED_FILE_NAMES = {ENV_EXAMPLE, ".dockerignore"}
+DOCKERFILE_NAMES = {"Dockerfile", "Dockerfile.frontend"}
+IMAGE_USER_LINE = re.compile(
+    r"(?im)^[ \t]*(?:FROM|USER|RUN[ \t]+(?:useradd|adduser))[ \t][^\r\n]*"
+)
 ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist")
 PLATFORM_ENV_NAMES = {
     "CI",
@@ -163,6 +168,19 @@ def safe_read_text(path: Path, limit: int = 300_000) -> str:
         return path.read_text(encoding="utf-8", errors="ignore")
     except OSError:
         return ""
+
+
+def image_fingerprint(dockerfile: str) -> str:
+    """Identify the last base image of a Dockerfile and the user it runs as.
+
+    Only a digest is kept, because Dockerfile lines can hold private values.
+    """
+    lines = [" ".join(line.split()) for line in IMAGE_USER_LINE.findall(dockerfile)]
+    last_stage = max(
+        (index for index, line in enumerate(lines) if line.upper().startswith("FROM ")),
+        default=0,
+    )
+    return hashlib.sha256("\n".join(lines[last_stage:]).encode()).hexdigest()
 
 
 @dataclass
@@ -271,6 +289,11 @@ def detect_project(root: Path) -> dict:
             if Path(rel).name in PRESERVED_FILE_NAMES
             or ("/" not in rel and rel.lower().startswith("readme"))
         )[:100],
+        "dockerfiles": {
+            rel: image_fingerprint(safe_read_text(path))
+            for rel, path in zip(rels, files)
+            if path.name in DOCKERFILE_NAMES
+        },
         "deployment_notes": list(dict.fromkeys(scan.deployment_notes)),
         "existing_devops_files": existing,
         "missing_devops_files": _missing_devops_files(existing),

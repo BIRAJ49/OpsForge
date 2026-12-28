@@ -5,12 +5,14 @@ import time
 from pathlib import Path
 from secrets import token_hex
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
+import pytest
 import yaml
 
 from app.api.routes.github import _upgrade_legacy_workflow
+from app.models.generated_file import GeneratedFile
 from app.models.project import DeploymentType, Environment, Project
 from app.models.project_analysis import ProjectAnalysis
 from app.services import generate_from_analysis_service as generator
@@ -127,12 +129,15 @@ def _analysis(root: Path) -> ProjectAnalysis:
 
 
 def _generate(
-    name: str, analysis: ProjectAnalysis, repo_url: str | None = None
+    name: str,
+    analysis: ProjectAnalysis,
+    repo_url: str | None = None,
+    options: dict | None = None,
 ) -> dict[str, str]:
     project = Project(name=name, environment=Environment.dev, github_repo_url=repo_url)
     return {
         spec["file_path"]: spec["content"]
-        for spec in build_analysis_files(project, analysis, {}, "BIRAJ49")
+        for spec in build_analysis_files(project, analysis, options or {}, "BIRAJ49")
     }
 
 
@@ -293,6 +298,185 @@ def test_fastapi_root_backend_with_vite_frontend(tmp_path):
     assert "--from-literal=IMAGEKIT_PUBLIC_KEY=" in secret_keys
     assert "--from-literal=POSTGRES_PASSWORD" not in secret_keys
     assert "--from-literal=DATABASE_URL" not in secret_keys
+
+
+def _pod(files: dict[str, str], role: str) -> dict:
+    deployment = _yaml_documents(files[f"k8s/{role}-deployment.yaml"])[0]
+    return deployment["spec"]["template"]["spec"]
+
+
+def _without_dockerfiles(analysis: ProjectAnalysis) -> dict[str, str]:
+    """The files of someone who keeps the Dockerfiles that are already in the repository."""
+    paths = [path for path in _generate("app", analysis) if "Dockerfile" not in path]
+    return _generate("app", analysis, options={"selected_file_paths": paths})
+
+
+def test_pods_run_without_root(tmp_path):
+    files = _generate("app", _analysis(_fastapi_vite_repo(tmp_path)))
+
+    for role in ("backend", "frontend"):
+        pod = _pod(files, role)
+        assert pod["securityContext"] == {
+            "runAsNonRoot": True,
+            "runAsUser": 10001,
+            "runAsGroup": 10001,
+            "seccompProfile": {"type": "RuntimeDefault"},
+        }
+        limits = pod["containers"][0]["securityContext"]
+        assert limits["allowPrivilegeEscalation"] is False
+        assert limits["capabilities"] == {"drop": ["ALL"]}
+        # The Helm chart gives its pods the same limits.
+        manifest = files[f"k8s/{role}-deployment.yaml"]
+        assert files[f"helm/templates/{role}-deployment.yaml"].endswith(
+            manifest[manifest.index("          securityContext:") :]
+        )
+    assert "--uid 10001 app" in files["Dockerfile"]
+    assert "\nUSER app\n" in files["Dockerfile"]
+
+
+def test_backend_can_still_write_files_next_to_its_code(tmp_path):
+    files = _generate("app", _analysis(_fastapi_vite_repo(tmp_path)))
+    limits = _pod(files, "backend")["containers"][0]["securityContext"]
+    assert "readOnlyRootFilesystem" not in limits
+
+
+def test_frontend_serves_from_an_unprivileged_port(tmp_path):
+    files = _generate("app", _analysis(_fastapi_vite_repo(tmp_path)))
+
+    dockerfile = files["frontend/Dockerfile"]
+    assert "FROM nginxinc/nginx-unprivileged:1.27-alpine" in dockerfile
+    assert "\nUSER 10001\nEXPOSE 8080\n" in dockerfile
+    pod = _pod(files, "frontend")
+    container = pod["containers"][0]
+    assert container["ports"] == [{"containerPort": 8080}]
+    assert container["readinessProbe"]["tcpSocket"] == {"port": 8080}
+    assert container["securityContext"]["readOnlyRootFilesystem"] is True
+    # nginx keeps its temporary files in /tmp.
+    assert container["volumeMounts"] == [{"name": "tmp", "mountPath": "/tmp"}]
+    assert pod["volumes"] == [{"name": "tmp", "emptyDir": {}}]
+    compose = yaml.safe_load(files["docker-compose.yml"])
+    assert compose["services"]["frontend"]["ports"] == ["5173:8080"]
+
+    # The address inside the cluster does not change.
+    service = _yaml_documents(files["k8s/services.yaml"])[1]
+    assert service["spec"]["ports"] == [{"port": 80, "targetPort": 8080}]
+    ingress = _yaml_documents(files["k8s/ingress-hpa.yaml"])[0]
+    path = ingress["spec"]["rules"][0]["http"]["paths"][0]
+    assert path["backend"]["service"]["port"] == {"number": 80}
+
+
+@pytest.mark.parametrize(
+    ("repo", "add_user", "user", "user_id"),
+    [
+        (
+            {"go.mod": "module app\n", "main.go": "package main\n"},
+            "RUN adduser -D -u 10001 app && chown app:app /app",
+            "USER app",
+            10001,
+        ),
+        (
+            {"pom.xml": "<project/>\n"},
+            "RUN useradd --create-home --uid 10001 app && chown app:app /app",
+            "USER app",
+            10001,
+        ),
+        (
+            {"package.json": '{"dependencies": {"express": "^5"}}'},
+            "COPY --chown=node:node . .",
+            "USER node",
+            1000,
+        ),
+    ],
+)
+def test_pod_user_matches_the_image(tmp_path, repo, add_user, user, user_id):
+    files = _generate("app", _analysis(_write(tmp_path, repo)))
+    lines = files["Dockerfile"].splitlines()
+    assert lines.index(add_user) < lines.index(user)
+    assert _pod(files, "backend")["securityContext"]["runAsUser"] == user_id
+
+
+def test_backend_on_a_privileged_port_keeps_root(tmp_path):
+    repo = {"go.mod": "module app\n", "main.go": "package main\n"}
+    analysis = _analysis(_write(tmp_path, repo))
+    analysis.analysis_json["project_profile"]["backend"]["port"] = 80
+    files = _generate("app", analysis)
+    assert "USER" not in files["Dockerfile"]
+    assert "securityContext" not in files["k8s/backend-deployment.yaml"]
+
+
+def test_own_dockerfile_keeps_its_user_and_port(tmp_path):
+    root = _fastapi_vite_repo(tmp_path)
+    _write(
+        root,
+        {
+            "Dockerfile": "FROM python:3.13\nCOPY . .\n",
+            "frontend/Dockerfile": "FROM nginx:1.27-alpine\nCOPY dist /usr/share/nginx/html\n",
+        },
+    )
+    files = _without_dockerfiles(_analysis(root))
+    for role in ("backend", "frontend"):
+        assert "securityContext" not in files[f"k8s/{role}-deployment.yaml"]
+    assert _pod(files, "frontend")["containers"][0]["ports"] == [{"containerPort": 80}]
+    compose = yaml.safe_load(files["docker-compose.yml"])
+    assert compose["services"]["frontend"]["ports"] == ["5173:80"]
+
+
+def test_generated_dockerfile_in_the_repository_is_recognised(tmp_path):
+    root = _fastapi_vite_repo(tmp_path)
+    everything = _generate("app", _analysis(root))
+    _write(
+        root,
+        {
+            "Dockerfile": everything["Dockerfile"].replace(
+                "USER app\n", "RUN python -m compileall .\nUSER app\n"
+            ),
+            # Another build stage does not change the image that runs.
+            "frontend/Dockerfile": everything["frontend/Dockerfile"].replace(
+                "node:22-alpine", "node:24-alpine"
+            ),
+        },
+    )
+    files = _without_dockerfiles(_analysis(root))
+    for path in files:
+        if path.startswith(("k8s/", "helm/", "docker-compose")):
+            assert files[path] == everything[path], path
+
+
+def test_deselected_dockerfile_without_another_one(tmp_path):
+    analysis = _analysis(_fastapi_vite_repo(tmp_path))
+    assert "runAsUser" in _without_dockerfiles(analysis)["k8s/backend-deployment.yaml"]
+
+    # An analysis from before Dockerfiles were recorded cannot tell, so nothing is assumed.
+    del analysis.analysis_json["dockerfiles"]
+    files = _without_dockerfiles(analysis)
+    assert "runAsUser" not in files["k8s/backend-deployment.yaml"]
+
+
+def test_regenerated_file_matches_the_other_stored_files(tmp_path):
+    analysis = _analysis(_fastapi_vite_repo(tmp_path))
+    current = _generate("app", analysis)
+    earlier = current["frontend/Dockerfile"].replace(
+        "nginxinc/nginx-unprivileged", "nginx"
+    )
+
+    def regenerate(path: str, dockerfile: str) -> str:
+        project = Project(name="app", environment=Environment.dev)
+        project.generated_files = [
+            GeneratedFile(
+                file_path="frontend/Dockerfile", file_type="docker", content=dockerfile
+            )
+        ]
+        return generator.regenerate_one_file(
+            MagicMock(), project, analysis, path, "BIRAJ49"
+        ).content
+
+    path = "k8s/frontend-deployment.yaml"
+    assert regenerate(path, current["frontend/Dockerfile"]) == current[path]
+    # Files from an earlier version serve on port 80 as root; one new file must not differ.
+    assert "containerPort: 80\n" in regenerate(path, earlier)
+    dockerfile = regenerate("frontend/Dockerfile", earlier)
+    assert "FROM nginx:1.27-alpine" in dockerfile
+    assert "EXPOSE 80\n" in dockerfile
 
 
 def test_every_generated_yaml_file_parses(tmp_path):
