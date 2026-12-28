@@ -254,7 +254,21 @@ def test_prometheus_and_loki_filter_unexpected_series_and_never_mock(monkeypatch
     data, partial = runtime._metrics("shared", pods, 30, runtime.monotonic() + 10)
     assert partial
     assert len(data["series"]) == 3
-    assert "api-other" not in str(data) and "999" not in str(data)
+    assert "api-other" not in str(data)
+    rows = [row for series in data["series"].values() for row in series]
+    assert {row["pod"] for row in rows} == {"api-owned"}
+    # Compare the values, not the text: timestamps in the output can contain "999".
+    values = {
+        value
+        for row in rows
+        for value in (
+            row["minimum"],
+            row["maximum"],
+            row["latest"]["value"],
+            *(point["value"] for point in row["recent_points"]),
+        )
+    }
+    assert values == {0.2}
     assert all(
         'namespace="shared"' in row["query"] and "api" in row["query"] for row in seen
     )
