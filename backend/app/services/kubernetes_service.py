@@ -691,52 +691,43 @@ class KubernetesService:
                 "incidents": incidents,
             }
 
-    def restart_pod_owner(
-        self,
-        pod_name: str,
-        namespace: str | None = None,
-        namespaces: set[str] | None = None,
-    ) -> dict:
+    def pod_deployment(self, pod_name: str, namespace: str) -> str:
+        """Name the Deployment that owns a pod, through its ReplicaSet."""
         with self._operation():
-            target_namespace = self._pod_namespace(pod_name, namespace, namespaces)
-
-            pod = self.core.read_namespaced_pod(
-                name=pod_name, namespace=target_namespace
-            )
-            replica_set_owner = self._owner_reference(pod, "ReplicaSet")
-            if not replica_set_owner:
+            try:
+                pod = self.core.read_namespaced_pod(name=pod_name, namespace=namespace)
+            except client.ApiException as exc:
+                if exc.status == 404:
+                    raise HTTPException(404, "Pod not found") from exc
+                raise
+            _, deployment = self._deployment_for_pod(pod)
+            if deployment is None:
                 raise HTTPException(409, "Pod cannot be restarted")
+            return deployment.metadata.name
 
-            replica_set = self.apps.read_namespaced_replica_set(
-                name=replica_set_owner.name, namespace=target_namespace
-            )
-            deployment_owner = self._owner_reference(replica_set, "Deployment")
-            if not deployment_owner:
-                raise HTTPException(409, "Pod cannot be restarted")
-
+    def restart_deployment(self, name: str, namespace: str) -> dict:
+        with self._operation():
             restarted_at = datetime.now(UTC).isoformat()
-            body = {
-                "spec": {
-                    "template": {
-                        "metadata": {
-                            "annotations": {
-                                "opsforge.io/restarted-at": restarted_at,
-                                "kubectl.kubernetes.io/restartedAt": restarted_at,
-                            }
-                        }
-                    }
-                }
+            annotations = {
+                "opsforge.io/restarted-at": restarted_at,
+                "kubectl.kubernetes.io/restartedAt": restarted_at,
             }
-            self.apps.patch_namespaced_deployment(
-                name=deployment_owner.name, namespace=target_namespace, body=body
-            )
+            try:
+                self.apps.patch_namespaced_deployment(
+                    name=name,
+                    namespace=namespace,
+                    body={
+                        "spec": {"template": {"metadata": {"annotations": annotations}}}
+                    },
+                )
+            except client.ApiException as exc:
+                if exc.status == 404:
+                    raise HTTPException(409, "Deployment is not running") from exc
+                raise
             return {
-                "status": "executed",
-                "message": f"Restarted deployment {deployment_owner.name} in namespace {target_namespace}",
-                "pod_name": pod_name,
-                "namespace": target_namespace,
-                "replica_set": replica_set_owner.name,
-                "deployment": deployment_owner.name,
+                "message": f"Kubernetes accepted the restart of {name}",
+                "deployment": name,
+                "namespace": namespace,
                 "restarted_at": restarted_at,
             }
 

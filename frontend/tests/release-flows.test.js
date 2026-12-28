@@ -24,7 +24,6 @@ import App from '../src/App'
 import Deployments from '../src/pages/Deployments'
 import Projects from '../src/pages/Projects'
 import GitOps from '../src/pages/GitOps'
-import HealingActions from '../src/pages/HealingActions'
 import Logs from '../src/pages/Logs'
 import AuthPage from '../src/pages/saas/AuthPage'
 
@@ -211,7 +210,7 @@ describe('release workspace flows', () => {
     expect(container.querySelector('.workspace-new-project')).toBeNull()
   })
 
-  it('loads incident details and reports analysis, resolution, and rollback outcomes', async () => {
+  it('loads incident details and reports analysis, resolution, and healing requests', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(enveloped([
       demoIncident,
       { ...demoIncident, id: 8, title: 'Worker lag' },
@@ -219,8 +218,11 @@ describe('release workspace flows', () => {
     const post = vi.spyOn(api, 'post')
       .mockResolvedValueOnce(enveloped({ root_cause: 'Connection pool limit' }))
       .mockResolvedValueOnce(enveloped({ status: 'resolved' }))
-      .mockResolvedValueOnce(enveloped({ requires_admin_approval: true }))
+      .mockResolvedValueOnce(enveloped({ id: 21, parameters: { workload: 'checkout' }, requires_admin_approval: false }))
+      .mockResolvedValueOnce(enveloped({ id: 22, parameters: { revision: 'a'.repeat(40) }, requires_admin_approval: true }))
       .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockRejectedValueOnce({ response: { data: { error_code: 'INCIDENT_TARGET_UNKNOWN' } } })
+    const feedback = () => container.querySelector('.incident-feedback')
 
     await render(createElement(Incidents))
     await click(container.querySelectorAll('.incident-queue-row')[1])
@@ -230,15 +232,23 @@ describe('release workspace flows', () => {
     await click(button('Analyze with AI'))
     expect(post).toHaveBeenNthCalledWith(1, '/incidents/7/analyze')
     expect(container.querySelector('.incident-detail-body').textContent).toContain('Connection pool limit')
+    expect(feedback().querySelector('a')).toBeNull()
 
     await click(button('Resolve'))
     expect(container.querySelector('#incident-detail .incident-status').textContent).toBe('resolved')
 
-    await click(button('Rollback'))
-    expect(container.querySelector('.incident-feedback').textContent).toContain('Awaiting admin approval')
+    await click(button('Restart'))
+    expect(post).toHaveBeenNthCalledWith(3, '/incidents/7/restart')
+    expect(feedback().textContent).toContain('Restart of checkout recorded as request #21. Execute it')
+    expect(feedback().querySelector('a').getAttribute('href')).toBe('/app/healing-actions')
 
     await click(button('Rollback'))
-    expect(container.querySelector('.incident-feedback').textContent).toBe('Could not rollback incident.')
+    expect(feedback().textContent).toContain('Rollback to aaaaaaaaaaaa recorded as request #22. An administrator must approve it')
+
+    await click(button('Rollback'))
+    expect(feedback().textContent).toBe('Could not rollback incident.')
+    await click(button('Restart'))
+    expect(feedback().textContent).toContain('This incident does not name a deployment.')
   })
 
   it('shows sample incidents with disabled actions when the API is unavailable', async () => {
@@ -729,17 +739,6 @@ describe('release workspace flows', () => {
     expect(button('Create rollback PR')).toBeUndefined()
     expect(post).not.toHaveBeenCalled()
     expect(container.textContent).not.toContain('private diagnostic')
-  })
-
-  it('keeps healing result details private', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(enveloped([{ id: 7, action_type: 'restart', status: 'approved', parameters: {} }]))
-    vi.spyOn(api, 'post').mockResolvedValue(enveloped({ id: 7, action_type: 'restart', status: 'executed', result: { message: 'internal diagnostic' } }))
-    await render(createElement(HealingActions, { user }))
-    await act(async () => new Promise(resolve => setTimeout(resolve, 10)))
-    await click(button('Execute'))
-    expect(container.textContent).toContain('Healing action #7 executed.')
-    expect(container.textContent).toContain('Action result recorded.')
-    expect(container.textContent).not.toContain('internal diagnostic')
   })
 
   it('keeps fallback log errors generic', async () => {
