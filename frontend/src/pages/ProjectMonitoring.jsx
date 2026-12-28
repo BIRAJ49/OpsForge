@@ -184,9 +184,9 @@ export default function ProjectMonitoring() {
         <Button variant="secondary" icon={RefreshCw} disabled={!projectId} loading={mode === 'loading'} onClick={refresh}>Reload</Button>
       </div>
       {message ? <p role="alert" className="text-sm text-amber-200">{message}</p> : null}
-      {projectId && <ExternalProjectTelemetry key={projectId} projectId={projectId} />}
+      {projectId && <ExternalProjectTelemetry key={`external:${projectId}`} projectId={projectId} />}
       {projectId && <ExternalProjectAlerts key={`external-alerts:${projectId}`} projectId={projectId} reload={reload} />}
-      {projectId && <ProjectEvidence key={projectId} projectId={projectId} />}
+      {projectId && <ProjectEvidence key={`evidence:${projectId}`} projectId={projectId} />}
       <DeploymentHealth application={application} resourceCount={resources.length} loading={mode === 'loading'} />
       {application?.failure_reason && <p role="alert" className="text-sm text-amber-200">{application.failure_reason}</p>}
       <Card>
