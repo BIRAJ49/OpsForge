@@ -23,8 +23,8 @@ const purpose = {
   user: 'Request a restart, scale or rollback, and see what became of it. Production changes need admin approval.',
   admin: 'Approve the production changes that project owners request, and see what became of every action.',
 }
-const finished = ['executed', 'restart_requested', 'pull_request_created']
-const unsuccessful = ['rejected', 'not_confirmed']
+const finished = new Set(['executed', 'restart_requested', 'pull_request_created'])
+const unsuccessful = new Set(['rejected', 'not_confirmed'])
 const messageStyle = 'mb-4 block rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100'
 
 function awaitsApproval(action) {
@@ -148,7 +148,7 @@ export default function HealingActions({ user }) {
     setMessage(`Request #${action.id} recorded.`)
   }
 
-  const count = test => (state === 'ready' ? rows.filter(test).length : '—')
+  const count = test => (state === 'ready' ? rows.filter(row => test(row)).length : '—')
 
   return (
     <div className="space-y-6">
@@ -165,8 +165,8 @@ export default function HealingActions({ user }) {
       <StatStrip label="Action counts" loading={state === 'loading'}>
         <DashboardMetric label="Waiting for approval" value={count(awaitsApproval)} />
         <DashboardMetric label="Ready to execute" value={count(isReady)} />
-        <DashboardMetric label="Carried out" value={count(action => finished.includes(action.status))} />
-        <DashboardMetric label="Not successful" value={count(action => unsuccessful.includes(action.status))} />
+        <DashboardMetric label="Carried out" value={count(action => finished.has(action.status))} />
+        <DashboardMetric label="Not successful" value={count(action => unsuccessful.has(action.status))} />
       </StatStrip>
       <Card>
         <CardHeader title="Requests" description="A pull request or an accepted restart is not proof of recovery. Check the workload afterwards." />

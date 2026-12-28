@@ -16,9 +16,16 @@ export function useGitOpsApplication(projectId) {
 
   useEffect(() => {
     let active = true
-    api.get(`/projects/${projectId}/gitops/status`).then(unwrap).then(summarize)
-      .catch(failure => ({ error: apiErrorMessage(failure, 'Could not load the GitOps status.') }))
-      .then(result => { if (active) setLoaded({ ...result, projectId }) })
+    async function load() {
+      let result
+      try {
+        result = summarize(unwrap(await api.get(`/projects/${projectId}/gitops/status`)))
+      } catch (failure) {
+        result = { error: apiErrorMessage(failure, 'Could not load the GitOps status.') }
+      }
+      if (active) setLoaded({ ...result, projectId })
+    }
+    void load()
     return () => { active = false }
   }, [projectId])
 
