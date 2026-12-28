@@ -138,6 +138,7 @@ HEALING_ERRORS = {
     (409, "Only requested actions may be approved"): ALREADY_HANDLED,
     (409, "Action is no longer eligible for execution"): ALREADY_HANDLED,
     (409, "Action already claimed"): ALREADY_HANDLED,
+    (409, "Only open actions may be declined or cancelled"): ALREADY_HANDLED,
     (403, "Production workload remediation requires ADMIN approval"): (
         "APPROVAL_REQUIRED",
         "An administrator must approve this production change first.",
