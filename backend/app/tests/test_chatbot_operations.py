@@ -256,7 +256,7 @@ def test_prometheus_and_loki_filter_unexpected_series_and_never_mock(monkeypatch
     assert len(data["series"]) == 3
     assert "api-other" not in str(data)
     rows = [row for series in data["series"].values() for row in series]
-    assert rows and {row["pod"] for row in rows} == {"api-owned"}
+    assert {row["pod"] for row in rows} == {"api-owned"}
     # Compare the values, not the text: timestamps in the output can contain "999".
     values = {
         value
