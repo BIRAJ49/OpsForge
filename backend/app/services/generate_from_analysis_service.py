@@ -2,7 +2,7 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 import yaml
@@ -123,6 +123,9 @@ class _Component:
     @property
     def compose_context(self) -> str:
         return "." if self.root == "." else f"./{self.root}"
+
+    def running_as(self, user_id: int, port: int) -> "_Component":
+        return _Component(**{**vars(self), "user_id": user_id, "port": port})
 
 
 @dataclass
@@ -346,7 +349,7 @@ def _with_image_user(
     if user_id is None:
         return component
     port = FRONTEND_CONTAINER_PORT if component.role == "frontend" else component.port
-    secured = replace(component, user_id=user_id, port=port)
+    secured = component.running_as(user_id, port)
     return secured if _runs_generated_image(secured, options, recorded) else component
 
 
