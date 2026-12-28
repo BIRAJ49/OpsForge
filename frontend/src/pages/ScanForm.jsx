@@ -35,7 +35,7 @@ export default function ScanForm({ projects, onFinished }) {
   const id = useId()
   const [projectId, setProjectId] = useState(String(projects[0].id))
   const [scanType, setScanType] = useState(scanTypes[0].value)
-  const [chosenSource, setSource] = useState(sources[0].value)
+  const [chosenSource, setChosenSource] = useState(sources[0].value)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const project = projects.find(item => String(item.id) === projectId)
@@ -64,7 +64,7 @@ export default function ScanForm({ projects, onFinished }) {
     <form className="grid gap-5" aria-label="Run a security scan" onSubmit={submit}>
       <ProjectSelect id={id} projects={projects} value={projectId} onChange={value => choose(setProjectId, value)} />
       <RadioGroup name="scan" legend="What should be scanned?" options={scanTypes} value={scanType} onChange={value => choose(setScanType, value)} />
-      {readsCode(scanType) && !switchedOff && <CodeSource id={id} linked={Boolean(project.github_repo_url)} source={source} onChange={setSource} />}
+      {readsCode(scanType) && !switchedOff && <CodeSource id={id} linked={Boolean(project.github_repo_url)} source={source} onChange={setChosenSource} />}
       {switchedOff && <output className="text-sm text-amber-200">Security scans are switched off for this project.</output>}
       {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">

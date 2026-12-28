@@ -41,7 +41,8 @@ function findingsOf(report) {
   const findings = (report?.Results || []).flatMap(group => Object.entries(categories).flatMap(
     ([name, category]) => (group[name] || []).map(finding => describe(group, finding, category)),
   ))
-  return findings.sort((first, second) => rank(first) - rank(second))
+  // A saved report never changes, so the position identifies a finding. The same problem can be listed twice.
+  return findings.sort((first, second) => rank(first) - rank(second)).map((finding, index) => ({ ...finding, position: index + 1 }))
 }
 
 function Finding({ finding, className }) {
@@ -77,7 +78,7 @@ export default function ScanFindings({ scan }) {
       {scan.status !== 'completed' && <p className="text-sm text-amber-200">{failures[scan.scan_type] || failures.other}</p>}
       {scan.status === 'completed' && !findings.length && <p className="text-sm text-slate-300">Nothing found. Scans only know published problems, so this does not prove that the project is secure.</p>}
       <ul className="grid gap-3">
-        {findings.map((finding, index) => <Finding key={index} finding={finding} className={index < VISIBLE_AT_FIRST ? '' : deferred} />)}
+        {findings.map(finding => <Finding key={finding.position} finding={finding} className={finding.position > VISIBLE_AT_FIRST ? deferred : ''} />)}
       </ul>
     </div>
   )

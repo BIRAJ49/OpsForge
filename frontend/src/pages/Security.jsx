@@ -20,7 +20,7 @@ const breakdown = totals => severities.map(severity => ({
 function FindingSummary({ scan }) {
   const totals = severityTotals([scan])
   const worst = severities.find(severity => totals[severity])
-  if (!worst) return scan.status === 'completed' ? 'None found' : 'Not known'
+  if (!worst) return <span>{scan.status === 'completed' ? 'None found' : 'Not known'}</span>
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
       <StatusBadge status={worst} />
