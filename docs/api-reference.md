@@ -260,9 +260,14 @@ Source: [`security.py`](../backend/app/api/routes/security.py)
 
 | Method | Path | Direct access |
 | --- | --- | --- |
+| GET | `/api/security/scanner` | Authenticated |
 | POST | `/api/security/scan/project/{project_id}` | Authenticated |
 | GET | `/api/security/scans` | Authenticated |
 | GET | `/api/security/scans/{scan_id}` | Authenticated |
+
+`scan_type` selects what is scanned, and the optional form file `archive` replaces the
+linked repository. The list leaves out the findings; read one scan to get them. See
+[Security scans](security-scans.md).
 
 ## Users
 

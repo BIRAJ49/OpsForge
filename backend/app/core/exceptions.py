@@ -171,7 +171,29 @@ HEALING_ERRORS = {
         "That deployment is not running in the project namespace.",
     ),
 }
-PUBLIC_ERRORS = GITHUB_PUSH_ERRORS | DEPLOYMENT_ERRORS | HEALING_ERRORS
+SCAN_ERRORS = {
+    (503, "Scanner unavailable"): (
+        "SCANNER_UNAVAILABLE",
+        "Security scans are not available on this server.",
+    ),
+    (429, "Another security scan is running"): (
+        "SCAN_RUNNING",
+        "Another scan is running. Try again when it has finished.",
+    ),
+    (409, "Security scanning is disabled for this project"): (
+        "SCAN_DISABLED",
+        "Security scans are switched off for this project.",
+    ),
+    (409, "Generate a supported set of deployment files first"): (
+        "SCAN_FILES_REQUIRED",
+        "Generate deployment files for this project first.",
+    ),
+    (409, "Link a GitHub repository for source scanning"): (
+        "SCAN_SOURCE_REQUIRED",
+        "Link a GitHub repository to this project, or upload a ZIP of its code.",
+    ),
+}
+PUBLIC_ERRORS = GITHUB_PUSH_ERRORS | DEPLOYMENT_ERRORS | HEALING_ERRORS | SCAN_ERRORS
 
 
 def status_error(status: int) -> JSONResponse:

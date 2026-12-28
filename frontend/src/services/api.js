@@ -80,6 +80,11 @@ const publicErrors = new Map([
   ['POD_NOT_FOUND', 'That pod no longer exists. Reload the page.'],
   ['POD_WITHOUT_DEPLOYMENT', 'This pod does not belong to a deployment, so it cannot be restarted here.'],
   ['DEPLOYMENT_NOT_RUNNING', 'That deployment is not running in the project namespace.'],
+  ['SCANNER_UNAVAILABLE', 'Security scans are not available on this server.'],
+  ['SCAN_RUNNING', 'Another scan is running. Try again when it has finished.'],
+  ['SCAN_DISABLED', 'Security scans are switched off for this project.'],
+  ['SCAN_FILES_REQUIRED', 'Generate deployment files for this project first.'],
+  ['SCAN_SOURCE_REQUIRED', 'Link a GitHub repository to this project, or upload a ZIP of its code.'],
 ])
 
 export function apiErrorMessage(error, fallback = 'Request failed') {
