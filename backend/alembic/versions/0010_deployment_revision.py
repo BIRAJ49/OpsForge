@@ -3,8 +3,8 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0008_deployment_revision"
-down_revision = "0007_opsmind_context"
+revision = "0010_deployment_revision"
+down_revision = "0009_external_project_logs"
 branch_labels = None
 depends_on = None
 
