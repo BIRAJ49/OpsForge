@@ -78,9 +78,9 @@ background model-training or deployment worker.
 - The uploader rejects traversal/symlinks and applies configurable limits.
   Masking reduces leaked secret values but is not a substitute for independent
   source/output inspection. Never send real credentials to inference services.
-- User OAuth/PAT and service integration values are masked in API status;
-  `Integration.secret_value` is currently stored as database text. Encryption
-  and credential rotation remain hardening work.
+- User OAuth/PAT and service integration values are masked in API status and
+  encrypted in the database. The key is derived from `JWT_SECRET_KEY`, which is
+  never stored there. Credential rotation remains hardening work.
 - GitHub OAuth callback is state-based; service-to-service and user permissions
   are different scopes. The release GitHub App is limited to the GitOps
   repository; AWS OIDC jobs are environment-specific.
