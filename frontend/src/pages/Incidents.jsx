@@ -1,5 +1,6 @@
-import { AlertCircle, Bot, CheckCircle2, RotateCcw } from 'lucide-react'
+import { AlertCircle, Bot, CheckCircle2, RotateCcw, RotateCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { incidents } from '../data/mockData'
 import { api, unwrap, apiErrorMessage } from '../services/api'
@@ -9,8 +10,15 @@ import './incidents.css'
 const actions = [
   { endpoint: 'analyze', label: 'Analyze with AI', icon: Bot, variant: 'primary', success: 'Analysis complete.' },
   { endpoint: 'resolve', label: 'Resolve', icon: CheckCircle2, variant: 'secondary', success: 'Incident resolved.' },
-  { endpoint: 'rollback', label: 'Rollback', icon: RotateCcw, variant: 'warning', success: 'Rollback requested.' },
+  { endpoint: 'restart', label: 'Restart', icon: RotateCw, variant: 'secondary' },
+  { endpoint: 'rollback', label: 'Rollback', icon: RotateCcw, variant: 'warning' },
 ]
+
+function healingMessage({ id, parameters, requires_admin_approval: needsApproval }) {
+  const { workload, revision } = parameters
+  const target = workload ? `Restart of ${workload}` : `Rollback to ${revision.slice(0, 12)}`
+  return `${target} recorded as request #${id}. ${needsApproval ? 'An administrator must approve it' : 'Execute it'} on the Healing Actions page.`
+}
 
 function incidentKey(incident) {
   return incident.id ?? incident.title
@@ -78,10 +86,8 @@ export default function Incidents() {
       if (endpoint === 'resolve' && result?.status) {
         setRows((current) => current.map((row) => row.id === incident.id ? { ...row, status: result.status } : row))
       }
-      const message = endpoint === 'rollback' && result?.requires_admin_approval
-        ? 'Rollback requested. Awaiting admin approval.'
-        : success
-      setFeedback((current) => ({ ...current, [incident.id]: { message, tone: 'success' } }))
+      const message = success || healingMessage(result)
+      setFeedback((current) => ({ ...current, [incident.id]: { message, tone: 'success', healing: !success } }))
     } catch (error) {
       const message = apiErrorMessage(error, `Could not ${endpoint} incident.`)
       setFeedback((current) => ({ ...current, [incident.id]: { message, tone: 'error' } }))
@@ -91,10 +97,10 @@ export default function Incidents() {
   }
 
   return (
-    <div className="min-w-0 space-y-4">
-      <header className="page-intro mb-0">
+    <div className="min-w-0 space-y-6">
+      <header className="page-intro">
         <div><h1 className="page-title">Incidents</h1>
-          <p className="page-description">Review incidents, request rollbacks, and track resolution work.</p></div>
+          <p className="page-description">Review incidents, request restarts and rollbacks, and track resolution work.</p></div>
         {!loadError && selected?.projectId && <ButtonLink to={`/app/opsmind?project=${selected.projectId}&source=diagnosis&record=${selected.id}`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
       </header>
 
@@ -189,7 +195,7 @@ export default function Incidents() {
                     </Button>
                   ))}
                 </div>
-                {notice && <p role="status" className="incident-feedback" data-tone={notice.tone}>{notice.message}</p>}
+                {notice && <output className="incident-feedback" data-tone={notice.tone}>{notice.message}{notice.healing && <> <Link className="underline" to="/app/healing-actions">Open Healing Actions</Link></>}</output>}
               </footer>
             </section>
           )}

@@ -21,7 +21,6 @@ export default function Kubernetes() {
   const [incidentScan, setIncidentScan] = useState(null)
   const [incidentError, setIncidentError] = useState('')
   const [projects, setProjects] = useState([])
-  const [selectedProjectId, setSelectedProjectId] = useState('')
   const [incidentActionMessage, setIncidentActionMessage] = useState('')
   const [createdIncidentIds, setCreatedIncidentIds] = useState({})
   const [requestedRestartIds, setRequestedRestartIds] = useState({})
@@ -63,10 +62,7 @@ export default function Kubernetes() {
   useEffect(() => {
     async function loadProjects() {
       try {
-        const data = unwrap(await api.get('/projects'))
-        const loadedProjects = data || []
-        setProjects(loadedProjects)
-        if (loadedProjects.length) setSelectedProjectId((value) => value || String(loadedProjects[0].id))
+        setProjects(unwrap(await api.get('/projects')) || [])
       } catch {
         setProjects([])
       }
@@ -151,15 +147,18 @@ export default function Kubernetes() {
     ].join('\n')
   }
 
+  // An incident belongs to the project that owns the pod's namespace. Older
+  // projects can share one, and then there is no single owner to act for.
+  function projectOf(incident) {
+    const owners = projects.filter((project) => project.namespace === incident.namespace)
+    return owners.length === 1 ? owners[0] : undefined
+  }
+
   async function createSavedIncident(incident) {
     setIncidentActionMessage('')
-    if (!selectedProjectId) {
-      setIncidentActionMessage('Select a project before creating an incident.')
-      return
-    }
     try {
       const created = unwrap(await api.post('/incidents', {
-        project_id: Number(selectedProjectId),
+        project_id: projectOf(incident).id,
         title: `Kubernetes issue: ${incident.pod_name}`,
         severity: incident.severity.toLowerCase(),
         affected_service: `${incident.namespace}/${incident.pod_name}`,
@@ -178,20 +177,17 @@ export default function Kubernetes() {
     setIncidentActionMessage('')
     try {
       const action = unwrap(await api.post('/healing/actions', {
-        project_id: selectedProjectId ? Number(selectedProjectId) : null,
+        project_id: projectOf(incident).id,
         incident_id: createdIncidentIds[incident.id] || null,
         action_type: 'restart deployment',
         parameters: {
           namespace: incident.namespace,
           pod_name: incident.pod_name,
           status: incident.status,
-          source: 'kubernetes_incident_analysis',
-          recommended_command: `kubectl rollout restart deployment/<deployment-name> -n ${incident.namespace}`,
-          evidence_command: incident.recommended_command,
         },
       }))
       setRequestedRestartIds((current) => ({ ...current, [incident.id]: action.id }))
-      setIncidentActionMessage(`Restart request #${action.id} recorded for ${incident.pod_name}.`)
+      setIncidentActionMessage(`Restart of ${action.parameters.workload} recorded as request #${action.id}. Continue on the Healing Actions page.`)
     } catch (error) {
       setIncidentActionMessage(apiErrorMessage(error, 'Could not request restart'))
     }
@@ -231,7 +227,7 @@ export default function Kubernetes() {
           <p className="page-description">Live cluster resources, pod diagnostics, and rule-based incident detection.</p>
         </div>
         <div className="page-actions">
-          <ButtonLink to={selectedProjectId ? `/app/opsmind?project=${selectedProjectId}&source=kubernetes` : "/app/opsmind?source=kubernetes"} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
+          <ButtonLink to="/app/opsmind?source=kubernetes" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
           <Button icon={ShieldAlert} onClick={analyzeClusterIncidents}>Analyze cluster incidents</Button>
         </div>
       </div>
@@ -246,21 +242,7 @@ export default function Kubernetes() {
             description="Rule-based analysis from live pod status, restart counts, readiness, and Kubernetes events."
           />
           <CardContent>
-            <div className="mb-4 flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-sm font-semibold text-slate-100">Incident actions</p>
-                <p className="mt-1 text-xs text-slate-500">Saved incidents need a project owner. Restart requests are recorded for manual approval/execution.</p>
-              </div>
-              <select
-                className="h-10 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-cyan-400"
-                value={selectedProjectId}
-                onChange={(event) => setSelectedProjectId(event.target.value)}
-              >
-                {projects.length ? projects.map((project) => (
-                  <option key={project.id} value={project.id}>{project.name}</option>
-                )) : <option value="">No projects available</option>}
-              </select>
-            </div>
+            <p className="mb-4 text-sm text-slate-400">Incidents and restart requests go to the project that owns the pod&apos;s namespace. A restart waits on the Healing Actions page until it is executed.</p>
             {incidentActionMessage ? (
               <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">
                 {incidentActionMessage}
@@ -409,6 +391,7 @@ export default function Kubernetes() {
                               </div>
                             </div>
                           ) : null}
+                          <p><span className="text-slate-200">Project:</span> {projectOf(incident)?.name || 'No single project owns this namespace, so incidents and restarts are not available here.'}</p>
                           <div className="flex flex-wrap gap-2 pt-1">
                             <Button
                               size="sm"
@@ -425,7 +408,7 @@ export default function Kubernetes() {
                               variant={createdIncidentIds[incident.id] ? 'secondary' : 'primary'}
                               icon={PlusCircle}
                               onClick={() => createSavedIncident(incident)}
-                              disabled={!selectedProjectId || Boolean(createdIncidentIds[incident.id])}
+                              disabled={!projectOf(incident) || Boolean(createdIncidentIds[incident.id])}
                             >
                               {createdIncidentIds[incident.id] ? `Incident #${createdIncidentIds[incident.id]}` : 'Create Incident'}
                             </Button>
@@ -434,7 +417,7 @@ export default function Kubernetes() {
                               variant={requestedRestartIds[incident.id] ? 'secondary' : 'warning'}
                               icon={RotateCcw}
                               onClick={() => requestRestart(incident)}
-                              disabled={Boolean(requestedRestartIds[incident.id])}
+                              disabled={!projectOf(incident) || Boolean(requestedRestartIds[incident.id])}
                             >
                               {requestedRestartIds[incident.id] ? `Restart #${requestedRestartIds[incident.id]}` : 'Request Restart'}
                             </Button>

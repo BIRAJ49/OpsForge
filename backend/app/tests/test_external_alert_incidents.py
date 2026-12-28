@@ -197,7 +197,10 @@ def test_owner_only_record_and_no_remediation_authority(client, scope, admin_tok
     assert client.patch(path, headers=owner, json={"evidence": None}).status_code == 409
     for endpoint, payload in (
         ("/api/healing/analyze", {"signal": "unready"}),
-        ("/api/healing/actions", {"action_type": "restart deployment"}),
+        (
+            "/api/healing/actions",
+            {"action_type": "restart deployment", "parameters": {"workload": "web"}},
+        ),
     ):
         response = client.post(
             endpoint,

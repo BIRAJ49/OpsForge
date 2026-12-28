@@ -121,7 +121,57 @@ DEPLOYMENT_ERRORS = {
         "This project is now linked to another repository. Check the pull request on GitHub.",
     ),
 }
-PUBLIC_ERRORS = GITHUB_PUSH_ERRORS | DEPLOYMENT_ERRORS
+REGISTRATION_REQUIRED = DEPLOYMENT_ERRORS[
+    (409, "Register an isolated GitOps application first")
+]
+GIT_STATE_CHANGED = DEPLOYMENT_ERRORS[(409, "Git state changed; request a new action")]
+ALREADY_HANDLED = (
+    "ACTION_ALREADY_HANDLED",
+    "This action was already handled. Reload the page to see the result.",
+)
+HEALING_ERRORS = {
+    (409, "A registered isolated application is required"): REGISTRATION_REQUIRED,
+    (409, "Project does not have an isolated deployment target"): REGISTRATION_REQUIRED,
+    (409, "Project namespace has not been provisioned"): REGISTRATION_REQUIRED,
+    (409, "Deployment source changed; preview rollback again"): GIT_STATE_CHANGED,
+    (409, "Deployment branch changed; preview rollback again"): GIT_STATE_CHANGED,
+    (409, "Only requested actions may be approved"): ALREADY_HANDLED,
+    (409, "Action is no longer eligible for execution"): ALREADY_HANDLED,
+    (409, "Action already claimed"): ALREADY_HANDLED,
+    (403, "Production workload remediation requires ADMIN approval"): (
+        "APPROVAL_REQUIRED",
+        "An administrator must approve this production change first.",
+    ),
+    (409, "Healing request is incomplete"): (
+        "HEALING_REQUEST_INCOMPLETE",
+        "This older request lacks details that are needed now. Create a new one.",
+    ),
+    (409, "No deployment matches this incident"): (
+        "INCIDENT_TARGET_UNKNOWN",
+        "This incident does not name a deployment. Request the restart on the Healing Actions page.",
+    ),
+    (409, "No earlier synced revision is available"): (
+        "ROLLBACK_UNAVAILABLE",
+        "Argo CD has not recorded an earlier version to restore.",
+    ),
+    (503, "GitOps rollback is awaiting platform approval"): (
+        "ROLLBACK_DISABLED",
+        "Rollback is not enabled on this platform yet.",
+    ),
+    (404, "Pod not found"): (
+        "POD_NOT_FOUND",
+        "That pod no longer exists. Reload the page.",
+    ),
+    (409, "Pod cannot be restarted"): (
+        "POD_WITHOUT_DEPLOYMENT",
+        "This pod does not belong to a deployment, so it cannot be restarted here.",
+    ),
+    (409, "Deployment is not running"): (
+        "DEPLOYMENT_NOT_RUNNING",
+        "That deployment is not running in the project namespace.",
+    ),
+}
+PUBLIC_ERRORS = GITHUB_PUSH_ERRORS | DEPLOYMENT_ERRORS | HEALING_ERRORS
 
 
 def status_error(status: int) -> JSONResponse:

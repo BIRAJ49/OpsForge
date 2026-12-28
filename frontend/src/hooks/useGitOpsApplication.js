@@ -1,0 +1,27 @@
+import { useEffect, useState } from 'react'
+import { api, apiErrorMessage, unwrap } from '../services/api'
+
+function summarize(status) {
+  return {
+    registered: status.registered === true,
+    rollbackEnabled: status.rollback_enabled === true,
+    workloads: (status.resources || []).filter(item => item.kind === 'Deployment').map(item => item.name),
+    versions: (status.history || []).filter(item => item.rollback_candidate && item.revision !== status.current_revision),
+  }
+}
+
+/** What Argo CD reports for a project, or null while it is loading. */
+export function useGitOpsApplication(projectId) {
+  const [loaded, setLoaded] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    api.get(`/projects/${projectId}/gitops/status`).then(unwrap).then(summarize)
+      .catch(failure => ({ error: apiErrorMessage(failure, 'Could not load the GitOps status.') }))
+      .then(result => { if (active) setLoaded({ ...result, projectId }) })
+    return () => { active = false }
+  }, [projectId])
+
+  // A result for the previous project must not unlock the form for the next one.
+  return loaded?.projectId === projectId ? loaded : null
+}

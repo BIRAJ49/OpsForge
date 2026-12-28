@@ -71,6 +71,15 @@ const publicErrors = new Map([
   ['WORKLOAD_NOT_IN_GIT', 'That deployment is not in the k8s/ folder of the linked repository.'],
   ['AUTOSCALER_LIMIT', 'The autoscaler allows fewer replicas. Raise its maximum in Git first.'],
   ['MANIFEST_UNSUPPORTED', 'OpsForge cannot edit these manifests safely. Change them in GitHub.'],
+  ['ACTION_ALREADY_HANDLED', 'This action was already handled. Reload the page to see the result.'],
+  ['APPROVAL_REQUIRED', 'An administrator must approve this production change first.'],
+  ['HEALING_REQUEST_INCOMPLETE', 'This older request lacks details that are needed now. Create a new one.'],
+  ['INCIDENT_TARGET_UNKNOWN', 'This incident does not name a deployment. Request the restart on the Healing Actions page.'],
+  ['ROLLBACK_UNAVAILABLE', 'Argo CD has not recorded an earlier version to restore.'],
+  ['ROLLBACK_DISABLED', 'Rollback is not enabled on this platform yet.'],
+  ['POD_NOT_FOUND', 'That pod no longer exists. Reload the page.'],
+  ['POD_WITHOUT_DEPLOYMENT', 'This pod does not belong to a deployment, so it cannot be restarted here.'],
+  ['DEPLOYMENT_NOT_RUNNING', 'That deployment is not running in the project namespace.'],
 ])
 
 export function apiErrorMessage(error, fallback = 'Request failed') {

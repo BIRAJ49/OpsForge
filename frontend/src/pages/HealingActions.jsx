@@ -1,150 +1,187 @@
-import { CheckCircle2, Clock, Play, RefreshCw } from 'lucide-react'
+import { CheckCircle2, Clock, Play, RefreshCw, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
-import { StatusBadge } from '../components/ui/StatusBadge'
 import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
+import { Modal } from '../components/ui/Modal'
+import { StatusBadge } from '../components/ui/StatusBadge'
 import { api, apiErrorMessage, unwrap } from '../services/api'
+import { isPullRequestUrl } from '../utils/links'
 import HealingRequestForm from './HealingRequestForm'
 
+const statusHelp = {
+  approved: 'Approved. It can be executed now.',
+  executing: 'Running. If this does not change, check the target before you request it again.',
+  executed: 'Done.',
+  restart_requested: 'Kubernetes accepted the restart. Check the new pods on the Monitoring page.',
+  pull_request_created: 'Merge the pull request in GitHub, then follow the rollout on the Deployments page.',
+  rejected: 'Not carried out, because a requirement was not met. Create a new request once it is.',
+  not_confirmed: 'The result could not be confirmed. Check the target before you request it again.',
+}
+const purpose = {
+  user: 'Request a restart, scale or rollback, and see what became of it. Production changes need admin approval.',
+  admin: 'Approve the production changes that project owners request, and see what became of every action.',
+}
+const finished = ['executed', 'restart_requested', 'pull_request_created']
+const unsuccessful = ['rejected', 'not_confirmed']
+const messageStyle = 'mb-4 block rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100'
+
+function awaitsApproval(action) {
+  return action.status === 'requested' && Boolean(action.requires_admin_approval)
+}
+
+function isReady(action) {
+  return action.status === 'approved' || (action.status === 'requested' && !action.requires_admin_approval)
+}
+
+function explain(action) {
+  if (awaitsApproval(action)) return 'An administrator must approve this production change first.'
+  if (isReady(action) && action.status === 'requested') return 'Recorded. Nothing happens until it is executed.'
+  return statusHelp[action.status]
+}
+
+function describeTarget({ parameters, incident_id: incidentId }) {
+  const { workload, replicas, revision, pod_name: pod, title } = parameters || {}
+  if (replicas) return `${workload} to ${replicas} replicas`
+  if (revision) return `Version ${revision.slice(0, 12)}`
+  if (workload || pod || title) return workload || pod || title
+  return incidentId ? `Incident #${incidentId}` : 'Not recorded'
+}
+
 function formatDate(value) {
-  return value ? new Date(value).toLocaleString() : '-'
+  return value ? new Date(value).toLocaleString() : 'Not recorded'
 }
 
-function actionTarget(action) {
-  const params = action.parameters || {}
-  if (params.namespace && params.pod_name) return `${params.namespace}/${params.pod_name}`
-  if (action.project_id) return `Project #${action.project_id}`
-  if (action.incident_id) return `Incident #${action.incident_id}`
-  return 'Platform action'
+function Detail({ label, children }) {
+  return <div className="flex min-w-0 gap-x-2"><dt className="shrink-0 text-slate-400">{label}</dt><dd className="min-w-0 break-words text-slate-200">{children}</dd></div>
 }
 
-function statusCounts(actions) {
-  return actions.reduce((counts, action) => {
-    counts[action.status] = (counts[action.status] || 0) + 1
-    return counts
-  }, {})
+function ActionDetails({ action, isAdmin }) {
+  const incident = `#${action.incident_id}`
+  const pullRequest = action.result?.pull_request_url
+  return (
+    <>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        <Detail label="Project">{action.project_name || 'Deleted project'}</Detail>
+        {action.parameters?.status && <Detail label="Seen on the pod">{action.parameters.status}</Detail>}
+        {action.incident_id && <Detail label="Incident">{isAdmin ? incident : <Link className="text-cyan-200 underline" to={`/app/incidents?project=${action.project_id}`}>{incident}</Link>}</Detail>}
+        {action.executed_at && <Detail label="Executed">{formatDate(action.executed_at)}</Detail>}
+      </dl>
+      <p className="max-w-prose text-sm text-slate-300">{explain(action)}</p>
+      {isPullRequestUrl(pullRequest) && <a className="inline-block text-sm text-cyan-200 underline" href={pullRequest} target="_blank" rel="noreferrer">Pull request #{pullRequest.split('/').at(-1)}</a>}
+    </>
+  )
+}
+
+function ActionItem({ action, isAdmin, onStep }) {
+  const canApprove = isAdmin && awaitsApproval(action)
+  const canExecute = isReady(action)
+  return (
+    <li className="flex flex-col gap-4 rounded-lg border border-slate-800 bg-slate-950/70 p-4 xl:flex-row xl:items-start xl:justify-between">
+      <div className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-xs text-slate-300">#{action.id}</span>
+          <StatusBadge status={action.status.replaceAll('_', ' ')} />
+          <span className="inline-flex items-center gap-1 text-xs text-slate-400"><Clock className="h-3.5 w-3.5" aria-hidden="true" />{formatDate(action.created_at)}</span>
+        </div>
+        <div>
+          <h3 className="text-base font-semibold text-white first-letter:uppercase">{action.action_type}</h3>
+          <p className="mt-1 break-words font-mono text-sm text-cyan-100">{describeTarget(action)}</p>
+        </div>
+        <ActionDetails action={action} isAdmin={isAdmin} />
+      </div>
+      {(canApprove || canExecute) && (
+        <div className="shrink-0">
+          {canApprove && <Button size="sm" variant="secondary" icon={CheckCircle2} onClick={() => onStep(action, 'approve')}>Approve</Button>}
+          {canExecute && <Button size="sm" icon={Play} onClick={() => onStep(action, 'execute')}>Execute</Button>}
+        </div>
+      )}
+    </li>
+  )
 }
 
 export default function HealingActions({ user }) {
+  const isAdmin = user?.role === 'ADMIN'
   const [rows, setRows] = useState([])
+  const [projects, setProjects] = useState([])
   const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [state, setState] = useState('loading')
+  const [requesting, setRequesting] = useState(false)
 
-  const loadActions = useCallback(async () => {
-    setLoading(true)
-    setMessage('')
+  const load = useCallback(async () => {
     try {
-      setRows(unwrap(await api.get('/healing/actions')) || [])
+      const [actions, owned] = await Promise.all([
+        api.get('/healing/actions').then(unwrap),
+        isAdmin ? [] : api.get('/projects').then(unwrap),
+      ])
+      setRows(actions)
+      setProjects(owned)
+      setState('ready')
     } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not load healing actions'))
-    } finally {
-      setLoading(false)
+      setState('unavailable')
+      setMessage(apiErrorMessage(error, 'Could not load healing actions.'))
     }
-  }, [])
+  }, [isAdmin])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadActions()
-    }, 0)
+    const timer = window.setTimeout(() => { void load() }, 0)
     return () => window.clearTimeout(timer)
-  }, [loadActions])
+  }, [load])
 
-  async function approveAction(action) {
+  async function takeStep(action, step) {
     setMessage('')
     try {
-      const approved = unwrap(await api.post(`/healing/actions/${action.id}/approve`))
-      setRows((current) => current.map((item) => (item.id === approved.id ? approved : item)))
-      setMessage(`Healing action #${approved.id} approved.`)
+      const updated = unwrap(await api.post(`/healing/actions/${action.id}/${step}`))
+      setRows(current => current.map(item => (item.id === updated.id ? updated : item)))
+      setMessage(`Request #${updated.id}: ${updated.status.replaceAll('_', ' ')}.`)
     } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not approve healing action'))
+      setMessage(apiErrorMessage(error, `Could not ${step} request #${action.id}.`))
+      // The server has recorded what became of it.
+      await load()
     }
   }
 
-  async function executeAction(action) {
-    setMessage('')
-    try {
-      const executed = unwrap(await api.post(`/healing/actions/${action.id}/execute`))
-      setRows((current) => current.map((item) => (item.id === executed.id ? executed : item)))
-      setMessage(`Healing action #${executed.id} ${executed.status.replaceAll('_', ' ')}.`)
-    } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not execute healing action'))
-    }
+  function requested(action) {
+    setRows(current => [action, ...current])
+    setRequesting(false)
+    setMessage(`Request #${action.id} recorded.`)
   }
 
-  const counts = statusCounts(rows)
+  const count = test => (state === 'ready' ? rows.filter(test).length : '—')
 
   return (
-    <div className="grid gap-6">
-      <div className="page-intro mb-0">
+    <div className="space-y-6">
+      <header className="page-intro">
         <div>
           <h1 className="page-title">Healing actions</h1>
-          <p className="page-description">Review, approve, and execute controlled restart, rollback, scale, and incident response actions.</p>
+          <p className="page-description">{isAdmin ? purpose.admin : purpose.user}</p>
         </div>
-        <Button variant="secondary" icon={RefreshCw} onClick={loadActions}>Refresh</Button>
-      </div>
-      <HealingRequestForm onCreated={loadActions} />
-      <StatStrip label="Action counts">
-        {[
-          ['Requested', counts.requested || 0, 'Waiting for approval'],
-          ['Approved', counts.approved || 0, 'Ready to run'],
-          ['Executed', counts.executed || 0, 'Completed'],
-        ].map(([label, value, detail]) => <DashboardMetric key={label} label={label} value={value} detail={detail} />)}
+        <div className="page-actions">
+          <Button variant="secondary" icon={RefreshCw} onClick={load}>Refresh</Button>
+          {!isAdmin && <Button icon={Wrench} disabled={!projects.length} onClick={() => setRequesting(true)}>Request an action</Button>}
+        </div>
+      </header>
+      <StatStrip label="Action counts" loading={state === 'loading'}>
+        <DashboardMetric label="Waiting for approval" value={count(awaitsApproval)} />
+        <DashboardMetric label="Ready to execute" value={count(isReady)} />
+        <DashboardMetric label="Carried out" value={count(action => finished.includes(action.status))} />
+        <DashboardMetric label="Not successful" value={count(action => unsuccessful.includes(action.status))} />
       </StatStrip>
       <Card>
-        <CardHeader title="Requested actions" description="Actions are recorded first. All production workload changes require admin approval." />
+        <CardHeader title="Requests" description="A pull request or an accepted restart is not proof of recovery. Check the workload afterwards." />
         <CardContent>
-          {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
-          {loading ? <div className="py-8 text-center text-sm text-slate-400">Loading healing actions...</div> : null}
-          {!loading && !rows.length ? (
-            <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-10 text-center text-sm text-slate-500">
-              No healing actions recorded yet.
-            </div>
-          ) : null}
-          {!loading && rows.length ? (
-            <div className="grid gap-4">
-              {rows.map((row) => (
-                <div key={row.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
-                  <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                    <div className="min-w-0 space-y-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md border border-slate-800 bg-slate-900 px-2.5 py-1 font-mono text-xs text-slate-300">#{row.id}</span>
-                        <StatusBadge status={row.status} />
-                        <span className="inline-flex items-center gap-1 text-xs text-slate-500"><Clock className="h-3.5 w-3.5" />{formatDate(row.created_at)}</span>
-                      </div>
-                      <div>
-                        <h2 className="text-base font-semibold capitalize text-white">{row.action_type}</h2>
-                        <p className="mt-1 font-mono text-sm text-cyan-100">{actionTarget(row)}</p>
-                      </div>
-                      <div className="grid gap-2 text-sm text-slate-400 lg:grid-cols-2">
-                        {row.parameters?.status ? <p><span className="text-slate-200">Detected status:</span> {row.parameters.status}</p> : null}
-                        {row.incident_id ? <p><span className="text-slate-200">Incident:</span> #{row.incident_id}</p> : null}
-                        {row.project_id ? <p><span className="text-slate-200">Project:</span> #{row.project_id}</p> : null}
-                        {row.executed_at ? <p><span className="text-slate-200">Executed:</span> {formatDate(row.executed_at)}</p> : null}
-                      </div>
-                      {row.parameters?.evidence_command ? (
-                        <pre className="custom-scrollbar max-w-full overflow-auto rounded-md border border-slate-800 bg-slate-900 p-3 text-xs text-cyan-100">{row.parameters.evidence_command}</pre>
-                      ) : null}
-                      {row.result?.pull_request_url && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(row.result.pull_request_url) ? <a className="text-cyan-200 underline" href={row.result.pull_request_url} target="_blank" rel="noreferrer">Review GitOps pull request</a> : null}
-                      {row.result?.message ? (
-                        <div className="rounded-md border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">Action result recorded.</div>
-                      ) : null}
-                    </div>
-                    <div className="flex shrink-0 flex-wrap gap-2 xl:justify-end">
-                      {user?.role === 'ADMIN' && row.status === 'requested' ? (
-                        <Button size="sm" variant="secondary" icon={CheckCircle2} onClick={() => approveAction(row)}>Approve</Button>
-                      ) : null}
-                      {['requested', 'approved'].includes(row.status) ? (
-                        <Button size="sm" icon={Play} onClick={() => executeAction(row)}>Execute</Button>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
+          <output className={message ? messageStyle : ''}>{message}</output>
+          {state === 'loading' && <p className="py-8 text-center text-sm text-slate-400">Loading healing actions…</p>}
+          {state === 'ready' && !rows.length && <p className="py-8 text-center text-sm text-slate-400">No healing actions requested yet.</p>}
+          <ul className="grid gap-4">
+            {rows.map(action => <ActionItem key={action.id} action={action} isAdmin={isAdmin} onStep={takeStep} />)}
+          </ul>
         </CardContent>
       </Card>
+      <Modal open={requesting} title="Request a healing action" onClose={() => setRequesting(false)}>
+        <HealingRequestForm projects={projects} onCreated={requested} />
+      </Modal>
     </div>
   )
 }
