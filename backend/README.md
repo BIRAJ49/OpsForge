@@ -168,10 +168,11 @@ off). CI is not run by upload or generation. See
   Actions. Do not enable synchronous on-demand scans in the public backend
   without a constrained worker.
 
-Integration secrets are masked in status responses, but the current
-`Integration.secret_value` is a database text field, not an envelope-encrypted
-vault. Externalize and rotate secrets before treating the storage as production
-grade.
+Integration secrets, such as GitHub tokens, are encrypted in the database and
+masked in status responses. The key is derived from `JWT_SECRET_KEY`. Changing
+that value therefore signs everybody out and disconnects GitHub, and users have
+to connect it again. Database backups from before migration 0012 still hold
+readable secrets. Revoke those tokens, or delete the backups.
 
 ## AI configuration
 
