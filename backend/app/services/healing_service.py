@@ -7,7 +7,7 @@ from app.models.healing_action import HealingAction
 from app.models.user import User, UserRole
 from app.services.kubernetes_service import kubernetes_service
 from app.services import gitops_lifecycle_service
-from app.services.healing_gitops_service import propose_scale
+from app.services.gitops_proposal_service import propose_scale
 from app.models.incident import Incident
 from app.models.deployment import Deployment
 from app.services.namespace_service import verify_project_namespace
@@ -83,43 +83,58 @@ def validate_execution(action, project):
         )
 
 
+def _restart_pod_owner(project, params: dict) -> dict:
+    namespace = verify_project_namespace(project)
+    pod = params.get("pod_name")
+    if (
+        not isinstance(pod, str)
+        or not pod
+        or params.get("namespace", namespace) != namespace
+    ):
+        raise HTTPException(400, "Select a pod in the verified project namespace")
+    result = kubernetes_service.restart_pod_owner(pod, namespace, {namespace})
+    return {
+        **result,
+        "status": "restart_requested",
+        "message": "Restart accepted by Kubernetes; rollout health not yet verified",
+    }
+
+
+async def _propose_rollback(project, params: dict, token) -> dict:
+    fields = (
+        "revision",
+        "expected_head",
+        "expected_path",
+        "expected_repo",
+        "expected_branch",
+    )
+    if any(not isinstance(params.get(key), str) or not params[key] for key in fields):
+        raise HTTPException(400, "Provide the reviewed GitOps rollback preview")
+    return await gitops_lifecycle_service.rollback(
+        project,
+        params["revision"],
+        token,
+        **{key: params[key] for key in fields[1:]},
+    )
+
+
 async def perform_action(action, project, token):
     params = action.parameters or {}
     if action.action_type == "restart deployment":
-        namespace = verify_project_namespace(project)
-        pod = params.get("pod_name")
-        if (
-            not isinstance(pod, str)
-            or not pod
-            or params.get("namespace", namespace) != namespace
-        ):
-            raise HTTPException(400, "Select a pod in the verified project namespace")
-        result = kubernetes_service.restart_pod_owner(pod, namespace, {namespace})
-        return {
-            **result,
-            "status": "restart_requested",
-            "message": "Restart accepted by Kubernetes; rollout health not yet verified",
-        }
+        return _restart_pod_owner(project, params)
     if action.action_type == "scale deployment":
-        return await propose_scale(project, params, token)
-    if action.action_type == "rollback deployment":
-        fields = (
-            "revision",
-            "expected_head",
-            "expected_path",
-            "expected_repo",
-            "expected_branch",
-        )
-        if any(
-            not isinstance(params.get(key), str) or not params[key] for key in fields
-        ):
-            raise HTTPException(400, "Provide the reviewed GitOps rollback preview")
-        return await gitops_lifecycle_service.rollback(
+        head = params.get("expected_head")
+        if not isinstance(head, str) or not head:
+            raise HTTPException(400, "Provide the reviewed Git revision")
+        return await propose_scale(
             project,
-            params["revision"],
             token,
-            **{key: params[key] for key in fields[1:]},
+            workload=params.get("workload"),
+            replicas=params.get("replicas"),
+            expected_head=head,
         )
+    if action.action_type == "rollback deployment":
+        return await _propose_rollback(project, params, token)
     if action.action_type == "collect logs":
         namespace = verify_project_namespace(project)
         pod = params.get("pod_name")

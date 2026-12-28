@@ -365,6 +365,12 @@ def resolve_push_repository(linked_url: str | None, requested_url: str | None) -
     return linked_url or requested_url
 
 
+def image_reference(repositories: list[str]) -> re.Pattern:
+    """Match any tag of the images that the generated manifests can use."""
+    names = "|".join(re.escape(name) for name in repositories)
+    return re.compile(rf"({names}):[\w.-]+")
+
+
 async def _retagged_manifests(
     client: httpx.AsyncClient,
     base_url: str,
@@ -419,9 +425,7 @@ async def update_gitops_image(
     owner, repo = github_repo_parts(repo_url)
     base_url = f"https://api.github.com/repos/{owner}/{repo}"
     branch_path = quote(branch, safe="/")
-    image = re.compile(
-        "(" + "|".join(re.escape(name) for name in image_repositories) + r"):[\w.-]+"
-    )
+    image = image_reference(image_repositories)
     headers = github_headers(token)
     result = {"repo_url": f"https://github.com/{owner}/{repo}", "branch": branch}
     async with httpx.AsyncClient(timeout=30) as client:

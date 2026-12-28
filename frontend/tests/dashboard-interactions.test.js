@@ -419,9 +419,9 @@ describe('workspace interactions', () => {
 
   it('shows only recorded deployment events and puts the most recent first', async () => {
     vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 1, name: 'Checkout' }] : [
-      { id: 2, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },
-      { id: 3, image_name: 'checkout', image_tag: 'newer', environment: 'dev', status: 'healthy', replicas: 1, deployed_at: '2026-12-20T00:00:00Z' },
-      { id: 4, image_name: 'checkout', image_tag: 'pending', environment: 'prod', status: 'pending', replicas: 1 },
+      { id: 2, project_id: 1, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },
+      { id: 3, project_id: 1, image_name: 'checkout', image_tag: 'newer', environment: 'dev', status: 'healthy', replicas: 1, deployed_at: '2026-12-20T00:00:00Z' },
+      { id: 4, project_id: 1, image_name: 'Git-managed', image_tag: 'Git-managed', git_revision: 'a'.repeat(40), environment: 'prod', status: 'awaiting_sync', replicas: 0 },
     ]))
     await render(createElement(Deployments))
     const events = [...container.querySelectorAll('.dashboard-activity li')]
@@ -430,10 +430,16 @@ describe('workspace interactions', () => {
     expect(events[1].textContent).toContain('checkout:older')
     expect(container.querySelector('a[href="/app/logs"]')).toBeTruthy()
     expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['3', '2', '1'])
-    const post = vi.spyOn(api, 'post').mockResolvedValue(response({ status: 'progressing', deployed_at: null }))
+    const rows = [...container.querySelectorAll('tbody tr')]
+    expect(rows[0].textContent).toContain('Deploy the reviewed Git state')
+    expect(rows[0].textContent).toContain('Merged. Argo CD has not picked up this commit yet.')
+    expect(rows[1].textContent).toContain('checkout:newer')
+    expect(rows[1].textContent).not.toContain('Check rollout')
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response({ id: 4, project_id: 1, status: 'progressing', environment: 'prod', git_revision: 'a'.repeat(40), deployed_at: null }))
     await click(byButton('Check rollout'))
-    expect(post).toHaveBeenCalledWith('/deployments/3/refresh')
+    expect(post).toHaveBeenCalledWith('/deployments/4/refresh')
     expect(container.textContent).toContain('Rollout status: progressing')
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(3)
   })
 
   it('records a confirmed firing alert as a project incident and shows scoped history', async () => {

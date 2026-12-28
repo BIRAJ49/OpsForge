@@ -56,9 +56,16 @@ Source: [`deployments.py`](../backend/app/api/routes/deployments.py)
 | POST | `/api/projects/{project_id}/deploy` | Authenticated |
 | GET | `/api/projects/{project_id}/deployments` | Authenticated |
 | GET | `/api/deployments/{deployment_id}` | Authenticated |
+| POST | `/api/deployments/{deployment_id}/refresh` | Authenticated |
 | POST | `/api/deployments/{deployment_id}/restart` | Authenticated |
 | POST | `/api/deployments/{deployment_id}/rollback` | Authenticated |
 | POST | `/api/deployments/{deployment_id}/scale` | Authenticated |
+
+`deploy` needs `confirmed: true`. On its own it asks Argo CD to sync the reviewed
+Git revision. With `image_tag`, or with `workload` and `replicas`, it opens a pull
+request instead. `refresh` follows either kind until Argo CD confirms the result.
+`restart`, `rollback` and `scale` always answer 409: use Healing Actions, the
+rollback preview on the GitOps page, or `deploy`.
 
 ## Generated Files
 

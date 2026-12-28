@@ -75,6 +75,54 @@ GITHUB_PUSH_ERRORS = {
     ),
 }
 
+DEPLOYMENT_ERRORS = {
+    (409, "Register an isolated GitOps application first"): (
+        "GITOPS_REGISTRATION_REQUIRED",
+        "Register this project on the GitOps page first.",
+    ),
+    (409, "No stable reviewed Git revision is available to deploy"): (
+        "GITOPS_NOT_READY",
+        "Argo CD is not ready for this project. Check its status on the GitOps page.",
+    ),
+    (409, "Application is unavailable, unsupported, or reconciling"): (
+        "GITOPS_NOT_READY",
+        "Argo CD is not ready for this project. Check its status on the GitOps page.",
+    ),
+    (409, "Repository is shared by another registered application"): (
+        "GITOPS_REPOSITORY_SHARED",
+        "Another registered application deploys from this repository.",
+    ),
+    (409, "GitHub access, branch, or repository prerequisite not satisfied"): (
+        "GITHUB_ACCESS_REJECTED",
+        "GitHub refused the request. Check your repository access and branch rules.",
+    ),
+    (409, "Git state changed; request a new action"): (
+        "GIT_STATE_CHANGED",
+        "The repository changed in the meantime. Reload and try again.",
+    ),
+    (409, "Git already declares this state"): (
+        "GIT_STATE_UNCHANGED",
+        "Git already has this value, so there is nothing to change.",
+    ),
+    (409, "Deployment not found in the tracked manifests"): (
+        "WORKLOAD_NOT_IN_GIT",
+        "That deployment is not in the k8s/ folder of the linked repository.",
+    ),
+    (409, "Replica count exceeds the autoscaler maximum"): (
+        "AUTOSCALER_LIMIT",
+        "The autoscaler allows fewer replicas. Raise its maximum in Git first.",
+    ),
+    (409, "Manifests need a manual change in GitHub"): (
+        "MANIFEST_UNSUPPORTED",
+        "OpsForge cannot edit these manifests safely. Change them in GitHub.",
+    ),
+    (409, "The linked repository changed"): (
+        "GITHUB_REPO_CHANGED",
+        "This project is now linked to another repository. Check the pull request on GitHub.",
+    ),
+}
+PUBLIC_ERRORS = GITHUB_PUSH_ERRORS | DEPLOYMENT_ERRORS
+
 
 def status_error(status: int) -> JSONResponse:
     code, message = ERRORS.get(status, ("HTTP_ERROR", "Request could not be completed"))
@@ -100,9 +148,9 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "Connect GitHub to continue", "GITHUB_CONNECTION_REQUIRED", 409
             )
         elif isinstance(exc.detail, str) and (
-            push_error := GITHUB_PUSH_ERRORS.get((exc.status_code, exc.detail))
+            public := PUBLIC_ERRORS.get((exc.status_code, exc.detail))
         ):
-            response = error_response(push_error[1], push_error[0], exc.status_code)
+            response = error_response(public[1], public[0], exc.status_code)
         else:
             response = status_error(exc.status_code)
         for name, value in (exc.headers or {}).items():
