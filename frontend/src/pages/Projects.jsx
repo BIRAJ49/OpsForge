@@ -1,16 +1,32 @@
 import { useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { Eye, FileCode2, FolderGit2, Plus, Rocket, Trash2 } from 'lucide-react'
+import { Eye, FileCode2, FolderGit2, Plus, Rocket, Settings, Trash2 } from 'lucide-react'
 import { GitHubPushButton } from '../components/GitHubPushButton'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent } from '../components/ui/Card'
+import { Modal } from '../components/ui/Modal'
 import { PanelLoading } from '../components/ui/PanelState'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { projects } from '../data/mockData'
 import { api, unwrap, apiErrorMessage } from '../services/api'
+import ProjectSettingsForm from './ProjectSettingsForm'
 import './projects.css'
 
+function toRow(project) {
+  return {
+    id: project.id,
+    name: project.name,
+    stack: project.stack,
+    environment: project.environment,
+    deploymentType: project.deployment_type,
+    status: project.status || 'Unknown',
+    updated: new Date(project.updated_at).toLocaleString(),
+    project,
+  }
+}
+
 export default function Projects({ user, onLoginClick }) {
+  const [editing, setEditing] = useState(null)
   const navigate = useNavigate()
   const [rows, setRows] = useState(() => user ? [] : projects)
   const [message, setMessage] = useState('')
@@ -26,15 +42,7 @@ export default function Projects({ user, onLoginClick }) {
       setLoading(true)
       try {
         const data = unwrap(await api.get('/projects'))
-        setRows(data.map((project) => ({
-          id: project.id,
-          name: project.name,
-          stack: project.stack,
-          environment: project.environment,
-          deploymentType: project.deployment_type,
-          status: project.status || 'Unknown',
-          updated: new Date(project.updated_at).toLocaleString(),
-        })))
+        setRows(data.map((project) => toRow(project)))
       } catch (error) {
         setRows([])
         setMessage(apiErrorMessage(error, 'Could not load backend projects'))
@@ -72,6 +80,12 @@ export default function Projects({ user, onLoginClick }) {
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not trigger deployment'))
     }
+  }
+
+  const settingsSaved = (project) => {
+    setRows((current) => current.map((row) => (row.id === project.id ? toRow(project) : row)))
+    setEditing(null)
+    setMessage(`Settings of ${project.name} saved.`)
   }
 
   const deleteProject = async (row) => {
@@ -113,7 +127,10 @@ export default function Projects({ user, onLoginClick }) {
                       </span>
                       <h2 className="page-section-title min-w-0 wrap-anywhere">{row.name}</h2>
                     </div>
-                    <StatusBadge status={row.status} />
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={row.status} />
+                      <Button size="icon" variant="ghost" icon={Settings} aria-label={`Settings of ${row.name}`} title="Project settings" onClick={() => setEditing(row.project)} />
+                    </div>
                   </div>
 
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -152,6 +169,9 @@ export default function Projects({ user, onLoginClick }) {
       ) : (
         <Card><CardContent className="py-10 text-center text-sm text-slate-500">No projects found.</CardContent></Card>
       )}
+      <Modal open={Boolean(editing)} title="Project settings" description={editing?.name} onClose={() => setEditing(null)}>
+        {editing && <ProjectSettingsForm project={editing} onSaved={settingsSaved} />}
+      </Modal>
     </div>
   )
 }
