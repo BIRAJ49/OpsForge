@@ -13,6 +13,7 @@ export default function Security() {
   const [issues, setIssues] = useState([])
   const [projects, setProjects] = useState([])
   const [selectedProjectId, setSelectedProjectId] = useState('')
+  const [scanType, setScanType] = useState('image')
   const [message, setMessage] = useState('')
   const [scanLoading, setScanLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -24,15 +25,15 @@ export default function Security() {
       setIssues(scanData.map((scan) => {
         const project = projectData.find((item) => item.id === scan.project_id)
         const total = scan.critical_count + scan.high_count + scan.medium_count + scan.low_count
-        const target = scan.result_json?.ArtifactName || scan.result_json?.ArtifactID || 'Container image'
+        const target = scan.result_json?.ArtifactName || scan.result_json?.ArtifactID || scan.scan_type
         return {
           issue: `${scan.scan_type} scan ${scan.status}`,
-          severity: scan.critical_count ? 'Critical' : scan.high_count ? 'High' : scan.medium_count ? 'Medium' : 'Low',
+          severity: scan.critical_count ? 'Critical' : scan.high_count ? 'High' : scan.medium_count ? 'Medium' : scan.low_count ? 'Low' : 'None reported',
           resource: project ? project.name : `Project ${scan.project_id}`,
           target,
           recommendation: scan.status === 'completed'
-            ? `${total} findings. Review packages, rebuild patched images, and redeploy through GitOps.`
-            : 'Scan failed. Check the image and retry.',
+            ? `${total} findings. Review the finding IDs and remediate through a reviewed change.`
+            : 'Scan failed or incomplete; check the selected source and scanner availability.',
           status: scan.status,
         }
       }))
@@ -71,7 +72,7 @@ export default function Security() {
     setMessage('')
     setScanLoading(true)
     try {
-      const created = unwrap(await api.post(`/security/scan/project/${selectedProjectId}?scan_type=image`))
+      const created = unwrap(await api.post(`/security/scan/project/${selectedProjectId}?scan_type=${scanType}`))
       const nextScans = [created, ...scans.filter((scan) => scan.id !== created.id)]
       applyScans(nextScans, projects)
       setLoaded(true)
@@ -94,7 +95,7 @@ export default function Security() {
     <div className="space-y-6">
       <header className="col-span-full">
         <h1 className="page-title">Security</h1>
-        <p className="page-description">Scan container images and review findings for your projects.</p>
+        <p className="page-description">Scan images, dependencies, configuration and secrets for your projects.</p>
       </header>
       <StatStrip label="Security summary" loading={loading}>
         <DashboardMetric label="Recorded scans" loading={loading} value={loaded ? scans.length : '—'} />
@@ -109,7 +110,7 @@ export default function Security() {
       <Card>
         <CardHeader
           title="Security issues"
-          description="Container image vulnerability scans powered by Trivy."
+          description="Trivy scans the selected target; source scans use the linked GitHub repository."
           action={
             <div className="flex flex-col gap-2 sm:flex-row">
               <select
@@ -120,6 +121,13 @@ export default function Security() {
                 {projects.length ? projects.map((project) => (
                   <option key={project.id} value={project.id}>{project.name}</option>
                 )) : <option value="">No projects</option>}
+              </select>
+              <select aria-label="Scan type" value={scanType} onChange={event => setScanType(event.target.value)} className="h-10 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm">
+                <option value="image">Container image</option>
+                <option value="dependencies">Repository dependencies</option>
+                <option value="configuration">Generated configuration</option>
+                <option value="secrets">Repository secrets</option>
+                <option value="source">Full repository scan</option>
               </select>
               {selectedProjectId && <ButtonLink to={`/app/opsmind?project=${selectedProjectId}&source=security`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
               <Button icon={Play} loading={scanLoading} onClick={runScan}>Run Trivy scan</Button>
@@ -144,6 +152,17 @@ export default function Security() {
           />
         </CardContent>
       </Card>
+      {scans.length > 0 && <Card>
+        <CardHeader title="Finding details" description="Only safe finding identifiers and remediation metadata are retained. Secret values are never shown." />
+        <CardContent>
+          {scans.map(scan => <details key={scan.id} className="border-b border-slate-800 py-3">
+            <summary className="cursor-pointer text-sm">Scan #{scan.id} · {scan.scan_type} · {scan.status}</summary>
+            {(scan.result_json?.Results || []).map((group, index) => <div key={index} className="mt-2 text-xs text-slate-300">
+              {['Vulnerabilities', 'Misconfigurations', 'Secrets'].flatMap(category => (group[category] || []).map((finding, itemIndex) => <p key={category + itemIndex}>{finding.VulnerabilityID || finding.ID || finding.RuleID || 'Finding'} · {finding.Severity}{finding.PkgName ? ` · ${finding.PkgName}` : ''}{finding.FixedVersion ? ` · Fix: ${finding.FixedVersion}` : ''}</p>))}
+            </div>)}
+          </details>)}
+        </CardContent>
+      </Card>}
     </div>
   )
 }

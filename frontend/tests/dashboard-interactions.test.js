@@ -489,13 +489,46 @@ describe('workspace interactions', () => {
   it('shows security findings from actual scans and updates them after running a scan', async () => {
     const scan = { id: 1, project_id: 7, scan_type: 'image', status: 'completed', critical_count: 0, high_count: 1, medium_count: 2, low_count: 3 }
     vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 7, name: 'Checkout' }] : [scan]))
-    vi.spyOn(api, 'post').mockResolvedValue(response({ ...scan, id: 2, critical_count: 2 }))
+    const scanPost = vi.spyOn(api, 'post').mockResolvedValue(response({ ...scan, id: 2, scan_type: 'source', critical_count: 2 }))
     await render(createElement(Security))
     expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['1', '6', '0', '1'])
     const scanButton = [...container.querySelectorAll('button')].find(node => /scan/i.test(node.textContent))
+    await act(async () => {
+      const type = container.querySelector('select[aria-label="Scan type"]')
+      type.value = 'source'
+      type.dispatchEvent(new Event('change', { bubbles: true }))
+    })
     await click(scanButton)
+    expect(scanPost).toHaveBeenCalledWith('/security/scan/project/7?scan_type=source')
     expect(container.textContent).toContain('Trivy scan completed')
     expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['2', '14', '2', '2'])
+  })
+
+  it('displays sanitized findings from each scan category and reports empty failed scans honestly', async () => {
+    const source = {
+      id: 1, project_id: 7, scan_type: 'source', status: 'completed',
+      critical_count: 0, high_count: 2, medium_count: 1, low_count: 0,
+      result_json: { ArtifactName: 'team/checkout', Results: [{
+        Vulnerabilities: [{ VulnerabilityID: 'CVE-TEST-001', Severity: 'HIGH', PkgName: 'example-package', FixedVersion: '2.1' }],
+        Misconfigurations: [{ ID: 'CFG-TEST-001', Severity: 'MEDIUM' }],
+        Secrets: [{ RuleID: 'credential-rule', Severity: 'HIGH', Match: 'private-raw-match' }],
+      }] },
+    }
+    const failed = {
+      id: 2, project_id: 7, scan_type: 'secrets', status: 'failed',
+      critical_count: 0, high_count: 0, medium_count: 0, low_count: 0,
+    }
+    vi.spyOn(api, 'get').mockImplementation(async path =>
+      response(path === '/projects' ? [{ id: 7, name: 'Checkout' }] : [source, failed]))
+    await render(createElement(Security))
+    expect(container.textContent).toContain('CVE-TEST-001')
+    expect(container.textContent).toContain('example-package')
+    expect(container.textContent).toContain('Fix: 2.1')
+    expect(container.textContent).toContain('CFG-TEST-001')
+    expect(container.textContent).toContain('credential-rule')
+    expect(container.textContent).not.toContain('private-raw-match')
+    expect(container.textContent).toContain('None reported')
+    expect(container.textContent).toContain('Scan failed or incomplete')
   })
 
 })
