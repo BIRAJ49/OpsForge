@@ -1,14 +1,13 @@
-import { Bot, GitPullRequest, RotateCcw, ScrollText } from 'lucide-react'
+import { Bot, RotateCcw, ScrollText } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
-import { Modal } from '../components/ui/Modal'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { api, unwrap, apiErrorMessage } from '../services/api'
 import { isPullRequestUrl } from '../utils/links'
-import ProposeChangeForm from './ProposeChangeForm'
+import ProposeChange from './ProposeChange'
 
 const settledStatuses = new Set(['healthy', 'failed', 'closed', 'superseded', 'rejected'])
 const statusHelp = {
@@ -93,7 +92,6 @@ export default function Deployments() {
   const [rows, setRows] = useState([])
   const [message, setMessage] = useState('')
   const [source, setSource] = useState('loading')
-  const [proposing, setProposing] = useState(false)
 
   useEffect(() => {
     async function loadDeployments() {
@@ -132,7 +130,6 @@ export default function Deployments() {
 
   function proposed(deployment) {
     record(deployment)
-    setProposing(false)
     setMessage('Pull request created. Review and merge it in GitHub, then check the rollout here.')
   }
 
@@ -152,7 +149,7 @@ export default function Deployments() {
         <div><h1 className="page-title">Deployments</h1><p className="page-description">Propose image and replica changes, and follow each one until Argo CD confirms it.</p></div>
         <div className="page-actions">
           <DataSource source={source} />
-          <Button icon={GitPullRequest} disabled={!projects.length} onClick={() => setProposing(true)}>Propose a change</Button>
+          <ProposeChange projects={projects} onCreated={proposed} />
         </div>
       </header>
       <StatStrip label="Deployment summary">
@@ -171,9 +168,6 @@ export default function Deployments() {
         <CardHeader title="Deployment timeline" description="The latest rollouts with a recorded result, across environments." />
         <CardContent><Timeline rows={rows} /></CardContent>
       </Card>
-      <Modal open={proposing} title="Propose a change" onClose={() => setProposing(false)}>
-        <ProposeChangeForm projects={projects} onCreated={proposed} />
-      </Modal>
     </div>
   )
 }

@@ -93,7 +93,6 @@ Source: [`github.py`](../backend/app/api/routes/github.py)
 | GET | `/api/projects/{project_id}/github/branches` | Authenticated |
 | POST | `/api/projects/{project_id}/github/push-generated-files` | Authenticated |
 | POST | `/api/projects/{project_id}/github/create-gitops-repo` | Authenticated |
-| POST | `/api/projects/{project_id}/github/update-gitops-image` | Authenticated |
 | GET | `/api/projects/{project_id}/images` | Authenticated |
 
 ## Gitops

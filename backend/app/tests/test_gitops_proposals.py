@@ -102,6 +102,16 @@ async def test_image_tag_changes_every_generated_image(connect, project):
 
 
 @pytest.mark.asyncio
+async def test_image_tag_leaves_other_images_alone(connect, project):
+    others = (
+        "image: postgres:16-alpine\nimage: ghcr.io/example/shop-backend-tools:1.0\n"
+    )
+    repository = connect({**FILES, "k8s/other.yaml": others})
+    await retag(project)
+    assert repository.files(repository.pulls[1]["head"])["k8s/other.yaml"] == others
+
+
+@pytest.mark.asyncio
 async def test_image_tag_changes_helm_values(connect, project):
     repository = connect(CHART, path="helm")
     await retag(project)

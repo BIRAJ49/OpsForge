@@ -42,7 +42,7 @@ Before public tenant deployment, prove that the cluster's CNI enforces the defau
 
 ### Image and replica changes
 
-- **Propose a change** on the Deployments page opens a pull request for one image tag or one Deployment's replica count. OpsForge finds the manifest itself and edits only the values that change, so comments and formatting stay as they are. The tracked branch and the running workloads are not touched.
+- **Propose a change** on the Deployments and GitOps pages opens a pull request for one image tag or one Deployment's replica count. OpsForge finds the manifest itself and edits only the values that change, so comments and formatting stay as they are. The tracked branch and the running workloads are not touched.
 - Scaling also sets the minimum of an autoscaler that targets the same Deployment, and refuses a count above the autoscaler's maximum. Helm charts, Kustomize directories, YAML aliases and unclear manifests are left for a manual change in GitHub. An image proposal does not check that the tag exists in the registry.
 - Image, replica and rollback pull requests are listed as deployments (`change_summary` and `pull_request_url`, migration 0011). **Check rollout** follows each one: open, closed, merged and waiting for Argo CD, progressing, then healthy or failed. Only the exact merge commit, synced and healthy in Argo CD, counts as healthy. If a newer commit replaces it first, the record says so.
 - Scale and rollback requests from [Healing actions](healing-actions.md) open the same pull requests and appear in the same list.
