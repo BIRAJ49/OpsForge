@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, Play, RefreshCw, Wrench } from 'lucide-react'
+import { CheckCircle2, Clock, Play, RefreshCw, Wrench, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
@@ -16,12 +16,14 @@ const statusHelp = {
   executed: 'Done.',
   restart_requested: 'Kubernetes accepted the restart. Check the new pods on the Monitoring page.',
   pull_request_created: 'Merge the pull request in GitHub, then follow the rollout on the Deployments page.',
+  declined: 'An administrator declined this request. Nothing was changed.',
+  cancelled: 'Cancelled before it ran. Nothing was changed.',
   rejected: 'Not carried out, because a requirement was not met. Create a new request once it is.',
   not_confirmed: 'The result could not be confirmed. Check the target before you request it again.',
 }
 const purpose = {
   user: 'Request a restart, scale or rollback, and see what became of it. Production changes need admin approval.',
-  admin: 'Approve the production changes that project owners request, and see what became of every action.',
+  admin: 'Approve or decline the changes that project owners request, and see what became of every action.',
 }
 const finished = new Set(['executed', 'restart_requested', 'pull_request_created'])
 const unsuccessful = new Set(['rejected', 'not_confirmed'])
@@ -75,7 +77,7 @@ function ActionDetails({ action, isAdmin }) {
 }
 
 function ActionItem({ action, isAdmin, onStep }) {
-  const canApprove = isAdmin && awaitsApproval(action)
+  const waits = awaitsApproval(action)
   const canExecute = isReady(action)
   return (
     <li className="flex flex-col gap-4 rounded-lg border border-slate-800 bg-slate-950/70 p-4 xl:flex-row xl:items-start xl:justify-between">
@@ -91,10 +93,13 @@ function ActionItem({ action, isAdmin, onStep }) {
         </div>
         <ActionDetails action={action} isAdmin={isAdmin} />
       </div>
-      {(canApprove || canExecute) && (
-        <div className="shrink-0">
-          {canApprove && <Button size="sm" variant="secondary" icon={CheckCircle2} onClick={() => onStep(action, 'approve')}>Approve</Button>}
+      {(waits || canExecute) && (
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {isAdmin && waits && <Button size="sm" variant="secondary" icon={CheckCircle2} onClick={() => onStep(action, 'approve')}>Approve</Button>}
           {canExecute && <Button size="sm" icon={Play} onClick={() => onStep(action, 'execute')}>Execute</Button>}
+          {isAdmin
+            ? <Button size="sm" variant="ghost" icon={XCircle} onClick={() => onStep(action, 'decline')}>Decline</Button>
+            : <Button size="sm" variant="ghost" icon={XCircle} onClick={() => onStep(action, 'cancel')}>Cancel request</Button>}
         </div>
       )}
     </li>

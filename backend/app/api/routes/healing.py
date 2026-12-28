@@ -20,6 +20,7 @@ from app.services.audit_service import record_audit
 from app.services.healing_service import (
     analyze,
     approve_action,
+    close_action,
     perform_action,
     public_action,
     submit_request,
@@ -39,6 +40,10 @@ ACTION_ERRORS = {
     404: {"description": ACTION_NOT_FOUND},
     409: {"description": "The action was already handled or a requirement is not met"},
     502: {"description": "The outcome could not be confirmed"},
+}
+CLOSE_ERRORS = {
+    404: {"description": ACTION_NOT_FOUND},
+    409: {"description": "The action was already executed, declined or cancelled"},
 }
 
 
@@ -117,6 +122,19 @@ def _record(db, user, request, action, name, **details):
     )
 
 
+def _action_for_user(db, action_id, user, lock=False):
+    """Find an action this user may handle, and lock it if its status will change."""
+    action = db.get(HealingAction, action_id, with_for_update=lock)
+    if not action:
+        raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
+    if user.role != UserRole.ADMIN:
+        if action.project_id:
+            project_for_user(action.project_id, db, user)
+        elif action.requested_by != user.id:
+            raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
+    return action
+
+
 def _project(db, action):
     return db.get(Project, action.project_id) if action.project_id else None
 
@@ -128,14 +146,44 @@ def approve(
     db: Session = Depends(get_db),
     admin=Depends(require_admin),
 ):
-    action = db.get(HealingAction, action_id, with_for_update=True)
-    if not action:
-        raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
+    action = _action_for_user(db, action_id, admin, lock=True)
     approve_action(action, admin)
     _record(db, admin, request, action, "Healing action approval")
     db.commit()
     return success_response(
         "Healing action approved", public_action(action, _project(db, action))
+    )
+
+
+@router.post("/actions/{action_id}/decline", responses=CLOSE_ERRORS)
+def decline(
+    action_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin=Depends(require_admin),
+):
+    action = _action_for_user(db, action_id, admin, lock=True)
+    close_action(action, "declined")
+    _record(db, admin, request, action, "Healing action decline")
+    db.commit()
+    return success_response(
+        "Healing action declined", public_action(action, _project(db, action))
+    )
+
+
+@router.post("/actions/{action_id}/cancel", responses=CLOSE_ERRORS)
+def cancel(
+    action_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    action = _action_for_user(db, action_id, current_user, lock=True)
+    close_action(action, "cancelled")
+    _record(db, current_user, request, action, "Healing action cancellation")
+    db.commit()
+    return success_response(
+        "Healing action cancelled", public_action(action, _project(db, action))
     )
 
 
@@ -146,14 +194,7 @@ async def execute(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    action = db.get(HealingAction, action_id)
-    if not action:
-        raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
-    if current_user.role != UserRole.ADMIN:
-        if action.project_id:
-            project_for_user(action.project_id, db, current_user)
-        elif action.requested_by != current_user.id:
-            raise HTTPException(status_code=404, detail=ACTION_NOT_FOUND)
+    action = _action_for_user(db, action_id, current_user)
     project = _project(db, action)
     token = get_user_secret(db, "github", current_user)
     validate_execution(action, project, token)
