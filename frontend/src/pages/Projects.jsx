@@ -6,23 +6,17 @@ import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent } from '../components/ui/Card'
 import { PanelLoading } from '../components/ui/PanelState'
 import { StatusBadge } from '../components/ui/StatusBadge'
-import { projects } from '../data/mockData'
 import { api, unwrap, apiErrorMessage } from '../services/api'
 import './projects.css'
 
 export default function Projects({ user, onLoginClick }) {
   const navigate = useNavigate()
-  const [rows, setRows] = useState(() => user ? [] : projects)
+  const [rows, setRows] = useState([])
   const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(Boolean(user))
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function loadProjects() {
-      if (!user) {
-        setRows(projects)
-        setLoading(false)
-        return
-      }
       setLoading(true)
       try {
         const data = unwrap(await api.get('/projects'))
@@ -92,7 +86,7 @@ export default function Projects({ user, onLoginClick }) {
       <header className="page-intro">
         <div>
           <h1 className="page-title">Projects</h1>
-          <p className="page-description">{user ? 'Your projects loaded from OpsForge API.' : 'Public preview. Login or register to create, deploy, or generate files.'}</p>
+          <p className="page-description">Your projects loaded from OpsForge API.</p>
         </div>
         <ButtonLink to="/generate" onClick={requireAuth} icon={Plus}>Create project</ButtonLink>
       </header>

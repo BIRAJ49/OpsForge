@@ -230,12 +230,18 @@ describe('workspace interactions', () => {
     expect(container.textContent).toContain('Restart of shop-backend recorded as request #12.')
   })
 
-  it('labels fallback Kubernetes inventory and disables pod diagnostic actions', async () => {
-    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'))
+  it('shows an error instead of made-up pods and loads the cluster on Retry', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('private diagnostic'))
     await render(createElement(Kubernetes))
-    expect(container.querySelector('.dashboard-source').textContent).toBe('Sample data')
-    expect(byButton('Logs').disabled).toBe(true)
-    expect(byButton('Events').disabled).toBe(true)
+    expect(container.querySelector('[role="alert"]').textContent).toBe('Could not load the cluster data.')
+    expect(container.querySelector('.stat-strip')).toBeNull()
+    expect(container.querySelector('.workload-map')).toBeNull()
+    expect(byButton('Logs')).toBeUndefined()
+    expect(container.textContent).not.toContain('private diagnostic')
+    get.mockImplementation(async path => response(path === '/kubernetes/pods' ? { status: 'live', items: pods } : { status: 'live', items: [] }))
+    await click(byButton('Retry'))
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelectorAll('.workload-tile')).toHaveLength(3)
   })
 
   it('shows unavailable metrics rather than fabricated values when monitoring fails', async () => {

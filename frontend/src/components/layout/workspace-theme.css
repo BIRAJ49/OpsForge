@@ -235,7 +235,7 @@
 .workspace-shell :is(.incident-severity:is([data-severity="critical"],[data-severity="high"]),.incident-feedback[data-tone="error"],.incident-status[data-status="open"],.assistant-severity) { color: var(--forge-danger); }
 .workspace-shell :is(.incident-severity[data-severity="medium"],.incident-status[data-status="investigating"]) { color: var(--metric-amber); }
 .workspace-shell :is(.incident-status[data-status="resolved"],.incident-feedback[data-tone="success"]) { color: var(--metric-green); }
-.workspace-shell :is(.incident-load-notice,.infrastructure-cost) { background: #332719; border-color: #806c46; color: var(--metric-amber); }
+.workspace-shell .infrastructure-cost { background: #332719; border-color: #806c46; color: var(--metric-amber); }
 
 /* Authentication: the same visual language as the homepage, with a focused
    form and restrained version of the homepage's delivery artwork. */

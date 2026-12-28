@@ -90,7 +90,7 @@ def test_evidence_returns_only_owned_observations_and_no_raw_logs(client, monkey
     assert [row["title"] for row in data["incidents"]] == ["Own incident"]
     assert "private diagnostic" not in str(data)
     assert "foreign-service" not in str(data)
-    logs.assert_called_once_with(namespace=namespace, limit=50, allow_mock=False)
+    logs.assert_called_once_with(namespace=namespace, limit=50)
     alerts.assert_called_once_with(namespace)
 
 
