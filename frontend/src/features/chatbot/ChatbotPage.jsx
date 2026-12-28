@@ -24,6 +24,7 @@ const RECORD_SOURCES = new Set(['ci', 'deployments', 'incidents', 'security', 'd
 const LOOKBACK_SOURCES = new Set(['diagnosis', 'monitoring', 'logs'])
 
 function evidenceLabel(item) {
+  if (item.source_type === 'knowledge') return 'Approved reference guidance'
   if (item.origin === 'self_reported') {
     return `Self-reported · ${item.status.replaceAll('_', ' ')}`
   }
@@ -47,6 +48,7 @@ function Evidence({ items = [] }) {
           <li key={item.id}>
             <span>{item.path || item.name || item.source_type}</span>
             <span className="chatbot-muted">{evidenceLabel(item)}</span>
+            {item.source_type === 'knowledge' && <span className="chatbot-muted">{item.id} · {item.source_uri} · revision {item.source_revision} · index {item.index_version} · {item.license_spdx}</span>}
             {item.record_ids?.length > 0 && <span className="chatbot-muted">Record IDs: {item.record_ids.join(', ')}</span>}
             {item.window_start && item.window_end && <span className="chatbot-muted">Window: {new Date(item.window_start).toLocaleString()} – {new Date(item.window_end).toLocaleString()}</span>}
             {item.reason && <span className="chatbot-muted">{item.reason}</span>}
@@ -300,6 +302,10 @@ export default function ChatbotPage() {
                       <span><Bot size={15}/> OpsMind</span>
                       {turn.response ? <>
                         <p>{turn.response.answer}</p>
+                        {turn.response.repair_suggestions?.length > 0 && <section className="chatbot-evidence">
+                          <h3>Proposed repairs · not executed or validated</h3>
+                          <ul>{turn.response.repair_suggestions.map((suggestion, index) => <li key={index}><strong>{suggestion.title}</strong><p>{suggestion.guidance}</p><span className="chatbot-muted">Evidence: {suggestion.evidence_ids.join(', ')}</span></li>)}</ul>
+                        </section>}
                         <p className="chatbot-muted">{turn.status === 'degraded' ? 'Limited response' : 'AI-generated suggestion'} · not validated</p>
                         {turn.response.missing_evidence?.length > 0 && <p className="chatbot-muted">Missing evidence: {turn.response.missing_evidence.join('; ')}</p>}
                         <Evidence items={turn.response.evidence}/>

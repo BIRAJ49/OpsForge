@@ -2,6 +2,7 @@
 
 from app.schemas.chatbot import ContextRequest
 from app.services.chatbot import inference
+from app.services.chatbot.knowledge.retrieval import retrieve
 from app.services.chatbot.context import collect_context
 from app.services.chatbot.tools.runtime import (
     collect_runtime,
@@ -60,6 +61,9 @@ def answer_question(
     evidence, context = collect_context(
         project, file if request.source == "configuration" else None
     )
+    references, retrieved_context, knowledge_missing = retrieve(question)
+    evidence.extend(references)
+    context.extend(retrieved_context)
     extra = list(records or [])
     if request.source == "ci":
         extra.append(collect_ci(project, ci_access, request.record_id))
@@ -76,6 +80,7 @@ def answer_question(
         for metadata, _ in extra
         if metadata["status"] != "ok"
     ]
+    missing.extend(knowledge_missing)
     result = inference.get_answer(question, context, history)
     if result is not None:
         return {
@@ -102,6 +107,11 @@ def answer_question(
                 "File content was withheld because it is sensitive, too large, or contains possible secrets."
             )
     observations.extend(_describe(details) for _, details in extra)
+    if references:
+        observations.append(
+            "Matching approved reference documents are listed in the evidence; "
+            "they are not proof of the reported incident or a verified repair."
+        )
     observations.append(
         "The OpsMind model is unavailable or returned an invalid response. "
         "These are evidence summaries only; no fix, deployment or validation was executed."
@@ -117,4 +127,5 @@ def answer_question(
         "model_version": None,
         "prompt_version": inference.PROMPT_VERSION,
         "validation_status": "not_run",
+        "repair_suggestions": [],
     }

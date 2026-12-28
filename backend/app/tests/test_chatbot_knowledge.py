@@ -694,3 +694,56 @@ def test_cli_rejects_caller_selected_destinations(tmp_path, monkeypatch):
         assert err.value.code == 2
     assert protected.read_text() == "protected"
     assert list(root.iterdir()) == []
+
+
+def test_runtime_retrieval_uses_reviewed_index_and_keeps_raw_text_out_of_evidence(
+    approved_index, monkeypatch
+):
+    from app.core.config import settings
+    from app.services.chatbot import inference, orchestrator
+
+    index, doc, version = approved_index
+    monkeypatch.setattr(settings, "CHATBOT_KNOWLEDGE_ENABLED", True)
+    monkeypatch.setattr(settings, "CHATBOT_KNOWLEDGE_PATH", str(index))
+    context_seen = []
+
+    def unavailable_model(_question, context, _history):
+        context_seen.extend(context)
+        return None
+
+    monkeypatch.setattr(inference, "get_answer", unavailable_model)
+    response = orchestrator.answer_question("Why CrashLoopBackOff?", None, None, [])
+    assert response["status"] == "degraded"
+    assert response["validation_status"] == "not_run"
+    assert response["repair_suggestions"] == []
+    evidence = response["evidence"][0]
+    assert evidence["source_type"] == "knowledge"
+    assert evidence["source_uri"] == doc.source_uri
+    assert evidence["index_version"] == version
+    assert "content" not in evidence
+    assert context_seen[0]["content"] == doc.content
+    assert evidence["id"] in response["evidence_ids"]
+    unrelated = orchestrator.answer_question("unrelated greeting", None, None, [])
+    assert not unrelated["evidence"]
+
+
+def test_runtime_retrieval_reports_unavailable_index_without_exposing_path(
+    tmp_path, monkeypatch
+):
+    from app.core.config import settings
+    from app.services.chatbot import inference, orchestrator
+
+    monkeypatch.setattr(inference, "get_answer", lambda *_: None)
+    monkeypatch.setattr(settings, "CHATBOT_KNOWLEDGE_ENABLED", False)
+    monkeypatch.setattr(settings, "CHATBOT_KNOWLEDGE_PATH", "")
+    disabled = orchestrator.answer_question("CrashLoopBackOff", None, None, [])
+    assert len(disabled["missing_evidence"]) == 1
+    monkeypatch.setattr(settings, "CHATBOT_KNOWLEDGE_ENABLED", True)
+    unconfigured = orchestrator.answer_question("CrashLoopBackOff", None, None, [])
+    assert "operator-configured" in unconfigured["missing_evidence"][-1]
+    path = tmp_path / "secret-local-path"
+    path.write_text("not a SQLite database")
+    monkeypatch.setattr(settings, "CHATBOT_KNOWLEDGE_PATH", str(path))
+    invalid = orchestrator.answer_question("CrashLoopBackOff", None, None, [])
+    assert "integrity-checked" in invalid["missing_evidence"][-1]
+    assert str(path) not in str(invalid)
