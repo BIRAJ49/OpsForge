@@ -14,6 +14,8 @@ from app.services.github_repo_analyzer_service import (
 )
 from app.services.namespace_service import is_isolated_project, verify_project_namespace
 
+APPLICATION_NOT_READY = "Application is unavailable, unsupported, or reconciling"
+
 
 def _repository(url: str, token: str | None):
     if not token:
@@ -171,9 +173,8 @@ def _change_type(file, current, previous) -> str:
     return "modified"
 
 
-async def rollback_context(project, revision):
-    if not settings.GITOPS_ROLLBACK_ENABLED:
-        raise HTTPException(503, "GitOps rollback is awaiting platform approval")
+async def proposal_context(project):
+    """Require a settled application that alone deploys the linked repository."""
     if not is_isolated_project(project):
         raise HTTPException(409, "A registered isolated application is required")
     app = await argo.status(project)
@@ -182,9 +183,61 @@ async def rollback_context(project, revision):
         or not app.get("single_source")
         or app.get("operation_active")
     ):
-        raise HTTPException(
-            409, "Application is unavailable, unsupported, or reconciling"
-        )
+        raise HTTPException(409, APPLICATION_NOT_READY)
+    branch = validate_github_branch(app.get("target_revision"))
+    if branch != settings.GITHUB_DEFAULT_BRANCH or app.get("path") not in {
+        "k8s",
+        "helm",
+    }:
+        raise HTTPException(409, "Application source is not supported for changes")
+    verify_project_namespace(project)
+    api = argo._custom_api()
+    if not api:
+        raise HTTPException(503, "GitOps unavailable")
+    argo._ensure_isolated_app_project(api, project)
+    _require_unshared_repository(project.github_repo_url, app["app_name"])
+    return app
+
+
+async def open_pull_request(
+    client, base, headers, *, repository, branch, name, commit, summary, body
+) -> dict:
+    """Offer a commit for review on its own branch; the tracked branch stays as it is."""
+    await _json(
+        client,
+        "POST",
+        f"{base}/git/refs",
+        headers,
+        json={"ref": f"refs/heads/{name}", "sha": commit},
+    )
+    pull = await _json(
+        client,
+        "POST",
+        f"{base}/pulls",
+        headers,
+        json={
+            "title": f"OpsForge: {summary}",
+            "head": name,
+            "base": branch,
+            "body": body,
+        },
+    )
+    number = pull.get("number")
+    if type(number) is not int or number < 1:
+        raise HTTPException(502, "Pull request creation could not be verified")
+    return {
+        "status": "pull_request_created",
+        "summary": summary,
+        "commit": commit,
+        "pull_request_url": f"{repository}/pull/{number}",
+        "pull_request_number": number,
+    }
+
+
+async def rollback_context(project, revision):
+    if not settings.GITOPS_ROLLBACK_ENABLED:
+        raise HTTPException(503, "GitOps rollback is awaiting platform approval")
+    app = await proposal_context(project)
     if not any(
         item.get("revision") == revision and item.get("rollback_candidate")
         for item in app.get("history", [])
@@ -192,18 +245,6 @@ async def rollback_context(project, revision):
         raise HTTPException(
             409, "Revision is not a verified sync history entry for this source"
         )
-    branch = validate_github_branch(app.get("target_revision"))
-    if branch != settings.GITHUB_DEFAULT_BRANCH or app.get("path") not in {
-        "k8s",
-        "helm",
-    }:
-        raise HTTPException(409, "Application source is not supported for rollback")
-    verify_project_namespace(project)
-    api = argo._custom_api()
-    if not api:
-        raise HTTPException(503, "GitOps unavailable")
-    argo._ensure_isolated_app_project(api, project)
-    _require_unshared_repository(project.github_repo_url, app["app_name"])
     return app
 
 
@@ -328,33 +369,15 @@ async def rollback(
             raise HTTPException(
                 409, "Deployment branch changed; preview rollback again"
             )
-        proposal = f"opsforge/rollback-{project.id}-{head[:12]}-{revision[:12]}"
-        await _json(
+        pull = await open_pull_request(
             client,
-            "POST",
-            f"{base}/git/refs",
+            base,
             headers,
-            json={"ref": f"refs/heads/{proposal}", "sha": commit_sha},
+            repository=repository,
+            branch=branch,
+            name=f"opsforge/rollback-{project.id}-{head[:12]}-{revision[:12]}",
+            commit=commit_sha,
+            summary=f"restore {path}/ from {revision[:12]}",
+            body=f"Restore the {path}/ directory from recorded Argo sync {revision}. Review the full diff, image availability, application compatibility, and CI behavior before merging. No data rollback or healthy deployment is guaranteed.",
         )
-        pr = await _json(
-            client,
-            "POST",
-            f"{base}/pulls",
-            headers,
-            json={
-                "title": f"OpsForge: restore {path} from {revision[:12]}",
-                "head": proposal,
-                "base": branch,
-                "body": f"Restore the {path}/ directory from recorded Argo sync {revision}. Review the full diff, image availability, application compatibility, and CI behavior before merging. No data rollback or healthy deployment is guaranteed.",
-            },
-        )
-        number = pr.get("number")
-        if not isinstance(number, int) or number < 1:
-            raise HTTPException(502, "Pull request creation could not be verified")
-        return {
-            **result,
-            "status": "pull_request_created",
-            "commit": commit_sha,
-            "pull_request_url": f"https://github.com/{owner}/{repo}/pull/{number}",
-            "pull_request_number": number,
-        }
+        return {**result, **pull}

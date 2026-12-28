@@ -7,7 +7,7 @@ from app.models.healing_action import HealingAction
 from app.models.user import User, UserRole
 from app.services.kubernetes_service import kubernetes_service
 from app.services import gitops_lifecycle_service
-from app.services.healing_gitops_service import propose_scale
+from app.services.gitops_proposal_service import propose_scale
 from app.models.incident import Incident
 from app.models.deployment import Deployment
 from app.services.namespace_service import verify_project_namespace
@@ -101,7 +101,16 @@ async def perform_action(action, project, token):
             "message": "Restart accepted by Kubernetes; rollout health not yet verified",
         }
     if action.action_type == "scale deployment":
-        return await propose_scale(project, params, token)
+        head = params.get("expected_head")
+        if not isinstance(head, str) or not head:
+            raise HTTPException(400, "Provide the reviewed Git revision")
+        return await propose_scale(
+            project,
+            token,
+            workload=params.get("workload"),
+            replicas=params.get("replicas"),
+            expected_head=head,
+        )
     if action.action_type == "rollback deployment":
         fields = (
             "revision",

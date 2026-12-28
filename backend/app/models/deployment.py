@@ -18,6 +18,8 @@ class Deployment(Base):
     image_name: Mapped[str] = mapped_column(String(500), nullable=False)
     image_tag: Mapped[str] = mapped_column(String(120), nullable=False)
     git_revision: Mapped[str | None] = mapped_column(String(40))
+    change_summary: Mapped[str | None] = mapped_column(String(255))
+    pull_request_url: Mapped[str | None] = mapped_column(String(500))
     status: Mapped[str] = mapped_column(String(80), default="pending", nullable=False)
     replicas: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     deployed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))

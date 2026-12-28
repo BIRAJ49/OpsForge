@@ -59,14 +59,13 @@ describe('healing request form', () => {
   it('pins scale to the reviewed Git revision and honors cancellation', async () => {
     await selectKind('scale deployment')
     await input(0, 'web')
-    await input(1, 'deploy.yaml')
-    await input(2, '4')
+    await input(1, '4')
     vi.mocked(confirm).mockReturnValueOnce(false)
     await submit()
     expect(post).not.toHaveBeenCalled()
     await submit()
     expect(get).toHaveBeenCalledWith('/projects/7/gitops/status')
-    expect(post).toHaveBeenCalledWith('/healing/actions', {project_id: 7, action_type: 'scale deployment', parameters: {workload: 'web', manifest_path: 'deploy.yaml', replicas: 4, expected_head: revision}})
+    expect(post).toHaveBeenCalledWith('/healing/actions', {project_id: 7, action_type: 'scale deployment', parameters: {workload: 'web', replicas: 4, expected_head: revision}})
   })
   it('uses an explicit rollback preview and pinned repository data', async () => {
     await selectKind('rollback deployment')

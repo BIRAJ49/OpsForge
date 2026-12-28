@@ -7,12 +7,21 @@ from app.core.permissions import get_current_user, project_for_user, request_met
 from app.core.response import success_response
 from app.models.deployment import Deployment
 from app.schemas.deployment import DeployRequest, DeploymentOut, ScaleRequest
+from app.services import deployment_service, gitops_proposal_service
 from app.services.audit_service import record_audit
-from app.services import argocd_service
-from app.services.deployment_service import deploy, observe_rollout, start_rollout
+from app.services.deployment_service import deploy, start_rollout
+from app.services.generate_from_analysis_service import image_repositories
+from app.services.gitops_operation_service import finish_operation, start_operation
+from app.services.integration_service import get_user_config_value, get_user_secret
 
 router = APIRouter(tags=["deployments"])
 NOT_FOUND = "Deployment not found"
+CHANGE_ERRORS = {
+    400: {"description": "Invalid image tag or replica count"},
+    404: {"description": "Project, deployment or generated manifests not found"},
+    409: {"description": "GitOps or GitHub prerequisites not satisfied"},
+    502: {"description": "GitHub or Argo CD did not confirm the request"},
+}
 
 
 def _owned(db, deployment_id, user):
@@ -27,10 +36,42 @@ def _serialize(deployment):
     return DeploymentOut.model_validate(deployment).model_dump()
 
 
-@router.post(
-    "/projects/{project_id}/deploy",
-    responses={409: {"description": "GitOps deployment prerequisites not satisfied"}},
-)
+async def _propose(db, project, user, request, payload):
+    """Offer an image or replica change as a pull request in the linked repository."""
+    token = get_user_secret(db, "github", user)
+    if payload.replicas is not None:
+        kind = "scale proposal"
+        change = gitops_proposal_service.propose_scale(
+            project, token, workload=payload.workload, replicas=payload.replicas
+        )
+    else:
+        kind = "image proposal"
+        login = get_user_config_value(db, "github", user, "login")
+        change = gitops_proposal_service.propose_image(
+            project,
+            token,
+            repositories=image_repositories(project, login),
+            image_tag=payload.image_tag,
+        )
+    operation, audit = start_operation(db, project, user, request, kind)
+    proposal = await finish_operation(db, operation, audit, change)
+    deployment = deployment_service.record_proposal(
+        db,
+        project,
+        user,
+        proposal,
+        image_tag=payload.image_tag,
+        replicas=payload.replicas,
+    )
+    db.commit()
+    return success_response(
+        "Pull request created; merge it in GitHub to deploy",
+        _serialize(deployment),
+        201,
+    )
+
+
+@router.post("/projects/{project_id}/deploy", responses=CHANGE_ERRORS)
 async def deploy_project(
     project_id: int,
     payload: DeployRequest,
@@ -39,15 +80,10 @@ async def deploy_project(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
-    if (
-        not payload.confirmed
-        or payload.image_tag is not None
-        or payload.replicas is not None
-    ):
-        raise HTTPException(
-            409,
-            "Confirm reconciliation of the reviewed Git state; image and replicas are managed in Git",
-        )
+    if not payload.confirmed:
+        raise HTTPException(409, "Confirm the deployment of reviewed Git state")
+    if payload.image_tag is not None or payload.replicas is not None:
+        return await _propose(db, project, current_user, request, payload)
     deployment = await deploy(db, project, current_user)
     ip, ua = request_meta(request)
     audit = record_audit(
@@ -81,7 +117,7 @@ def project_deployments(
     deployments = db.scalars(
         select(Deployment)
         .where(Deployment.project_id == project_id)
-        .order_by(Deployment.created_at.desc())
+        .order_by(Deployment.created_at.desc(), Deployment.id.desc())
     ).all()
     return success_response(
         "Deployments loaded", [_serialize(item) for item in deployments]
@@ -98,9 +134,7 @@ def get_deployment(
     return success_response("Deployment loaded", _serialize(deployment))
 
 
-@router.post(
-    "/deployments/{deployment_id}/refresh", responses={404: {"description": NOT_FOUND}}
-)
+@router.post("/deployments/{deployment_id}/refresh", responses=CHANGE_ERRORS)
 async def refresh(
     deployment_id: int,
     db: Session = Depends(get_db),
@@ -108,11 +142,12 @@ async def refresh(
 ):
     deployment, project = _owned(db, deployment_id, current_user)
     if (
-        deployment.git_revision
-        and deployment.namespace == project.namespace
+        deployment.namespace == project.namespace
         and deployment.environment == project.environment.value
     ):
-        observe_rollout(deployment, await argocd_service.status(project))
+        await deployment_service.refresh(
+            project, deployment, get_user_secret(db, "github", current_user)
+        )
         db.commit()
     return success_response("Deployment status checked", _serialize(deployment))
 

@@ -61,6 +61,16 @@ const publicErrors = new Map([
   ['GITHUB_BRANCH_UPDATE_REJECTED', 'GitHub rejected the branch update. Check the branch permissions and try again.'],
   ['IMAGE_TAG_INVALID', 'Enter an image tag such as a commit SHA.'],
   ['GITOPS_MANIFESTS_NOT_FOUND', 'Push the generated Kubernetes files to the repository first.'],
+  ['GITOPS_REGISTRATION_REQUIRED', 'Register this project on the GitOps page first.'],
+  ['GITOPS_NOT_READY', 'Argo CD is not ready for this project. Check its status on the GitOps page.'],
+  ['GITOPS_REPOSITORY_SHARED', 'Another registered application deploys from this repository.'],
+  ['GITHUB_ACCESS_REJECTED', 'GitHub refused the request. Check your repository access and branch rules.'],
+  ['GITHUB_REPO_CHANGED', 'This project is now linked to another repository. Check the pull request on GitHub.'],
+  ['GIT_STATE_CHANGED', 'The repository changed in the meantime. Reload and try again.'],
+  ['GIT_STATE_UNCHANGED', 'Git already has this value, so there is nothing to change.'],
+  ['WORKLOAD_NOT_IN_GIT', 'That deployment is not in the k8s/ folder of the linked repository.'],
+  ['AUTOSCALER_LIMIT', 'The autoscaler allows fewer replicas. Raise its maximum in Git first.'],
+  ['MANIFEST_UNSUPPORTED', 'OpsForge cannot edit these manifests safely. Change them in GitHub.'],
 ])
 
 export function apiErrorMessage(error, fallback = 'Request failed') {

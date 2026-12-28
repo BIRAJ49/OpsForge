@@ -10,7 +10,6 @@ export default function HealingRequestForm({ onCreated }) {
   const [projectId, setProjectId] = useState('')
   const [kind, setKind] = useState('restart deployment')
   const [target, setTarget] = useState('')
-  const [manifest, setManifest] = useState('')
   const [replicas, setReplicas] = useState('1')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -29,7 +28,7 @@ export default function HealingRequestForm({ onCreated }) {
       const status = unwrap(await api.get(`/projects/${projectId}/gitops/status`))
       if (!status.registered || !status.current_revision) throw new Error('A stable GitOps revision is required.')
       if (!window.confirm(`Propose ${replicas} replicas for ${target} from Git revision ${status.current_revision.slice(0, 12)}? This requires PR review before rollout.`)) return null
-      return { workload: target, manifest_path: manifest, replicas: Number(replicas), expected_head: status.current_revision }
+      return { workload: target, replicas: Number(replicas), expected_head: status.current_revision }
     }
     const preview = unwrap(await api.get(`/projects/${projectId}/gitops/rollback-preview`, { params: { revision: target } }))
     if (!window.confirm(`Review rollback to ${preview.revision}:\n${preview.changes.map(item => `${item.change}: ${item.path}`).join('\n')}\nRequest a reviewed rollback PR?`)) return null
@@ -61,10 +60,7 @@ export default function HealingRequestForm({ onCreated }) {
         <label className="grid gap-1">Project<select className={fieldStyle} value={projectId} onChange={event => setProjectId(event.target.value)} required>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
         <label className="grid gap-1">Action<select className={fieldStyle} value={kind} onChange={event => { setKind(event.target.value); setTarget('') }}><option>restart deployment</option><option>scale deployment</option><option>rollback deployment</option></select></label>
         <label className="grid gap-1">{{'restart deployment': 'Pod name', 'scale deployment': 'Deployment name', 'rollback deployment': 'Prior Git revision'}[kind]}<input className={fieldStyle} value={target} onChange={event => setTarget(event.target.value)} required /></label>
-        {kind === 'scale deployment' && <>
-          <label className="grid gap-1">Manifest filename (k8s/)<input className={fieldStyle} value={manifest} onChange={event => setManifest(event.target.value)} required /></label>
-          <label className="grid gap-1">Replicas<input className={fieldStyle} type="number" min="1" max="50" value={replicas} onChange={event => setReplicas(event.target.value)} required /></label>
-        </>}
+        {kind === 'scale deployment' && <label className="grid gap-1">Replicas<input className={fieldStyle} type="number" min="1" max="50" value={replicas} onChange={event => setReplicas(event.target.value)} required /></label>}
         <Button type="submit" loading={busy} disabled={!projectId}>Request action</Button>
       </form>
       {message && <p role="alert" className="mt-3 text-sm text-amber-200">{message}</p>}

@@ -12,6 +12,8 @@ from app.models.gitops_operation import GitOpsOperation
 from app.services import argocd_service, gitops_lifecycle_service
 from app.services.integration_service import get_user_secret
 from app.services.audit_service import record_audit
+from app.services.deployment_service import record_proposal
+from app.services.gitops_operation_service import finish_operation, start_operation
 from app.services.github_repo_analyzer_service import github_repo_parts
 from app.services.namespace_service import (
     LEGACY_ISOLATION_REQUIRED,
@@ -20,40 +22,6 @@ from app.services.namespace_service import (
 from app.services.project_service import list_projects
 
 router = APIRouter(tags=["gitops"])
-
-
-def _start_operation(db, project, user, request, kind, **details):
-    ip, ua = request_meta(request)
-    audit = record_audit(
-        db,
-        user_id=user.id,
-        action=f"GitOps {kind}",
-        resource_type="project",
-        resource_id=project.id,
-        ip_address=ip,
-        user_agent=ua,
-        status="requested",
-    )
-    operation = GitOpsOperation(
-        project_id=project.id, kind=kind, status="requested", **details
-    )
-    db.add(operation)
-    db.commit()
-    return operation, audit
-
-
-def _finish_operation(db, operation, audit, result=None, error=None):
-    if result is not None:
-        status = result["status"]
-    elif error is not None and error.status_code < 500:
-        status = "rejected"
-    else:
-        status = "not_confirmed"
-    operation.status = audit.status = status
-    if result is not None and operation.kind == "rollback proposal":
-        operation.commit_sha = result.get("commit")
-        operation.pull_request_url = result.get("pull_request_url")
-    db.commit()
 
 
 @router.get("/projects/{project_id}/gitops/operations")
@@ -138,7 +106,7 @@ async def create_application(
     evidence = await gitops_lifecycle_service.registration_preflight(
         project, path, get_user_secret(db, "github", current_user)
     )
-    operation, audit = _start_operation(
+    operation, audit = start_operation(
         db,
         project,
         current_user,
@@ -148,15 +116,15 @@ async def create_application(
         path=path,
     )
     db.refresh(project)
-    try:
-        result = await run_in_threadpool(
+    result = await finish_operation(
+        db,
+        operation,
+        audit,
+        run_in_threadpool(
             argocd_service.create_or_update_application, project, path=path
-        )
-    except HTTPException as error:
-        _finish_operation(db, operation, audit, error=error)
-        raise
+        ),
+    )
     result["repository_evidence"] = evidence
-    _finish_operation(db, operation, audit, result=result)
     return success_response("Argo CD application registration requested", result)
 
 
@@ -187,13 +155,8 @@ async def sync(
     project = project_for_user(project_id, db, current_user)
     if not is_isolated_project(project) and current_user.role != UserRole.ADMIN:
         raise HTTPException(409, LEGACY_ISOLATION_REQUIRED)
-    operation, audit = _start_operation(db, project, current_user, request, "sync")
-    try:
-        result = await argocd_service.sync(project)
-    except HTTPException as error:
-        _finish_operation(db, operation, audit, error=error)
-        raise
-    _finish_operation(db, operation, audit, result=result)
+    operation, audit = start_operation(db, project, current_user, request, "sync")
+    result = await finish_operation(db, operation, audit, argocd_service.sync(project))
     return success_response("GitOps sync requested", result)
 
 
@@ -283,7 +246,7 @@ async def rollback(
     project = project_for_user(project_id, db, current_user)
     if not payload.confirmed:
         raise HTTPException(400, "Review and confirm the rollback proposal")
-    operation, audit = _start_operation(
+    operation, audit = start_operation(
         db,
         project,
         current_user,
@@ -293,8 +256,11 @@ async def rollback(
         base_revision=payload.expected_head,
         path=payload.expected_path,
     )
-    try:
-        result = await gitops_lifecycle_service.rollback(
+    result = await finish_operation(
+        db,
+        operation,
+        audit,
+        gitops_lifecycle_service.rollback(
             project,
             payload.revision,
             get_user_secret(db, "github", current_user),
@@ -302,11 +268,10 @@ async def rollback(
             expected_path=payload.expected_path,
             expected_repo=payload.expected_repo,
             expected_branch=payload.expected_branch,
-        )
-    except HTTPException as error:
-        _finish_operation(db, operation, audit, error=error)
-        raise
-    _finish_operation(db, operation, audit, result=result)
+        ),
+    )
+    record_proposal(db, project, current_user, result)
+    db.commit()
     return success_response(
         "Rollback pull request created; review and merge in GitHub", result
     )
@@ -329,11 +294,6 @@ async def retry(
     project = project_for_user(project_id, db, current_user)
     if not confirmed:
         raise HTTPException(400, "Confirm retry of the latest desired Git state")
-    operation, audit = _start_operation(db, project, current_user, request, "retry")
-    try:
-        result = await argocd_service.retry(project)
-    except HTTPException as error:
-        _finish_operation(db, operation, audit, error=error)
-        raise
-    _finish_operation(db, operation, audit, result=result)
+    operation, audit = start_operation(db, project, current_user, request, "retry")
+    result = await finish_operation(db, operation, audit, argocd_service.retry(project))
     return success_response("GitOps retry requested", result)
