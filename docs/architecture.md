@@ -40,7 +40,7 @@ application images are promoted to production.
 | Auth/authorization | `core/permissions.py`, `services/auth_service.py`: JWT access, DB-backed refresh, active/verified user checks, project ownership, admin checks, in-memory rate limiting. |
 | Persistence | Models/SQLAlchemy, Alembic schema history. PostgreSQL stores users, projects, analysis, generated files, integrations, deployments, incidents and audits. |
 | Analyzer | ZIP/HTTPS GitHub archive fetch, bounded extraction, stack detector, secret scanner, recommendations, profile construction. No repository code is executed. |
-| Generator | Manual `generator_service.py` and analysis `generate_from_analysis_service.py`; selected artifacts and per-file regeneration. Optional AI refinement is bounded/sanitized. |
+| Generator | Manual `generator_service.py` and analysis `generate_from_analysis_service.py`; selected artifacts and per-file regeneration. The pods run without root, as the user of the generated Dockerfile. When a project keeps its own Dockerfile, OpsForge does not know its user or port, so the manifests leave those settings out. Optional AI refinement is bounded/sanitized. |
 | External adapters | User GitHub publishing, GHCR, Argo CD, Kubernetes, Prometheus and Loki; behavior is explicit when credentials or services are unavailable. |
 | Operational logic | Saved deployment/incident/scan records, controlled healing requests, safe recommendations, selected Kubernetes mutations when configured. |
 | Platform delivery | Separate GitHub Actions pipelines, GHCR, staging GitOps PR, read-only SSM verification, production SSM Compose promotion. |
@@ -78,9 +78,9 @@ background model-training or deployment worker.
 - The uploader rejects traversal/symlinks and applies configurable limits.
   Masking reduces leaked secret values but is not a substitute for independent
   source/output inspection. Never send real credentials to inference services.
-- User OAuth/PAT and service integration values are masked in API status;
-  `Integration.secret_value` is currently stored as database text. Encryption
-  and credential rotation remain hardening work.
+- User OAuth/PAT and service integration values are masked in API status and
+  encrypted in the database. The key is derived from `JWT_SECRET_KEY`, which is
+  never stored there. Credential rotation remains hardening work.
 - GitHub OAuth callback is state-based; service-to-service and user permissions
   are different scopes. The release GitHub App is limited to the GitOps
   repository; AWS OIDC jobs are environment-specific.

@@ -23,7 +23,8 @@ CI and security gate
 
 It fails closed on promotion policy, backend/frontend quality (including
 migrations and tests), dependency/security/source/IaC and exact-image scans,
-and SonarQube. Require the aggregate, not fragile implementation job names
+SonarQube, and a start check of sample apps with their generated files, which
+only runs when a PR changes the generator. Require the aggregate, not fragile implementation job names
 as separate required checks. Staging additionally validates the merged
 dev→staging PR's aggregate and SonarQube result and exact tested tree;
 production validates the staging release receipt and provenance.
