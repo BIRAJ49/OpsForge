@@ -47,10 +47,12 @@ async def deploy(db: Session, project: Project, user: User) -> Deployment:
 
 async def start_rollout(project: Project, deployment: Deployment) -> None:
     try:
-        await argocd_service.sync(project, revision=deployment.git_revision)
+        result = await argocd_service.sync(project, revision=deployment.git_revision)
     except HTTPException as exc:
         deployment.status = "rejected" if exc.status_code < 500 else "not_confirmed"
         raise
+    # A commit pushed since the last comparison is what Argo CD really starts.
+    deployment.git_revision = result.get("revision") or deployment.git_revision
     deployment.status = "sync_requested"
 
 
