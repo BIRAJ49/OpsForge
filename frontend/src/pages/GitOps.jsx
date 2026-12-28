@@ -256,7 +256,7 @@ export default function GitOps() {
 
   return (
     <div className="space-y-6">
-      <header className="page-intro mb-0">
+      <header className="page-intro">
         <div>
           <h1 className="page-title">GitOps</h1>
           <p className="page-description">Register a project's desired Git state and review Argo CD sync, health, and revision.</p>

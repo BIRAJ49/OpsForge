@@ -49,7 +49,7 @@ function MetricReading({ definition, metric }) {
 function ProjectHttpMetrics({ snapshot, loading }) {
   const source = loading ? 'loading' : snapshot?.http_metrics_mode || 'unavailable'
   return <section className="space-y-4" aria-label="Application HTTP metrics">
-    <header className="page-intro mb-0">
+    <header className="page-intro">
       <div><h2 className="text-lg font-semibold">Application HTTP metrics</h2><p className="page-description">Request rate, HTTP 5xx error rate and p95 latency for instrumented project applications.</p></div>
       <DataSource source={source} />
     </header>
@@ -209,7 +209,7 @@ export default function ProjectMonitoring() {
         </CardContent>
       </Card>
       {projectId && <ProjectWorkloads key={`${projectId}:${reload}`} projectId={projectId} reload={reload} />}
-      <div className="page-intro mb-0">
+      <div className="page-intro">
         <div><h2 className="text-lg font-semibold">Project telemetry</h2><p className="page-description">Prometheus data is restricted to the verified project namespace.</p></div>
         <DataSource source={mode === 'loading' ? 'loading' : snapshot?.metrics_mode || 'unavailable'} />
       </div>
