@@ -420,7 +420,7 @@ describe('workspace interactions', () => {
   it('shows only recorded deployment events and puts the most recent first', async () => {
     vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 1, name: 'Checkout' }] : [
       { id: 2, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },
-      { id: 3, image_name: 'checkout', image_tag: 'newer', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-20T00:00:00Z' },
+      { id: 3, image_name: 'checkout', image_tag: 'newer', environment: 'dev', status: 'healthy', replicas: 1, deployed_at: '2026-12-20T00:00:00Z' },
       { id: 4, image_name: 'checkout', image_tag: 'pending', environment: 'prod', status: 'pending', replicas: 1 },
     ]))
     await render(createElement(Deployments))
@@ -429,11 +429,11 @@ describe('workspace interactions', () => {
     expect(events[0].textContent).toContain('checkout:newer')
     expect(events[1].textContent).toContain('checkout:older')
     expect(container.querySelector('a[href="/app/logs"]')).toBeTruthy()
-    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['3', '2', '2'])
-    const post = vi.spyOn(api, 'post').mockResolvedValue(response({}))
-    await click(byButton('Restart'))
-    expect(post).toHaveBeenCalledWith('/deployments/3/restart')
-    expect(container.textContent).toContain('restart requested for Checkout')
+    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['3', '2', '1'])
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response({ status: 'progressing', deployed_at: null }))
+    await click(byButton('Check rollout'))
+    expect(post).toHaveBeenCalledWith('/deployments/3/refresh')
+    expect(container.textContent).toContain('Rollout status: progressing')
   })
 
   it('records a confirmed firing alert as a project incident and shows scoped history', async () => {
