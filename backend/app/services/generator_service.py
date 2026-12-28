@@ -22,7 +22,9 @@ def _image(
 
 
 def build_files(
-    project: Project, github_username: str | None = None
+    project: Project,
+    github_username: str | None = None,
+    selected_file_paths: list[str] | None = None,
 ) -> list[dict[str, str]]:
     owner = github_username or settings.GITHUB_USERNAME
     image = _image(project, github_username=github_username)
@@ -31,6 +33,9 @@ def build_files(
         getattr(project.environment, "value", project.environment), project.namespace
     )
     host = namespace if is_isolated_project(project) else app_name
+    # The autoscaler sets the number of pods. With a number in Git, Argo CD would keep undoing it.
+    autoscaled = selected_file_paths is None or "k8s/hpa.yaml" in selected_file_paths
+    backend_count = "" if autoscaled else "  replicas: 2\n"
     specs = [
         {
             "file_name": "Dockerfile.frontend",
@@ -78,7 +83,7 @@ def build_files(
             "file_name": "backend-deployment.yaml",
             "file_path": "k8s/backend-deployment.yaml",
             "file_type": "kubernetes",
-            "content": f"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {app_name}-backend\n  namespace: {namespace}\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: {app_name}-backend\n  template:\n    metadata:\n      labels:\n        app: {app_name}-backend\n    spec:\n      containers:\n        - name: backend\n          image: {image}\n          envFrom:\n            - secretRef:\n                name: {app_name}-secret\n            - configMapRef:\n                name: {app_name}-config\n          ports:\n            - containerPort: 8000\n",
+            "content": f"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {app_name}-backend\n  namespace: {namespace}\nspec:\n{backend_count}  selector:\n    matchLabels:\n      app: {app_name}-backend\n  template:\n    metadata:\n      labels:\n        app: {app_name}-backend\n    spec:\n      containers:\n        - name: backend\n          image: {image}\n          envFrom:\n            - secretRef:\n                name: {app_name}-secret\n            - configMapRef:\n                name: {app_name}-config\n          ports:\n            - containerPort: 8000\n",
         },
         {
             "file_name": "backend-service.yaml",
@@ -261,7 +266,7 @@ def generate_files(
     github_username: str | None = None,
     selected_file_paths: list[str] | None = None,
 ) -> list[GeneratedFile]:
-    specs = build_files(project, github_username)
+    specs = build_files(project, github_username, selected_file_paths)
     if selected_file_paths is not None:
         selected = set(selected_file_paths)
         available = {file_spec["file_path"] for file_spec in specs}

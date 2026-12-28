@@ -33,6 +33,7 @@ SERVER_DATABASES = {"PostgreSQL", "MySQL", "MongoDB"}
 TRIVY_ACTION = "aquasecurity/trivy-action@0.28.0"
 FRONTEND_COMPOSE_PORT = 5173
 ENV_EXAMPLE = ".env.example"
+AUTOSCALER_FILE = "ingress-hpa.yaml"
 STEP_WITH = "        with:"
 TRIVY_CONFIG = "scan:\n  scanners:\n    - vuln\n    - secret\n    - misconfig\nseverity:\n  - HIGH\n  - CRITICAL\n"
 
@@ -61,9 +62,13 @@ def regenerate_one_file(
     file_path: str,
     github_username: str | None = None,
 ) -> GeneratedFile:
+    # The file has to keep matching the project's other files, which stay as they are.
+    stored = {item.file_path: item.content for item in project.generated_files}
     specs = {
         spec["file_path"]: spec
-        for spec in build_analysis_files(project, analysis, {}, github_username)
+        for spec in build_analysis_files(
+            project, analysis, {"stored_files": stored}, github_username
+        )
     }
     if file_path not in specs:
         raise ValueError("Unsupported generated file")
@@ -127,6 +132,7 @@ class _Plan:
     guide_path: str
     existing_paths: set[str]
     notes: list[str]
+    options: dict
 
     @property
     def components(self) -> list[_Component]:
@@ -150,6 +156,7 @@ class _Values:
     ingress_class: str
     host: str
     api_host: str
+    autoscaled: bool
 
 
 def build_analysis_files(
@@ -242,6 +249,7 @@ def _plan(
         guide_path="DEPLOYMENT.md" if _has_readme(existing_paths) else "README.md",
         existing_paths=existing_paths,
         notes=_plan_notes(profile, databases),
+        options=options,
     )
 
 
@@ -964,6 +972,16 @@ def _deploy_job(plan: _Plan) -> list[str]:
 # --- Kubernetes -------------------------------------------------------------
 
 
+def _autoscaled(plan: _Plan, path: str, file_type: str) -> bool:
+    """Whether this file with the backend's autoscaler is part of the project."""
+    if not plan.backend or plan.single_replica:
+        return False
+    stored = plan.options.get("stored_files")
+    if stored is not None:
+        return path in stored
+    return _selected(_file("", path, file_type, ""), plan.options)
+
+
 def _k8s_values(plan: _Plan) -> _Values:
     return _Values(
         namespace=plan.namespace,
@@ -974,6 +992,7 @@ def _k8s_values(plan: _Plan) -> _Values:
         ingress_class="nginx",
         host=plan.host,
         api_host=plan.api_host,
+        autoscaled=_autoscaled(plan, f"k8s/{AUTOSCALER_FILE}", "kubernetes"),
     )
 
 
@@ -1007,7 +1026,7 @@ def _manifests(plan: _Plan, values: _Values) -> dict[str, str]:
     if data_services:
         manifests["postgres-redis.yaml"] = data_services
     manifests["configmap.yaml"] = _configmap(plan, values)
-    manifests["ingress-hpa.yaml"] = _ingress_and_hpa(plan, values)
+    manifests[AUTOSCALER_FILE] = _ingress_and_hpa(plan, values)
     return manifests
 
 
@@ -1049,10 +1068,14 @@ def _deployment(plan: _Plan, component: _Component, values: _Values) -> str:
     backend = component.role == "backend"
     image = values.backend_image if backend else values.frontend_image
     replicas = values.backend_replicas if backend else values.frontend_replicas
+    count = f"  replicas: {replicas}\n"
+    if backend and values.autoscaled:
+        # The autoscaler sets the number of pods. With a number in Git, Argo CD would keep undoing it.
+        count = ""
     environment = _backend_environment(plan) if backend else ""
     return (
         f"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {name}\n  namespace: {values.namespace}\n  labels:\n    app: {name}\n"
-        f"spec:\n  replicas: {replicas}\n  selector:\n    matchLabels:\n      app: {name}\n  template:\n    metadata:\n      labels:\n        app: {name}\n"
+        f"spec:\n{count}  selector:\n    matchLabels:\n      app: {name}\n  template:\n    metadata:\n      labels:\n        app: {name}\n"
         f"    spec:\n      containers:\n        - name: {component.role}\n          image: {image}\n          imagePullPolicy: Always\n"
         f"          ports:\n            - containerPort: {component.port}\n"
         f"{environment}{_resources()}{_probes(component.port)}"
@@ -1117,7 +1140,7 @@ def _ingress_and_hpa(plan: _Plan, values: _Values) -> str:
     documents = [
         f"apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: {plan.app}\n  namespace: {values.namespace}\nspec:\n  ingressClassName: {values.ingress_class}\n  rules:\n{rules}"
     ]
-    if plan.backend and not plan.single_replica:
+    if values.autoscaled:
         name = plan.name("backend")
         documents.append(
             f"apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: {name}\n  namespace: {values.namespace}\nspec:\n  scaleTargetRef:\n    apiVersion: apps/v1\n    kind: Deployment\n    name: {name}\n"
@@ -1139,6 +1162,7 @@ def _helm_specs(plan: _Plan) -> list[dict[str, str]]:
         ingress_class="{{ .Values.ingress.className }}",
         host="{{ .Values.ingress.host }}",
         api_host="{{ .Values.ingress.apiHost }}",
+        autoscaled=_autoscaled(plan, f"helm/templates/{AUTOSCALER_FILE}", "helm"),
     )
     k8s = _k8s_values(plan)
     chart_values: dict = {}
