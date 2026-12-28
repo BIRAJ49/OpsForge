@@ -198,6 +198,39 @@ describe('workspace interactions', () => {
     expect(container.textContent).toContain('container running')
   })
 
+  it('sends incidents and restarts to the project that owns the namespace', async () => {
+    const found = (id, namespace) => ({ id, pod_name: `${id}-pod`, namespace, status: 'CrashLoopBackOff', severity: 'High', likely_cause: 'Bad configuration' })
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') {
+        return response([
+          { id: 1, name: 'First', namespace: 'first' },
+          { id: 2, name: 'Shop', namespace: 'shop' },
+          { id: 3, name: 'Old', namespace: 'shared' },
+          { id: 4, name: 'Older', namespace: 'shared' },
+        ])
+      }
+      return response({ status: 'live', items: [] })
+    })
+    const post = vi.spyOn(api, 'post')
+      .mockResolvedValueOnce(response({ incidents: [found('web', 'shop'), found('job', 'shared')] }))
+      .mockResolvedValueOnce(response({ id: 11 }))
+      .mockResolvedValueOnce(response({ id: 12, parameters: { workload: 'shop-backend' } }))
+    await render(createElement(Kubernetes))
+    await click(byButton('Analyze cluster incidents'))
+    expect(container.textContent).toContain('Project: Shop')
+    expect(container.textContent).toContain('No single project owns this namespace')
+    const [own, shared] = ['Create Incident', 'Request Restart'].map(text => [...container.querySelectorAll('button')].filter(node => node.textContent.trim() === text).map(node => node.disabled))
+    expect([own, shared]).toEqual([[false, true], [false, true]])
+    await click(byButton('Create Incident'))
+    expect(post.mock.calls[1]).toEqual(['/incidents', expect.objectContaining({ project_id: 2, affected_service: 'shop/web-pod' })])
+    await click(byButton('Request Restart'))
+    expect(post.mock.calls[2]).toEqual(['/healing/actions', {
+      project_id: 2, incident_id: 11, action_type: 'restart deployment',
+      parameters: { namespace: 'shop', pod_name: 'web-pod', status: 'CrashLoopBackOff' },
+    }])
+    expect(container.textContent).toContain('Restart of shop-backend recorded as request #12.')
+  })
+
   it('labels fallback Kubernetes inventory and disables pod diagnostic actions', async () => {
     vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'))
     await render(createElement(Kubernetes))

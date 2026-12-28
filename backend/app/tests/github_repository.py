@@ -111,12 +111,24 @@ class GitHubRepository:
             "content": base64.encodebytes(content).decode(),
         }
 
+    def _replace(self, files, item):
+        if item["mode"] != "040000":
+            files[item["path"]] = self.blobs[item["sha"]]
+            return
+        directory = f"{item['path']}/"
+        for path in [name for name in files if name.startswith(directory)]:
+            del files[path]
+        for path, content in self.trees[item["sha"]].items():
+            files[directory + path] = content
+
     def _write(self, kind, data):
         if kind == "blobs":
             return {"sha": self._blob(data["content"])}
         if kind == "trees":
-            changed = {item["path"]: self.blobs[item["sha"]] for item in data["tree"]}
-            return {"sha": self._tree({**self.trees[data["base_tree"]], **changed})}
+            files = dict(self.trees[data["base_tree"]])
+            for item in data["tree"]:
+                self._replace(files, item)
+            return {"sha": self._tree(files)}
         if kind == "commits":
             sha = self.commit(self.trees[data["tree"]], data["parents"])
             self.on_commit()
@@ -137,8 +149,12 @@ class GitHubRepository:
         if kind == "pulls":
             return httpx.Response(200, json=self.pulls[int(value)])
         if kind == "compare":
-            status = self._compare(*value.split("..."))
-            return httpx.Response(200, json={"status": status})
+            base, head = value.split("...")
+            comparison = {
+                "status": self._compare(base, head),
+                "merge_base_commit": {"sha": base},
+            }
+            return httpx.Response(200, json=comparison)
         kind, _, value = value.partition("/")
         if request.method == "POST":
             return httpx.Response(201, json=self._write(kind, data))

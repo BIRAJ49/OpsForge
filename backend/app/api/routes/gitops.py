@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -9,6 +8,7 @@ from app.core.permissions import get_current_user, project_for_user, request_met
 from app.core.response import success_response
 from app.models.user import UserRole
 from app.models.gitops_operation import GitOpsOperation
+from app.schemas.deployment import ReviewedRollback
 from app.services import argocd_service, gitops_lifecycle_service
 from app.services.integration_service import get_user_secret
 from app.services.audit_service import record_audit
@@ -203,12 +203,7 @@ async def history(
     )
 
 
-class RollbackRequest(BaseModel):
-    revision: str = Field(pattern=r"^[a-f0-9]{40}$")
-    expected_head: str = Field(pattern=r"^[a-f0-9]{40}$")
-    expected_path: str = Field(pattern=r"^(k8s|helm)$")
-    expected_repo: str = Field(min_length=1, max_length=500)
-    expected_branch: str = Field(min_length=1, max_length=255)
+class RollbackRequest(ReviewedRollback):
     confirmed: bool = False
 
 

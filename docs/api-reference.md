@@ -130,6 +130,10 @@ Source: [`healing.py`](../backend/app/api/routes/healing.py)
 | POST | `/api/healing/actions/{action_id}/approve` | Admin |
 | POST | `/api/healing/actions/{action_id}/execute` | Authenticated |
 
+Creating an action only records it. Production restarts, scaling and rollbacks need
+approval before `execute`. See [Healing actions](healing-actions.md) for the
+statuses and rules.
+
 ## Incidents
 
 Source: [`incidents.py`](../backend/app/api/routes/incidents.py)
@@ -145,6 +149,8 @@ Source: [`incidents.py`](../backend/app/api/routes/incidents.py)
 | POST | `/api/incidents/{incident_id}/restart` | Authenticated |
 | POST | `/api/incidents/{incident_id}/analyze` | Authenticated |
 | GET | `/api/incidents/{incident_id}/ai-analysis` | Authenticated |
+
+`restart` and `rollback` create a healing action for the incident and return it.
 
 ## Infrastructure
 
