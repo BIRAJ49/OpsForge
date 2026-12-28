@@ -117,7 +117,7 @@ for the API base URL, checks and route conventions.
 ```text
 feature PR → dev → reviewed dev-to-staging merge commit
            → staging revalidation → build/scan once → publish and attest GHCR digests
-           → policy-gated GitOps staging PR, merged by CI → Argo CD reconciliation
+           → reviewed GitOps staging PR → Argo CD reconciliation
            → read-only SSM verification + public probe → immutable release manifest
            → reviewed staging-to-main merge commit
            → verify exact tree, manifest and attestations
