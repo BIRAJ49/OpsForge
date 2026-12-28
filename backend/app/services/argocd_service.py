@@ -576,12 +576,9 @@ def _accepted_revision(response: httpx.Response) -> str | None:
         return None
 
 
-async def sync(
-    project: Project, *, require_failed: bool = False, revision: str | None = None
-) -> dict:
-    if not configured():
-        raise HTTPException(503, GITOPS_UNAVAILABLE)
-    application = await status(project)
+def _require_syncable(
+    project: Project, application: dict, require_failed: bool, revision: str | None
+) -> None:
     if not application.get("registered"):
         raise HTTPException(404, APPLICATION_NOT_FOUND)
     if application.get("operation_active"):
@@ -600,6 +597,15 @@ async def sync(
         raise HTTPException(
             409, "No failed isolated GitOps operation is available to retry"
         )
+
+
+async def sync(
+    project: Project, *, require_failed: bool = False, revision: str | None = None
+) -> dict:
+    if not configured():
+        raise HTTPException(503, GITOPS_UNAVAILABLE)
+    application = await status(project)
+    _require_syncable(project, application, require_failed, revision)
     if is_isolated_project(project):
         verify_project_namespace(project)
         api = _custom_api()
