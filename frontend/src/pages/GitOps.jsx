@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Bot, GitCommitHorizontal, Plus, RefreshCw, Rocket, RotateCw } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Bot, GitCommitHorizontal, Plus, RefreshCw, RotateCw } from 'lucide-react'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
 import { api, apiErrorMessage, unwrap } from '../services/api'
+import { isPullRequestUrl } from '../utils/links'
+import ProposeChange from './ProposeChange'
 
 function syncTone(syncStatus) {
   if (syncStatus === 'Synced') return 'green'
@@ -37,6 +40,10 @@ function registrationMessage(legacy, provisioningDisabled, repoUrl) {
   return 'Link a GitHub repository and push your generated manifests before registering.'
 }
 
+function ProposedChange({ children, url, number }) {
+  return <output className="mt-3 block text-sm text-cyan-100">{children} <a className="underline" href={url} target="_blank" rel="noreferrer">Review pull request #{number} on GitHub</a>. No deployment has been performed. After you merge it, follow the rollout on the <Link className="underline" to="/app/deployments">Deployments page</Link>.</output>
+}
+
 function RollbackReview({ message, preview, result, busy, onPropose, onCancel }) {
   return <>
     {message && <p role="alert" className="mt-3 text-sm text-amber-100">{message}</p>}
@@ -49,7 +56,7 @@ function RollbackReview({ message, preview, result, busy, onPropose, onCancel })
         <Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
     </section>}
-    {result?.pull_request_url && <output className="mt-3 block text-sm text-cyan-100">Rollback proposed. <a className="underline" href={result.pull_request_url} target="_blank" rel="noreferrer">Review pull request #{result.pull_request_number} on GitHub</a>. No deployment has been performed.</output>}
+    {result?.pull_request_url && <ProposedChange url={result.pull_request_url} number={result.pull_request_number}>Rollback proposed.</ProposedChange>}
   </>
 }
 
@@ -65,12 +72,11 @@ export default function GitOps() {
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
-  const [imageTag, setImageTag] = useState('')
   const [rollbackPreview, setRollbackPreview] = useState(null)
   const [rollbackMessage, setRollbackMessage] = useState('')
   const [rollbackResult, setRollbackResult] = useState(null)
   const [rollbackBusy, setRollbackBusy] = useState(false)
-  const [rollout, setRollout] = useState({ busy: false, message: '' })
+  const [proposalUrl, setProposalUrl] = useState(null)
 
   const loadGitOps = useCallback(async (selectedProjectId) => {
     setLoading(true)
@@ -79,11 +85,10 @@ export default function GitOps() {
     setHistory([])
     setOperations([])
     setOperationsAvailable(true)
-    setRollout({ busy: false, message: '' })
+    setProposalUrl(null)
     setRollbackPreview(null)
     setRollbackResult(null)
     setRollbackMessage('')
-    setImageTag('')
     setApplications([])
     try {
       const [projectResponse, appResponse] = await Promise.all([
@@ -204,6 +209,22 @@ export default function GitOps() {
     }
   }
 
+  async function reloadOperations() {
+    try {
+      setOperations(unwrap(await api.get(`/projects/${project.id}/gitops/operations`)))
+      setOperationsAvailable(true)
+    } catch {
+      setOperationsAvailable(false)
+    }
+  }
+
+  async function changeProposed(deployment) {
+    setProposalUrl(deployment.pull_request_url)
+    setActionBusy(true)
+    await reloadOperations()
+    setActionBusy(false)
+  }
+
   async function proposeRollback() {
     if (!rollbackPreview || rollbackBusy || !confirm('Create a GitHub pull request restoring these deployment files? Review and merge manually; this does not immediately deploy.')) return
     setRollbackBusy(true)
@@ -216,12 +237,7 @@ export default function GitOps() {
       }))
       setRollbackPreview(null)
       setRollbackResult(result)
-      try {
-        setOperations(unwrap(await api.get(`/projects/${project.id}/gitops/operations`)))
-        setOperationsAvailable(true)
-      } catch {
-        setOperationsAvailable(false)
-      }
+      await reloadOperations()
     } catch (error) {
       setRollbackMessage(apiErrorMessage(error, 'Could not create rollback pull request'))
     } finally {
@@ -229,33 +245,17 @@ export default function GitOps() {
     }
   }
 
-  async function rollOutImage(event) {
-    event.preventDefault()
-    const tag = imageTag.trim()
-    if (!project || !tag || actionBusy || loading || legacy || rollbackBusy || !confirm(`Commit image tag ${tag} to the project's repository? This may trigger reconciliation.`)) return
-    setRollout({ busy: true, message: '' })
-    try {
-      const result = unwrap(await api.post(`/projects/${project.id}/github/update-gitops-image`, null, { params: { image_tag: tag } }))
-      const message = result.status === 'unchanged'
-        ? `The manifests already use ${tag}.`
-        : `Committed ${tag} to ${result.branch}. Argo CD will roll it out on its next sync.`
-      setRollout({ busy: false, message })
-    } catch (error) {
-      setRollout({ busy: false, message: apiErrorMessage(error, 'Could not update the image tag') })
-    }
-  }
-
   const registered = status?.registered === true
   const legacy = status?.scope_type === 'legacy'
   const provisioningDisabled = status?.provisioning_enabled === false
-  const busy = loading || actionBusy || rollout.busy || rollbackBusy
+  const busy = loading || actionBusy || rollbackBusy
   const activeOperation = status?.operation_active === true
   const rollbackEnabled = status?.rollback_enabled === true && registered && !legacy
   const cards = gitOpsMetrics(status)
 
   return (
     <div className="space-y-6">
-      <header className="page-intro mb-0">
+      <header className="page-intro">
         <div>
           <h1 className="page-title">GitOps</h1>
           <p className="page-description">Register a project's desired Git state and review Argo CD sync, health, and revision.</p>
@@ -298,7 +298,7 @@ export default function GitOps() {
           {project && !registered && !loading && mode !== 'unavailable' && status ? (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-800 p-3 text-sm">
               <span>{registrationMessage(legacy, provisioningDisabled, project.github_repo_url)}</span>
-              <Button icon={Plus} disabled={legacy || provisioningDisabled || !project.github_repo_url || actionBusy || rollout.busy} onClick={registerApp}>Register application</Button>
+              <Button icon={Plus} disabled={legacy || provisioningDisabled || !project.github_repo_url || actionBusy} onClick={registerApp}>Register application</Button>
             </div>
           ) : null}
           {status?.failure_reason && <p className="mb-4 rounded-md border border-amber-500/30 p-3 text-sm text-amber-100" role="alert">{status.failure_reason}</p>}
@@ -321,24 +321,11 @@ export default function GitOps() {
       </Card>
       <Card>
         <CardHeader
-          title="Roll Out an Image"
-          description="Commit a published image tag into the project’s generated manifests. This requests reconciliation, not deployment success."
+          title="Change an image or replicas"
+          description="Opens a pull request in the project’s repository. Argo CD deploys the change after you merge it."
+          action={<ProposeChange projects={projects} projectId={project?.id} disabled={legacy || busy || activeOperation} onCreated={changeProposed} />}
         />
-        <CardContent>
-          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={rollOutImage}>
-            <label className="sr-only" htmlFor="gitops-image-tag">Image tag</label>
-            <input
-              id="gitops-image-tag"
-              value={imageTag}
-              onChange={(event) => setImageTag(event.target.value)}
-              placeholder="Image tag, for example a commit SHA"
-              maxLength={128}
-              className="h-10 flex-1 rounded-md border border-slate-700 bg-slate-950 px-3 font-mono text-sm text-slate-100 outline-none focus:border-cyan-400"
-            />
-            <Button type="submit" icon={Rocket} loading={rollout.busy} disabled={!project || !imageTag.trim() || legacy || busy || activeOperation}>Roll Out</Button>
-          </form>
-          {rollout.message ? <output className="mt-3 block text-sm text-cyan-100">{rollout.message}</output> : null}
-        </CardContent>
+        {isPullRequestUrl(proposalUrl) && <CardContent><ProposedChange url={proposalUrl} number={proposalUrl.split('/').at(-1)}>Change proposed.</ProposedChange></CardContent>}
       </Card>
       <Card>
         <CardHeader title="Argo CD Applications" description="Registered applications visible to your account." />

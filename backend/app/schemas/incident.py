@@ -3,14 +3,17 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
-class IncidentCreate(BaseModel):
-    project_id: int
+class IncidentDetails(BaseModel):
     title: str = Field(min_length=3, max_length=255)
     severity: str = Field(pattern="^(low|medium|high|critical)$")
-    affected_service: str
+    affected_service: str = Field(min_length=1, max_length=160)
     root_cause_summary: str | None = None
-    source: str = Field(default="manual", pattern="^(kubernetes|manual|security|mock)$")
     evidence: str | None = None
+
+
+class IncidentCreate(IncidentDetails):
+    project_id: int
+    source: str = Field(default="manual", pattern="^(kubernetes|manual|security|mock)$")
 
 
 class IncidentUpdate(BaseModel):

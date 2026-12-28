@@ -568,14 +568,28 @@ async def status(project: Project) -> dict:
     return base
 
 
-async def sync(project: Project, *, require_failed: bool = False) -> dict:
-    if not configured():
-        raise HTTPException(503, GITOPS_UNAVAILABLE)
-    application = await status(project)
+def _accepted_revision(response: httpx.Response) -> str | None:
+    """The commit Argo CD resolved for the sync operation it accepted."""
+    try:
+        return response.json()["operation"]["sync"]["revision"]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _require_syncable(
+    project: Project, application: dict, require_failed: bool, revision: str | None
+) -> None:
     if not application.get("registered"):
         raise HTTPException(404, APPLICATION_NOT_FOUND)
     if application.get("operation_active"):
         raise HTTPException(409, "A GitOps operation is already in progress")
+    if revision is not None and (
+        not application.get("single_source")
+        or application.get("current_revision") != revision
+    ):
+        raise HTTPException(
+            409, "Reviewed Git revision changed; refresh before syncing"
+        )
     if require_failed and (
         not is_isolated_project(project)
         or application.get("operation_phase") not in FAILED_PHASES
@@ -583,17 +597,31 @@ async def sync(project: Project, *, require_failed: bool = False) -> dict:
         raise HTTPException(
             409, "No failed isolated GitOps operation is available to retry"
         )
+
+
+async def sync(
+    project: Project, *, require_failed: bool = False, revision: str | None = None
+) -> dict:
+    if not configured():
+        raise HTTPException(503, GITOPS_UNAVAILABLE)
+    application = await status(project)
+    _require_syncable(project, application, require_failed, revision)
     if is_isolated_project(project):
         verify_project_namespace(project)
         api = _custom_api()
         if not api:
             raise HTTPException(503, GITOPS_UNAVAILABLE)
         _ensure_isolated_app_project(api, project)
+    # Argo CD refuses a pinned revision while auto-sync is on: it resolves the
+    # tracked branch itself and reports the commit it started.
+    pinned = revision is not None and not application.get("auto_sync")
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             resp = await client.post(
                 f"{settings.ARGOCD_SERVER}/api/v1/applications/{quote(app_name(project), safe='')}/sync",
                 headers={"Authorization": f"Bearer {settings.ARGOCD_TOKEN}"},
+                # Always send JSON: Argo CD answers 415 to any other content type.
+                json={"revision": revision} if pinned else {},
             )
     except httpx.HTTPError as exc:
         log_failure("Argo sync request failed", exc)
@@ -604,6 +632,7 @@ async def sync(project: Project, *, require_failed: bool = False) -> dict:
     return {
         "status": "pending",
         "app_name": app_name(project),
+        "revision": _accepted_revision(resp) or revision,
         "message": "Sync requested",
     }
 

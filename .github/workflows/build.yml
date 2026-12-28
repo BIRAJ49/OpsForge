@@ -627,7 +627,7 @@ jobs:
           overwrite: false
 
   promote_staging:
-    name: Promote staging images through GitOps
+    name: Open or update staging promotion PR
     if: >-
       github.ref == 'refs/heads/staging' &&
       vars.ENABLE_PRODUCTION_ONLY_GITOPS != 'true' &&
@@ -635,7 +635,7 @@ jobs:
       needs.publish.result == 'success'
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
@@ -779,7 +779,6 @@ jobs:
           git commit -m "promote(staging): OpsForge $GITHUB_SHA"
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Push the branch and open or update its pull request
-        id: pull_request
         if: steps.update.outputs.changed == 'true' || steps.branch.outputs.exists == 'true'
         working-directory: gitops
         env:
@@ -804,55 +803,9 @@ jobs:
               --title "promote(staging): OpsForge" \
               --body "$body"
           else
-            pr_url=$(gh pr create --repo "$repository" \
+            gh pr create --repo "$repository" \
               --base main \
               --head "$GITOPS_BRANCH" \
               --title "promote(staging): OpsForge" \
-              --body "$body")
-            existing_pr=${pr_url##*/}
+              --body "$body"
           fi
-          [[ "$existing_pr" =~ ^[0-9]+$ ]]
-          echo "number=$existing_pr" >> "$GITHUB_OUTPUT"
-          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Merge the promotion PR once the GitOps policy gate passes
-        if: steps.pull_request.outputs.number != ''
-        env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token }}
-          PR_NUMBER: ${{ steps.pull_request.outputs.number }}
-          PR_HEAD: ${{ steps.pull_request.outputs.head }}
-        run: |
-          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
-          repository="$GITOPS_OWNER/$GITOPS_REPOSITORY"
-          # GitOps main requires "GitOps policy gate", which only lets this App change image
-          # digests. Merge exactly the commit pushed above, and only after that gate passes.
-          deadline=$((SECONDS + 1200))
-          while (( SECONDS < deadline )); do
-            pull=$(gh api "repos/$repository/pulls/$PR_NUMBER")
-            if [[ "$(jq -r '.merged' <<<"$pull")" == "true" ]]; then
-              echo "GitOps PR #$PR_NUMBER is already merged."
-              exit 0
-            fi
-            if [[ "$(jq -r '.state' <<<"$pull")" != "open" || "$(jq -r '.head.sha' <<<"$pull")" != "$PR_HEAD" ]]; then
-              echo "GitOps PR #$PR_NUMBER was closed or changed while waiting. Rerun this job." >&2
-              exit 1
-            fi
-            if result=$(gh api --method PUT "repos/$repository/pulls/$PR_NUMBER/merge" \
-                -f merge_method=merge -f sha="$PR_HEAD" 2>&1); then
-              echo "Merged GitOps PR #$PR_NUMBER. Argo CD rolls out the new staging images."
-              exit 0
-            fi
-            case "$result" in
-              *"is failing"*)
-                echo "The GitOps policy gate failed on PR #$PR_NUMBER: $result" >&2
-                exit 1
-                ;;
-              *"out of date"*|*"not up to date"*)
-                echo "GitOps main moved while PR #$PR_NUMBER waited. Rerun this job." >&2
-                exit 1
-                ;;
-            esac
-            echo "Waiting for the GitOps policy gate on PR #$PR_NUMBER: $result"
-            sleep 15
-          done
-          echo "GitOps PR #$PR_NUMBER could not be merged within 20 minutes." >&2
-          exit 1

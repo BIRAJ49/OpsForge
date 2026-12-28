@@ -1,16 +1,18 @@
 # Production-only GitOps migration
 
-**Preparation, not an active cutover.** The owner has chosen one production
-environment and stopped the staging host. Do not start staging or provision
-another EC2 instance. The existing production host, persistent data, and
-public HTTPS domain must be preserved. This mode is opt-in until the production
-GitOps destination is verified ready and the owner approves the cutover.
+**In use since 2026-12-25.** The repository variables select this mode, and
+production promotions go through OpsForge-GitOps pull requests that the owner
+merges by hand.
+
+The owner has chosen one production environment and stopped the staging host. Do
+not start staging or provision another EC2 instance. The existing production host,
+persistent data, and public HTTPS domain must be preserved. The activation checks
+below remain the reference for a new host or a rollback.
 
 ## Source release
 
-Set the repository variable `ENABLE_PRODUCTION_ONLY_GITOPS=true` only at the
-approved transition. The default/unset value preserves the current source
-delivery contract.
+The repository variable `ENABLE_PRODUCTION_ONLY_GITOPS=true` selects this mode.
+Unset, the [staging release procedure](release-process.md) applies again.
 
 - Feature/fix branches continue to target `dev` and must pass all existing CI
   and SonarQube gates. Promote `dev` directly to `main` via a reviewed **merge

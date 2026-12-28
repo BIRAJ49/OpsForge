@@ -15,6 +15,7 @@ import { useReducedMotion } from 'framer-motion'
 import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
 import { ChartCard, ChartTooltip, SeriesGradient } from '../components/ui/ChartCard'
 import { chartState, mergeMetricSeries } from '../utils/metricSeries'
+import { findingTotal, latestScans, severityTotals } from '../utils/scans'
 import { api, unwrap } from '../services/api'
 
 const legendStyle = { fontSize: 13, color: 'var(--forge-muted)' }
@@ -43,19 +44,7 @@ function incidentChart(incidents) {
 }
 
 function securityChart(scans) {
-  const totals = scans.reduce((acc, scan) => {
-    acc.critical += scan.critical_count || 0
-    acc.high += scan.high_count || 0
-    acc.medium += scan.medium_count || 0
-    acc.low += scan.low_count || 0
-    return acc
-  }, { critical: 0, high: 0, medium: 0, low: 0 })
-  return [
-    { severity: 'critical', count: totals.critical },
-    { severity: 'high', count: totals.high },
-    { severity: 'medium', count: totals.medium },
-    { severity: 'low', count: totals.low },
-  ]
+  return Object.entries(severityTotals(latestScans(scans))).map(([severity, count]) => ({ severity, count }))
 }
 
 function formatMetric(value, unit) {
@@ -85,7 +74,7 @@ function cpuChartDescription(operator, project) {
 function buildOverviewSummary({ projects, incidents, scans, overview, source, loaded, operator }) {
   const openIncidents = incidents.filter((incident) => incident.status !== 'resolved')
   const failedScans = scans.filter((scan) => scan.status !== 'completed')
-  const securityIssues = scans.reduce((total, scan) => total + (scan.critical_count || 0) + (scan.high_count || 0) + (scan.medium_count || 0) + (scan.low_count || 0), 0)
+  const securityIssues = findingTotal(latestScans(scans))
   const latestProject = projects[0]
   const monitoring = monitoringSummary(overview, source, operator)
   let projectDetail
@@ -227,7 +216,7 @@ export default function Overview({ user }) {
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Security findings" state={chartState(source, scans.length > 0)} description="Findings from recorded security scans">
+        <ChartCard title="Security findings" state={chartState(source, scans.length > 0)} description="From the latest finished scan of each project and type">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart margin={{ top: 8, right: 24, bottom: 4, left: 4 }} data={loaded ? securityChart(scans) : []}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--forge-rule)" />

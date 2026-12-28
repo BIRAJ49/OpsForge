@@ -56,9 +56,16 @@ Source: [`deployments.py`](../backend/app/api/routes/deployments.py)
 | POST | `/api/projects/{project_id}/deploy` | Authenticated |
 | GET | `/api/projects/{project_id}/deployments` | Authenticated |
 | GET | `/api/deployments/{deployment_id}` | Authenticated |
+| POST | `/api/deployments/{deployment_id}/refresh` | Authenticated |
 | POST | `/api/deployments/{deployment_id}/restart` | Authenticated |
 | POST | `/api/deployments/{deployment_id}/rollback` | Authenticated |
 | POST | `/api/deployments/{deployment_id}/scale` | Authenticated |
+
+`deploy` needs `confirmed: true`. On its own it asks Argo CD to sync the reviewed
+Git revision. With `image_tag`, or with `workload` and `replicas`, it opens a pull
+request instead. `refresh` follows either kind until Argo CD confirms the result.
+`restart`, `rollback` and `scale` always answer 409: use Healing Actions, the
+rollback preview on the GitOps page, or `deploy`.
 
 ## Generated Files
 
@@ -86,7 +93,6 @@ Source: [`github.py`](../backend/app/api/routes/github.py)
 | GET | `/api/projects/{project_id}/github/branches` | Authenticated |
 | POST | `/api/projects/{project_id}/github/push-generated-files` | Authenticated |
 | POST | `/api/projects/{project_id}/github/create-gitops-repo` | Authenticated |
-| POST | `/api/projects/{project_id}/github/update-gitops-image` | Authenticated |
 | GET | `/api/projects/{project_id}/images` | Authenticated |
 
 ## Gitops
@@ -101,6 +107,13 @@ Source: [`gitops.py`](../backend/app/api/routes/gitops.py)
 | POST | `/api/projects/{project_id}/gitops/sync` | Authenticated |
 | POST | `/api/projects/{project_id}/gitops/refresh` | Authenticated |
 | GET | `/api/projects/{project_id}/gitops/history` | Authenticated |
+| GET | `/api/projects/{project_id}/gitops/operations` | Authenticated |
+| POST | `/api/projects/{project_id}/gitops/retry` | Authenticated |
+| GET | `/api/projects/{project_id}/gitops/rollback-preview` | Authenticated |
+| POST | `/api/projects/{project_id}/gitops/rollback` | Authenticated |
+
+`rollback` opens a pull request and is off until `GITOPS_ROLLBACK_ENABLED=true`. See
+[project operations](project-operations-roadmap.md).
 
 ## Guest
 
@@ -121,7 +134,13 @@ Source: [`healing.py`](../backend/app/api/routes/healing.py)
 | GET | `/api/healing/actions` | Authenticated |
 | POST | `/api/healing/actions` | Authenticated |
 | POST | `/api/healing/actions/{action_id}/approve` | Admin |
+| POST | `/api/healing/actions/{action_id}/decline` | Admin |
+| POST | `/api/healing/actions/{action_id}/cancel` | Authenticated |
 | POST | `/api/healing/actions/{action_id}/execute` | Authenticated |
+
+Creating an action only records it. Production restarts, scaling and rollbacks need
+approval before `execute`. `decline` and `cancel` close a request that has not run
+yet. See [Healing actions](healing-actions.md) for the statuses and rules.
 
 ## Incidents
 
@@ -139,6 +158,8 @@ Source: [`incidents.py`](../backend/app/api/routes/incidents.py)
 | POST | `/api/incidents/{incident_id}/analyze` | Authenticated |
 | GET | `/api/incidents/{incident_id}/ai-analysis` | Authenticated |
 
+`restart` and `rollback` create a healing action for the incident and return it.
+
 ## Infrastructure
 
 Source: [`infrastructure.py`](../backend/app/api/routes/infrastructure.py)
@@ -148,6 +169,20 @@ Source: [`infrastructure.py`](../backend/app/api/routes/infrastructure.py)
 | POST | `/api/infrastructure/generate` | Authenticated |
 | GET | `/api/infrastructure/templates` | Authenticated |
 | GET | `/api/infrastructure/templates/{template_id}` | Authenticated |
+
+Source: [`infrastructure_workspace.py`](../backend/app/api/routes/infrastructure_workspace.py),
+described in [Infrastructure workspace](infrastructure-workspace.md)
+
+| Method | Path | Direct access |
+| --- | --- | --- |
+| GET | `/api/infrastructure/aws-connection` | Authenticated |
+| PUT | `/api/infrastructure/aws-connection` | Authenticated |
+| DELETE | `/api/infrastructure/aws-connection` | Authenticated |
+| GET | `/api/infrastructure/aws-inventory` | Authenticated |
+| POST | `/api/infrastructure/aws-estimate` | Authenticated |
+| GET | `/api/infrastructure/plan-summary` | Authenticated |
+| PUT | `/api/infrastructure/plan-summary` | Authenticated |
+| DELETE | `/api/infrastructure/plan-summary` | Authenticated |
 
 ## Integrations
 
@@ -196,6 +231,10 @@ Source: [`logs.py`](../backend/app/api/routes/logs.py)
 | GET | `/api/logs` | Authenticated |
 | GET | `/api/logs/services` | Authenticated |
 | GET | `/api/logs/search` | Authenticated |
+| GET | `/api/logs/projects/{project_id}/targets` | Authenticated |
+| GET | `/api/logs/projects/{project_id}/pod` | Authenticated |
+
+The last two read one pod of a project. See [project pod logs](project-pod-logs.md).
 
 ## Monitoring
 
@@ -210,6 +249,55 @@ Source: [`monitoring.py`](../backend/app/api/routes/monitoring.py)
 | GET | `/api/monitoring/error-rate` | Authenticated |
 | GET | `/api/monitoring/latency` | Authenticated |
 | GET | `/api/monitoring/alerts` | Authenticated |
+| GET | `/api/monitoring/projects/{project_id}` | Authenticated |
+| GET | `/api/monitoring/projects/{project_id}/workloads` | Authenticated |
+| GET | `/api/monitoring/projects/{project_id}/incidents` | Authenticated |
+| POST | `/api/monitoring/projects/{project_id}/alerts/{alert_id}/incident` | Authenticated |
+| GET | `/api/monitoring/projects/{project_id}/external-alerts` | Authenticated |
+| POST | `/api/monitoring/projects/{project_id}/external-alerts/{alert_id}/incident` | Authenticated |
+
+Source: [`project_evidence.py`](../backend/app/api/routes/project_evidence.py),
+described in [Investigation evidence](project-investigation-evidence.md)
+
+| Method | Path | Direct access |
+| --- | --- | --- |
+| GET | `/api/monitoring/projects/{project_id}/evidence` | Authenticated |
+
+Source: [`project_telemetry.py`](../backend/app/api/routes/project_telemetry.py) and
+[`project_telemetry_history.py`](../backend/app/api/routes/project_telemetry_history.py),
+described in [External project monitoring](external-project-monitoring.md)
+
+| Method | Path | Direct access |
+| --- | --- | --- |
+| GET | `/api/monitoring/projects/{project_id}/external-connection` | Authenticated |
+| POST | `/api/monitoring/projects/{project_id}/external-connection` | Authenticated |
+| DELETE | `/api/monitoring/projects/{project_id}/external-connection` | Authenticated |
+| GET | `/api/monitoring/projects/{project_id}/external-logs` | Authenticated |
+| POST | `/api/monitoring/projects/{project_id}/external-logs` | Authenticated |
+| DELETE | `/api/monitoring/projects/{project_id}/external-logs` | Authenticated |
+| GET | `/api/monitoring/projects/{project_id}/external-history` | Authenticated |
+| POST | `/api/monitoring/projects/{project_id}/external-history` | Authenticated |
+| DELETE | `/api/monitoring/projects/{project_id}/external-history` | Authenticated |
+| POST | `/api/monitoring/external/{project_id}/snapshots` | Own token, no bearer (see route) |
+| POST | `/api/monitoring/external/{project_id}/logs` | Own token, no bearer (see route) |
+
+## OpsMind
+
+Source: [`chatbot.py`](../backend/app/api/routes/chatbot.py)
+
+| Method | Path | Direct access |
+| --- | --- | --- |
+| GET | `/api/opsmind/capabilities` | Authenticated |
+| POST | `/api/opsmind/conversations` | Authenticated |
+| GET | `/api/opsmind/conversations` | Authenticated |
+| GET | `/api/opsmind/conversations/{conversation_id}` | Authenticated |
+| DELETE | `/api/opsmind/conversations/{conversation_id}` | Authenticated |
+| GET | `/api/opsmind/conversations/{conversation_id}/messages` | Authenticated |
+| POST | `/api/opsmind/conversations/{conversation_id}/messages` | Authenticated |
+| GET | `/api/opsmind/conversations/{conversation_id}/turns/{turn_id}` | Authenticated |
+
+The same routes also answer under the older `/api/chatbot` prefix. See the
+[OpsMind architecture](chatbot-architecture.md).
 
 ## Project Analysis
 
@@ -247,9 +335,14 @@ Source: [`security.py`](../backend/app/api/routes/security.py)
 
 | Method | Path | Direct access |
 | --- | --- | --- |
+| GET | `/api/security/scanner` | Authenticated |
 | POST | `/api/security/scan/project/{project_id}` | Authenticated |
 | GET | `/api/security/scans` | Authenticated |
 | GET | `/api/security/scans/{scan_id}` | Authenticated |
+
+`scan_type` selects what is scanned, and the optional form file `archive` replaces the
+linked repository. The list leaves out the findings; read one scan to get them. See
+[Security scans](security-scans.md).
 
 ## Users
 
@@ -260,6 +353,15 @@ Source: [`users.py`](../backend/app/api/routes/users.py)
 | GET | `/api/users/me` | Authenticated |
 | GET | `/api/users/dashboard` | Authenticated |
 
+## Workspace settings
+
+Source: [`workspace_settings.py`](../backend/app/api/routes/workspace_settings.py)
+
+| Method | Path | Direct access |
+| --- | --- | --- |
+| GET | `/api/users/me/settings` | Authenticated |
+| PUT | `/api/users/me/settings` | Authenticated |
+
 ---
 
-123 router endpoints plus the direct health/metric routes above. Update this inventory when routes change. OAuth callback and token/guest endpoints use their own validation, not bearer authentication.
+Update this inventory when routes change. OAuth callback and token/guest endpoints use their own validation, not bearer authentication.

@@ -122,7 +122,7 @@ export default function Monitoring({ user }) {
   const operator = user?.role === 'ADMIN'
   return (
     <div className="space-y-6">
-      <header className="page-intro mb-0">
+      <header className="page-intro">
         <div>
           <h1 className="page-title">Monitoring</h1>
           <p className="page-description">Observe deployed projects and inspect their GitOps resource health.</p>

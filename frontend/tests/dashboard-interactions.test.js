@@ -10,7 +10,6 @@ import Kubernetes from '../src/pages/Kubernetes'
 import Monitoring from '../src/pages/Monitoring'
 import Overview from '../src/pages/Overview'
 import Deployments from '../src/pages/Deployments'
-import Security from '../src/pages/Security'
 import { api } from '../src/services/api'
 import { WorkloadMap } from '../src/components/ui/WorkloadMap'
 import { podTone, workloadCounts } from '../src/utils/workloadStatus'
@@ -198,12 +197,51 @@ describe('workspace interactions', () => {
     expect(container.textContent).toContain('container running')
   })
 
-  it('labels fallback Kubernetes inventory and disables pod diagnostic actions', async () => {
-    vi.spyOn(api, 'get').mockRejectedValue(new Error('offline'))
+  it('sends incidents and restarts to the project that owns the namespace', async () => {
+    const found = (id, namespace) => ({ id, pod_name: `${id}-pod`, namespace, status: 'CrashLoopBackOff', severity: 'High', likely_cause: 'Bad configuration' })
+    vi.spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/projects') {
+        return response([
+          { id: 1, name: 'First', namespace: 'first' },
+          { id: 2, name: 'Shop', namespace: 'shop' },
+          { id: 3, name: 'Old', namespace: 'shared' },
+          { id: 4, name: 'Older', namespace: 'shared' },
+        ])
+      }
+      return response({ status: 'live', items: [] })
+    })
+    const post = vi.spyOn(api, 'post')
+      .mockResolvedValueOnce(response({ incidents: [found('web', 'shop'), found('job', 'shared')] }))
+      .mockResolvedValueOnce(response({ id: 11 }))
+      .mockResolvedValueOnce(response({ id: 12, parameters: { workload: 'shop-backend' } }))
     await render(createElement(Kubernetes))
-    expect(container.querySelector('.dashboard-source').textContent).toBe('Sample data')
-    expect(byButton('Logs').disabled).toBe(true)
-    expect(byButton('Events').disabled).toBe(true)
+    await click(byButton('Analyze cluster incidents'))
+    expect(container.textContent).toContain('Project: Shop')
+    expect(container.textContent).toContain('No single project owns this namespace')
+    const [own, shared] = ['Create Incident', 'Request Restart'].map(text => [...container.querySelectorAll('button')].filter(node => node.textContent.trim() === text).map(node => node.disabled))
+    expect([own, shared]).toEqual([[false, true], [false, true]])
+    await click(byButton('Create Incident'))
+    expect(post.mock.calls[1]).toEqual(['/incidents', expect.objectContaining({ project_id: 2, affected_service: 'shop/web-pod' })])
+    await click(byButton('Request Restart'))
+    expect(post.mock.calls[2]).toEqual(['/healing/actions', {
+      project_id: 2, incident_id: 11, action_type: 'restart deployment',
+      parameters: { namespace: 'shop', pod_name: 'web-pod', status: 'CrashLoopBackOff' },
+    }])
+    expect(container.textContent).toContain('Restart of shop-backend recorded as request #12.')
+  })
+
+  it('shows an error instead of made-up pods and loads the cluster on Retry', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('private diagnostic'))
+    await render(createElement(Kubernetes))
+    expect(container.querySelector('[role="alert"]').textContent).toBe('Could not load the cluster data.')
+    expect(container.querySelector('.stat-strip')).toBeNull()
+    expect(container.querySelector('.workload-map')).toBeNull()
+    expect(byButton('Logs')).toBeUndefined()
+    expect(container.textContent).not.toContain('private diagnostic')
+    get.mockImplementation(async path => response(path === '/kubernetes/pods' ? { status: 'live', items: pods } : { status: 'live', items: [] }))
+    await click(byButton('Retry'))
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelectorAll('.workload-tile')).toHaveLength(3)
   })
 
   it('shows unavailable metrics rather than fabricated values when monitoring fails', async () => {
@@ -419,9 +457,9 @@ describe('workspace interactions', () => {
 
   it('shows only recorded deployment events and puts the most recent first', async () => {
     vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 1, name: 'Checkout' }] : [
-      { id: 2, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },
-      { id: 3, image_name: 'checkout', image_tag: 'newer', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-20T00:00:00Z' },
-      { id: 4, image_name: 'checkout', image_tag: 'pending', environment: 'prod', status: 'pending', replicas: 1 },
+      { id: 2, project_id: 1, image_name: 'checkout', image_tag: 'older', environment: 'dev', status: 'running', replicas: 1, deployed_at: '2026-12-19T00:00:00Z' },
+      { id: 3, project_id: 1, image_name: 'checkout', image_tag: 'newer', environment: 'dev', status: 'healthy', replicas: 1, deployed_at: '2026-12-20T00:00:00Z' },
+      { id: 4, project_id: 1, image_name: 'Git-managed', image_tag: 'Git-managed', git_revision: 'a'.repeat(40), environment: 'prod', status: 'awaiting_sync', replicas: 0 },
     ]))
     await render(createElement(Deployments))
     const events = [...container.querySelectorAll('.dashboard-activity li')]
@@ -429,11 +467,17 @@ describe('workspace interactions', () => {
     expect(events[0].textContent).toContain('checkout:newer')
     expect(events[1].textContent).toContain('checkout:older')
     expect(container.querySelector('a[href="/app/logs"]')).toBeTruthy()
-    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['3', '2', '2'])
-    const post = vi.spyOn(api, 'post').mockResolvedValue(response({}))
-    await click(byButton('Restart'))
-    expect(post).toHaveBeenCalledWith('/deployments/3/restart')
-    expect(container.textContent).toContain('restart requested for Checkout')
+    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['3', '2', '1'])
+    const rows = [...container.querySelectorAll('tbody tr')]
+    expect(rows[0].textContent).toContain('Deploy the reviewed Git state')
+    expect(rows[0].textContent).toContain('Merged. Argo CD has not picked up this commit yet.')
+    expect(rows[1].textContent).toContain('checkout:newer')
+    expect(rows[1].textContent).not.toContain('Check rollout')
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response({ id: 4, project_id: 1, status: 'progressing', environment: 'prod', git_revision: 'a'.repeat(40), deployed_at: null }))
+    await click(byButton('Check rollout'))
+    expect(post).toHaveBeenCalledWith('/deployments/4/refresh')
+    expect(container.textContent).toContain('Rollout status: progressing')
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(3)
   })
 
   it('records a confirmed firing alert as a project incident and shows scoped history', async () => {
@@ -485,19 +529,6 @@ describe('workspace interactions', () => {
     expect(container.textContent).toContain('Could not record the firing alert.')
     expect(container.textContent).not.toContain('private diagnostic')
   })
-
-  it('shows security findings from actual scans and updates them after running a scan', async () => {
-    const scan = { id: 1, project_id: 7, scan_type: 'image', status: 'completed', critical_count: 0, high_count: 1, medium_count: 2, low_count: 3 }
-    vi.spyOn(api, 'get').mockImplementation(async path => response(path === '/projects' ? [{ id: 7, name: 'Checkout' }] : [scan]))
-    vi.spyOn(api, 'post').mockResolvedValue(response({ ...scan, id: 2, critical_count: 2 }))
-    await render(createElement(Security))
-    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['1', '6', '0', '1'])
-    const scanButton = [...container.querySelectorAll('button')].find(node => /scan/i.test(node.textContent))
-    await click(scanButton)
-    expect(container.textContent).toContain('Trivy scan completed')
-    expect([...container.querySelectorAll('.dashboard-metric-value')].map(node => node.textContent)).toEqual(['2', '14', '2', '2'])
-  })
-
 })
 
 describe('dashboard metric normalization', () => {

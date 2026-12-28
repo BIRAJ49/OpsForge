@@ -298,6 +298,19 @@ def test_model_adapter_contract_no_network(monkeypatch):
     response_content["evidence_ids"] = ["invented"]
     assert inference.get_answer("Explain it", context, []) is None
     response_content["evidence_ids"] = ["project"]
+    response_content["repair_suggestions"] = [
+        {
+            "title": "Review probe",
+            "guidance": "Compare health endpoints",
+            "evidence_ids": ["unavailable"],
+        }
+    ]
+    assert inference.get_answer("Explain it", context, []) is None
+    response_content["repair_suggestions"][0]["evidence_ids"] = ["project"]
+    monkeypatch.setattr(settings, "CHATBOT_MODEL_JSON_MODE", False)
+    answer = inference.get_answer("Explain it", context, [])
+    assert answer.repair_suggestions[0].title == "Review probe"
+    assert "response_format" not in requests[-1]
     response_content["action_executed"] = True
     assert inference.get_answer("Explain it", context, []) is None
 

@@ -32,7 +32,7 @@ export default function ProjectWorkloads({ projectId, reload }) {
   const pods = snapshot?.pods || []
   const controllers = snapshot?.controllers || []
   return <section aria-label="Project workload availability" className="space-y-4">
-    <header className="page-intro mb-0">
+    <header className="page-intro">
       <div><h2 className="text-lg font-semibold">Workload availability</h2><p className="page-description">Kubernetes readiness and replica observations, independent of Git sync status.</p></div>
       <DataSource source={mode} />
     </header>
