@@ -54,13 +54,20 @@ export default function ProposeChangeForm({ projects, onCreated }) {
 
   useEffect(() => {
     let active = true
-    api.get(`/projects/${projectId}/gitops/status`).then(unwrap)
-      .then(({ registered, resources }) => ({
-        registered,
-        workloads: (resources || []).filter(item => item.kind === 'Deployment').map(item => item.name),
-      }))
-      .catch(failure => ({ error: apiErrorMessage(failure, 'Could not load the GitOps status.') }))
-      .then(result => { if (active) setLoaded({ ...result, projectId }) })
+    async function load() {
+      let result
+      try {
+        const { registered, resources } = unwrap(await api.get(`/projects/${projectId}/gitops/status`))
+        result = {
+          registered,
+          workloads: (resources || []).filter(item => item.kind === 'Deployment').map(item => item.name),
+        }
+      } catch (failure) {
+        result = { error: apiErrorMessage(failure, 'Could not load the GitOps status.') }
+      }
+      if (active) setLoaded({ ...result, projectId })
+    }
+    void load()
     return () => { active = false }
   }, [projectId])
 
