@@ -4,8 +4,9 @@ from pydantic import BaseModel, Field
 
 
 class DeployRequest(BaseModel):
-    image_tag: str = "latest"
-    replicas: int = Field(default=1, ge=1, le=50)
+    confirmed: bool = False
+    image_tag: str | None = None
+    replicas: int | None = Field(default=None, ge=1, le=50)
 
 
 class ScaleRequest(BaseModel):
@@ -19,6 +20,7 @@ class DeploymentOut(BaseModel):
     namespace: str
     image_name: str
     image_tag: str
+    git_revision: str | None = None
     status: str
     replicas: int
     deployed_by: int | None
