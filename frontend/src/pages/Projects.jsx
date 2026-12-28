@@ -64,11 +64,11 @@ export default function Projects({ user, onLoginClick }) {
   }
 
   const deployProject = async (row) => {
-    if (!row.id) return
+    if (!row.id || !window.confirm(`Reconcile the reviewed Git state for ${row.name}?`)) return
     setMessage('')
     try {
-      await api.post(`/projects/${row.id}/deploy`, { image_tag: 'latest', replicas: 1 })
-      setMessage(`Deployment workflow recorded for ${row.name}`)
+      await api.post(`/projects/${row.id}/deploy`, { confirmed: true })
+      setMessage(`GitOps rollout requested for ${row.name}. Check Deployments for verified health.`)
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not trigger deployment'))
     }
