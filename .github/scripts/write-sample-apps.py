@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Write small apps together with the files OpsForge generates for them.
+
+Usage: write-sample-apps.py <directory>
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPOSITORY / "backend"))
+os.environ.setdefault("DATABASE_URL", "sqlite://")
+
+from app.models.project import DeploymentType, Environment, Project  # noqa: E402
+from app.services.generate_from_analysis_service import (  # noqa: E402
+    generate_from_analysis,
+)
+from app.services.project_analyzer_service import analyze_project_path  # noqa: E402
+
+# The same versions as OpsForge itself, so they are kept up to date in one place.
+PYTHON_PACKAGES = [
+    line
+    for line in (REPOSITORY / "backend/requirements.txt").read_text().splitlines()
+    if line.startswith(("fastapi==", "uvicorn"))
+]
+VITE_VERSION = json.loads((REPOSITORY / "frontend/package.json").read_text())[
+    "devDependencies"
+]["vite"]
+
+SAMPLES = {
+    "sample-python": {
+        "requirements.txt": "\n".join(PYTHON_PACKAGES) + "\n",
+        # Like many small apps, this one saves its data next to its code.
+        "main.py": """import sqlite3
+
+from fastapi import FastAPI
+
+app = FastAPI()
+database = sqlite3.connect("visits.db", check_same_thread=False)
+database.execute("CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY)")
+
+
+@app.get("/")
+def home():
+    database.execute("INSERT INTO visits DEFAULT VALUES")
+    return {"status": "running"}
+""",
+        "frontend/package.json": json.dumps(
+            {
+                "private": True,
+                "scripts": {"build": "vite build"},
+                "devDependencies": {"vite": VITE_VERSION},
+            }
+        ),
+        "frontend/index.html": "<!doctype html>\n<title>Sample</title>\n<p>running</p>\n",
+    },
+    "sample-node": {
+        "package.json": json.dumps(
+            {
+                "private": True,
+                "scripts": {"start": "node server.js"},
+                "dependencies": {"express": "^5.1.0"},
+            }
+        ),
+        "server.js": """const express = require('express')
+
+const app = express()
+app.get('/', (request, response) => response.json({ status: 'running' }))
+app.listen(3000)
+""",
+    },
+    "sample-go": {
+        "go.mod": "module sample\n\ngo 1.23\n",
+        "main.go": """package main
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+)
+
+func main() {
+	http.HandleFunc("/", func(response http.ResponseWriter, request *http.Request) {
+		fmt.Fprint(response, "running")
+	})
+	log.Fatal(http.ListenAndServe(":8000", nil))
+}
+""",
+    },
+}
+
+
+def write(root: Path, files: dict[str, str]) -> None:
+    for name, content in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
+def main() -> None:
+    database = MagicMock()  # The files go to the directory; nothing is stored.
+    for name, files in SAMPLES.items():
+        root = Path(sys.argv[1]) / name
+        write(root, files)
+        project = Project(
+            id=1,
+            name=name,
+            namespace=name,
+            environment=Environment.dev,
+            deployment_type=DeploymentType.kubernetes,
+        )
+        analysis = analyze_project_path(database, project.id, 1, root)
+        generated = generate_from_analysis(database, project, analysis)
+        write(root, {item.file_path: item.content for item in generated})
+
+
+if __name__ == "__main__":
+    main()
