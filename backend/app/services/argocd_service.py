@@ -568,7 +568,9 @@ async def status(project: Project) -> dict:
     return base
 
 
-async def sync(project: Project, *, require_failed: bool = False) -> dict:
+async def sync(
+    project: Project, *, require_failed: bool = False, revision: str | None = None
+) -> dict:
     if not configured():
         raise HTTPException(503, GITOPS_UNAVAILABLE)
     application = await status(project)
@@ -576,6 +578,13 @@ async def sync(project: Project, *, require_failed: bool = False) -> dict:
         raise HTTPException(404, APPLICATION_NOT_FOUND)
     if application.get("operation_active"):
         raise HTTPException(409, "A GitOps operation is already in progress")
+    if revision is not None and (
+        not application.get("single_source")
+        or application.get("current_revision") != revision
+    ):
+        raise HTTPException(
+            409, "Reviewed Git revision changed; refresh before syncing"
+        )
     if require_failed and (
         not is_isolated_project(project)
         or application.get("operation_phase") not in FAILED_PHASES
@@ -594,6 +603,7 @@ async def sync(project: Project, *, require_failed: bool = False) -> dict:
             resp = await client.post(
                 f"{settings.ARGOCD_SERVER}/api/v1/applications/{quote(app_name(project), safe='')}/sync",
                 headers={"Authorization": f"Bearer {settings.ARGOCD_TOKEN}"},
+                **({"json": {"revision": revision}} if revision is not None else {}),
             )
     except httpx.HTTPError as exc:
         log_failure("Argo sync request failed", exc)

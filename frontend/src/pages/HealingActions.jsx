@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
 import { api, apiErrorMessage, unwrap } from '../services/api'
+import HealingRequestForm from './HealingRequestForm'
 
 function formatDate(value) {
   return value ? new Date(value).toLocaleString() : '-'
@@ -65,7 +66,7 @@ export default function HealingActions({ user }) {
     try {
       const executed = unwrap(await api.post(`/healing/actions/${action.id}/execute`))
       setRows((current) => current.map((item) => (item.id === executed.id ? executed : item)))
-      setMessage(`Healing action #${executed.id} executed.`)
+      setMessage(`Healing action #${executed.id} ${executed.status.replaceAll('_', ' ')}.`)
     } catch (error) {
       setMessage(apiErrorMessage(error, 'Could not execute healing action'))
     }
@@ -82,6 +83,7 @@ export default function HealingActions({ user }) {
         </div>
         <Button variant="secondary" icon={RefreshCw} onClick={loadActions}>Refresh</Button>
       </div>
+      <HealingRequestForm onCreated={loadActions} />
       <StatStrip label="Action counts">
         {[
           ['Requested', counts.requested || 0, 'Waiting for approval'],
@@ -90,7 +92,7 @@ export default function HealingActions({ user }) {
         ].map(([label, value, detail]) => <DashboardMetric key={label} label={label} value={value} detail={detail} />)}
       </StatStrip>
       <Card>
-        <CardHeader title="Requested actions" description="Actions are recorded first. Production restart and rollback actions require admin approval." />
+        <CardHeader title="Requested actions" description="Actions are recorded first. All production workload changes require admin approval." />
         <CardContent>
           {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
           {loading ? <div className="py-8 text-center text-sm text-slate-400">Loading healing actions...</div> : null}
@@ -123,6 +125,7 @@ export default function HealingActions({ user }) {
                       {row.parameters?.evidence_command ? (
                         <pre className="custom-scrollbar max-w-full overflow-auto rounded-md border border-slate-800 bg-slate-900 p-3 text-xs text-cyan-100">{row.parameters.evidence_command}</pre>
                       ) : null}
+                      {row.result?.pull_request_url && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(row.result.pull_request_url) ? <a className="text-cyan-200 underline" href={row.result.pull_request_url} target="_blank" rel="noreferrer">Review GitOps pull request</a> : null}
                       {row.result?.message ? (
                         <div className="rounded-md border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">Action result recorded.</div>
                       ) : null}
@@ -131,7 +134,7 @@ export default function HealingActions({ user }) {
                       {user?.role === 'ADMIN' && row.status === 'requested' ? (
                         <Button size="sm" variant="secondary" icon={CheckCircle2} onClick={() => approveAction(row)}>Approve</Button>
                       ) : null}
-                      {row.status !== 'executed' ? (
+                      {['requested', 'approved'].includes(row.status) ? (
                         <Button size="sm" icon={Play} onClick={() => executeAction(row)}>Execute</Button>
                       ) : null}
                     </div>

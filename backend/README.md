@@ -237,3 +237,60 @@ status. Binary/text downloads, redirects, metrics and OpenAPI are exceptions.
 Use `Authorization: Bearer ACCESS_TOKEN` for protected endpoints. Use the
 local Swagger UI for request schemas, status codes and interactive inspection;
 the [API index](../docs/api-reference.md) is a navigational inventory.
+
+### OpsMind approved knowledge and fine-tuned model
+
+OpsMind can retrieve up to three references from the existing reviewed,
+versioned SQLite FTS5 knowledge index. Follow the
+[knowledge preparation workflow](../docs/chatbot-knowledge-pipeline.md), mount
+the approved index read-only, and set `CHATBOT_KNOWLEDGE_PATH` to its path.
+Do not configure unreviewed corpus exports. Only provenance and citations
+are persisted as retrieved evidence; retrieved text is provided to the
+configured model for advisory reasoning. Responses distinguish suggestions
+from validated repairs.
+
+The fine-tuned Qwen adapter is served separately on an authenticated,
+OpenAI-compatible chat-completions endpoint. Configure:
+```dotenv
+CHATBOT_ENABLED=true
+CHATBOT_KNOWLEDGE_ENABLED=true
+CHATBOT_KNOWLEDGE_PATH=<operator-mounted-index.sqlite>
+CHATBOT_MODEL_BASE_URL=<private-model-server>/v1
+CHATBOT_MODEL_NAME=<published-fine-tuned-model-id>
+CHATBOT_MODEL_JSON_MODE=true
+```
+Set `CHATBOT_MODEL_API_KEY` via the existing secret mechanism if required.
+Set JSON mode false only if the server cannot accept the response-format
+parameter; the backend still strictly validates JSON and citations. Do not
+enable production inference until the actual adapter is served, its
+evaluation and capacity gates pass, and the endpoint's model contract has
+been tested. Missing or invalid model answers remain explicitly degraded,
+with matching reference citations where available, never claimed as trained
+model output or executed repairs.
+
+### Production Qwen pilot connection
+
+The separately deployed CPU server serves the checkpoint-968 adapter as
+`opsforge-sft` over its private ClusterIP and bearer authentication. Configure
+only the independent OpsMind settings. Keep the generation and project-analysis
+provider unchanged.
+
+```dotenv
+CHATBOT_ENABLED=true
+CHATBOT_RUNTIME_ENABLED=true
+CHATBOT_MODEL_BASE_URL=http://opsforge-qwen.opsforge-production.svc.cluster.local:8081/v1
+CHATBOT_MODEL_NAME=opsforge-sft
+CHATBOT_MODEL_AUTH_REQUIRED=true
+CHATBOT_MODEL_INPUT_BYTES=6000
+CHATBOT_MODEL_MAX_TOKENS=256
+CHATBOT_REQUEST_TIMEOUT_SECONDS=60
+```
+
+Supply `CHATBOT_MODEL_API_KEY` from the existing operator-managed Qwen Secret,
+never from Git. The adapter trims surrounding whitespace from the mounted key,
+restricts evidence and history to the configured input-byte budget, reports
+omissions, and validates only citations actually sent to the model. The byte
+budget is conservative, not a tokenizer guarantee. An unavailable model,
+invalid response, or missing required credential degrades to evidence-only
+guidance; no additional provider or retry is attempted. Enable knowledge
+retrieval separately only after an approved read-only index has been mounted.

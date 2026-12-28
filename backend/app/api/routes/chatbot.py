@@ -91,6 +91,9 @@ def capabilities(current_user: User = Depends(get_current_user)):
             and settings.CHATBOT_RUNTIME_ENABLED,
             "stored_operational_context": settings.CHATBOT_ENABLED,
             "runtime_requires_verified_application": True,
+            "knowledge_retrieval": settings.CHATBOT_ENABLED
+            and settings.CHATBOT_KNOWLEDGE_ENABLED
+            and bool(settings.CHATBOT_KNOWLEDGE_PATH),
             "mutations": False,
         },
     )
