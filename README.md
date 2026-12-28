@@ -112,6 +112,18 @@ for the API base URL, checks and route conventions.
 
 ## Release flow (OpsForge itself)
 
+This is the flow in use, selected by `ENABLE_PRODUCTION_ONLY_GITOPS=true`:
+
+```text
+feature PR → dev → reviewed dev-to-main merge commit
+           → build/scan once → publish and attest GHCR digests
+           → bot opens a digest-only production PR in OpsForge-GitOps
+           → the owner merges it by hand → Argo CD updates production
+```
+
+[Production-only GitOps](docs/production-only-gitops.md) has the details. Staging is
+stopped. With the variable off, the longer staging flow applies:
+
 ```text
 feature PR → dev → reviewed dev-to-staging merge commit
            → staging revalidation → build/scan once → publish and attest GHCR digests
@@ -133,8 +145,8 @@ checks, expired manifests, Cloudflare challenges and history synchronization.
 | Environment | Delivery/runtime |
 | --- | --- |
 | Local | Docker Compose or separate Python/Vite processes |
-| Dedicated staging | Lean single-node EC2 K3s + Argo CD; isolated PostgreSQL/Redis; Cloudflare staging tunnel |
-| Existing production | EC2 Docker Compose; protected-main promotion invokes the production SSM document; pre-release PostgreSQL backup |
+| Dedicated staging (stopped) | Lean single-node EC2 K3s + Argo CD; isolated PostgreSQL/Redis; Cloudflare staging tunnel |
+| Production | Single-node EC2 K3s + Argo CD, reconciled from OpsForge-GitOps; the earlier Docker Compose deployment is switched off |
 | Hardened target | Reviewed Terraform, retained encrypted EBS, K3s GitOps, off-host backup and recovery; not automatically activated by source merges |
 | AI dataset collector | Independent EC2 process that writes screened dataset patches to Google Drive; not an OpsForge application deployment |
 
