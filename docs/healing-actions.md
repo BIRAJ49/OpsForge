@@ -5,8 +5,8 @@ incident. Nothing runs when the request is made. Somebody has to execute it, and
 production changes also need an administrator's approval.
 
 Project owners work on **Healing Actions** in the workspace. Administrators use
-**Healing Actions** in the admin console, where they can approve and execute, but
-not request.
+**Healing Actions** in the admin console, where they can approve, decline and
+execute, but not request.
 
 ## What each action does
 
@@ -39,6 +39,8 @@ through the API; the Logs and Incidents pages cover the same needs.
 - Scale and rollback requests are pinned to the Git revision that was reviewed. If
   the branch has moved on, the action is rejected and a new request is needed.
 - A request runs at most once. Two people cannot execute it twice.
+- Until a request is executed, an administrator can decline it and the project owner
+  can cancel it. That is final: the same change needs a new request.
 - Scale and rollback use the GitHub connection of the person who executes them.
   Without one, the request stays open.
 - Self-reported external incidents cannot start a healing action.
@@ -53,6 +55,8 @@ through the API; the Logs and Incidents pages cover the same needs.
 | `restart_requested` | Kubernetes accepted the restart | Check the new pods on Monitoring |
 | `pull_request_created` | Waiting for review | Merge it in GitHub and follow the rollout on Deployments |
 | `executed` | Done | None |
+| `declined` | An administrator refused it; nothing was changed | None |
+| `cancelled` | Its project owner withdrew it; nothing was changed | None |
 | `rejected` | A requirement was not met | Fix it and create a new request |
 | `not_confirmed` | The outcome is unknown | Check the target before requesting it again |
 

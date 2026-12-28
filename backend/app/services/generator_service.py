@@ -10,7 +10,17 @@ from app.services.argocd_service import (
     application_manifest,
     isolated_app_project_manifest,
 )
+from app.services.generate_from_analysis_service import (
+    ADD_APP_USER,
+    APP_USER_ID,
+    FRONTEND_CONTAINER_PORT,
+    FRONTEND_SERVICE_PORT,
+    security_settings,
+)
 from app.services.namespace_service import is_isolated_project, user_app_namespace
+
+FRONTEND_DOCKERFILE = "frontend/Dockerfile"
+BACKEND_DOCKERFILE = "backend/Dockerfile"
 
 
 def _image(
@@ -22,8 +32,16 @@ def _image(
 
 
 def build_files(
-    project: Project, github_username: str | None = None
+    project: Project,
+    github_username: str | None = None,
+    selected_file_paths: list[str] | None = None,
 ) -> list[dict[str, str]]:
+    # The security settings only fit the images that the Dockerfiles below build.
+    own_frontend, own_backend = (
+        selected_file_paths is None or path in selected_file_paths
+        for path in (FRONTEND_DOCKERFILE, BACKEND_DOCKERFILE)
+    )
+    frontend_port = FRONTEND_CONTAINER_PORT if own_frontend else FRONTEND_SERVICE_PORT
     owner = github_username or settings.GITHUB_USERNAME
     image = _image(project, github_username=github_username)
     app_name = project.name
@@ -31,18 +49,21 @@ def build_files(
         getattr(project.environment, "value", project.environment), project.namespace
     )
     host = namespace if is_isolated_project(project) else app_name
+    # The autoscaler sets the number of pods. With a number in Git, Argo CD would keep undoing it.
+    autoscaled = selected_file_paths is None or "k8s/hpa.yaml" in selected_file_paths
+    backend_count = "" if autoscaled else "  replicas: 2\n"
     specs = [
         {
             "file_name": "Dockerfile.frontend",
-            "file_path": "frontend/Dockerfile",
+            "file_path": FRONTEND_DOCKERFILE,
             "file_type": "docker",
-            "content": "FROM node:22-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\nFROM nginx:1.27-alpine\nCOPY --from=0 /app/dist /usr/share/nginx/html\n",
+            "content": f"FROM node:22-alpine\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\nFROM nginxinc/nginx-unprivileged:1.27-alpine\nCOPY --from=0 /app/dist /usr/share/nginx/html\nUSER {APP_USER_ID}\n",
         },
         {
             "file_name": "Dockerfile.backend",
-            "file_path": "backend/Dockerfile",
+            "file_path": BACKEND_DOCKERFILE,
             "file_type": "docker",
-            "content": 'FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY . .\nCMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]\n',
+            "content": f'FROM python:3.12-slim\nWORKDIR /app\n{ADD_APP_USER}\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY --chown=app:app . .\nUSER app\nCMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]\n',
         },
         {
             "file_name": "docker-compose.yml",
@@ -66,19 +87,19 @@ def build_files(
             "file_name": "frontend-deployment.yaml",
             "file_path": "k8s/frontend-deployment.yaml",
             "file_type": "kubernetes",
-            "content": f"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {app_name}-frontend\n  namespace: {namespace}\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: {app_name}-frontend\n  template:\n    metadata:\n      labels:\n        app: {app_name}-frontend\n    spec:\n      containers:\n        - name: frontend\n          image: {image}\n          ports:\n            - containerPort: 80\n",
+            "content": f"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {app_name}-frontend\n  namespace: {namespace}\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: {app_name}-frontend\n  template:\n    metadata:\n      labels:\n        app: {app_name}-frontend\n    spec:\n      containers:\n        - name: frontend\n          image: {image}\n          ports:\n            - containerPort: {frontend_port}\n",
         },
         {
             "file_name": "frontend-service.yaml",
             "file_path": "k8s/frontend-service.yaml",
             "file_type": "kubernetes",
-            "content": f"apiVersion: v1\nkind: Service\nmetadata:\n  name: {app_name}-frontend\n  namespace: {namespace}\nspec:\n  selector:\n    app: {app_name}-frontend\n  ports:\n    - port: 80\n      targetPort: 80\n",
+            "content": f"apiVersion: v1\nkind: Service\nmetadata:\n  name: {app_name}-frontend\n  namespace: {namespace}\nspec:\n  selector:\n    app: {app_name}-frontend\n  ports:\n    - port: 80\n      targetPort: {frontend_port}\n",
         },
         {
             "file_name": "backend-deployment.yaml",
             "file_path": "k8s/backend-deployment.yaml",
             "file_type": "kubernetes",
-            "content": f"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {app_name}-backend\n  namespace: {namespace}\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: {app_name}-backend\n  template:\n    metadata:\n      labels:\n        app: {app_name}-backend\n    spec:\n      containers:\n        - name: backend\n          image: {image}\n          envFrom:\n            - secretRef:\n                name: {app_name}-secret\n            - configMapRef:\n                name: {app_name}-config\n          ports:\n            - containerPort: 8000\n",
+            "content": f"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {app_name}-backend\n  namespace: {namespace}\nspec:\n{backend_count}  selector:\n    matchLabels:\n      app: {app_name}-backend\n  template:\n    metadata:\n      labels:\n        app: {app_name}-backend\n    spec:\n      containers:\n        - name: backend\n          image: {image}\n          envFrom:\n            - secretRef:\n                name: {app_name}-secret\n            - configMapRef:\n                name: {app_name}-config\n          ports:\n            - containerPort: 8000\n",
         },
         {
             "file_name": "backend-service.yaml",
@@ -225,6 +246,18 @@ def build_files(
             "content": f"# {app_name}\n\nGenerated by OpsForge for React + FastAPI + PostgreSQL + Redis.\n\nImage: `{image}`\n\nSecrets are placeholders and must be configured securely before production deployment.\n",
         },
     ]
+    backend_security = (
+        security_settings(APP_USER_ID, nginx=False) if own_backend else ""
+    )
+    security = {
+        "k8s/backend-deployment.yaml": backend_security,
+        "helm/templates/deployment.yaml": backend_security,
+        "k8s/frontend-deployment.yaml": security_settings(APP_USER_ID, nginx=True)
+        if own_frontend
+        else "",
+    }
+    for spec in specs:
+        spec["content"] += security.get(spec["file_path"], "")
     if is_isolated_project(project):
         repo = settings.GITHUB_PROJECT_REPO_FORMAT.replace(
             "{project-name}", project.name
@@ -261,7 +294,7 @@ def generate_files(
     github_username: str | None = None,
     selected_file_paths: list[str] | None = None,
 ) -> list[GeneratedFile]:
-    specs = build_files(project, github_username)
+    specs = build_files(project, github_username, selected_file_paths)
     if selected_file_paths is not None:
         selected = set(selected_file_paths)
         available = {file_spec["file_path"] for file_spec in specs}

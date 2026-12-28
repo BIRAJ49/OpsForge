@@ -93,7 +93,6 @@ Source: [`github.py`](../backend/app/api/routes/github.py)
 | GET | `/api/projects/{project_id}/github/branches` | Authenticated |
 | POST | `/api/projects/{project_id}/github/push-generated-files` | Authenticated |
 | POST | `/api/projects/{project_id}/github/create-gitops-repo` | Authenticated |
-| POST | `/api/projects/{project_id}/github/update-gitops-image` | Authenticated |
 | GET | `/api/projects/{project_id}/images` | Authenticated |
 
 ## Gitops
@@ -135,11 +134,13 @@ Source: [`healing.py`](../backend/app/api/routes/healing.py)
 | GET | `/api/healing/actions` | Authenticated |
 | POST | `/api/healing/actions` | Authenticated |
 | POST | `/api/healing/actions/{action_id}/approve` | Admin |
+| POST | `/api/healing/actions/{action_id}/decline` | Admin |
+| POST | `/api/healing/actions/{action_id}/cancel` | Authenticated |
 | POST | `/api/healing/actions/{action_id}/execute` | Authenticated |
 
 Creating an action only records it. Production restarts, scaling and rollbacks need
-approval before `execute`. See [Healing actions](healing-actions.md) for the
-statuses and rules.
+approval before `execute`. `decline` and `cancel` close a request that has not run
+yet. See [Healing actions](healing-actions.md) for the statuses and rules.
 
 ## Incidents
 

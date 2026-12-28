@@ -308,6 +308,7 @@ summary::-webkit-details-marker { display: none; }
     padding: 1rem 1.25rem;
     border-bottom: 1px solid var(--forge-rule);
   }
+  .forge-card-header:last-child { border-bottom: 0; }
 
   .forge-card-header h2 { color: var(--forge-text); font-size: 1rem; font-weight: 650; line-height: 1.35; }
   .forge-card-header p { margin-top: .25rem; color: var(--forge-muted); font-size: .875rem; line-height: 1.5; }

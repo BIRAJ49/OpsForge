@@ -34,6 +34,7 @@ from app.services.rule_based_ai_service import analyze_text
 
 PROPOSALS = {SCALE, ROLLBACK}
 MUTATIONS = {RESTART, *PROPOSALS}
+OPEN_STATUSES = {"requested", "approved"}
 
 
 def analyze(signal: str) -> dict:
@@ -170,11 +171,19 @@ def approve_action(action: HealingAction, admin: User) -> HealingAction:
     return action
 
 
+def close_action(action: HealingAction, status: str) -> HealingAction:
+    """Decline or cancel a request, which is only possible until somebody runs it."""
+    if action.status not in OPEN_STATUSES:
+        raise HTTPException(409, "Only open actions may be declined or cancelled")
+    action.status = status
+    return action
+
+
 def validate_execution(
     action: HealingAction, project: Project | None, token: str | None
 ) -> None:
     """Check what can be fixed first, because a claimed action runs only once."""
-    if action.status not in {"requested", "approved"}:
+    if action.status not in OPEN_STATUSES:
         raise HTTPException(409, "Action is no longer eligible for execution")
     if project is None:
         raise HTTPException(409, "A project is required for healing")

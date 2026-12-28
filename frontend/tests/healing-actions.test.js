@@ -132,6 +132,8 @@ describe('healing actions', () => {
       { ...restart, id: 8, status: 'executed', action_type: 'mark resolved', parameters: {}, incident_id: 9, result: { message: 'private diagnostic' } },
       { ...restart, id: 9, status: 'rejected', parameters: null, project_name: null, created_at: null },
       { ...restart, id: 10, status: 'not_confirmed', action_type: 'collect logs', parameters: { pod_name: 'shop-1' } },
+      { ...restart, id: 11, status: 'declined' },
+      { ...restart, id: 12, status: 'cancelled' },
     ]
     await open()
     expect(['Waiting for approval', 'Ready to execute', 'Carried out', 'Not successful'].map(metric)).toEqual(['1', '2', '4', '2'])
@@ -143,7 +145,9 @@ describe('healing actions', () => {
     expect(items[7]).toContain('Incident #9')
     expect(items[8]).toContain('Deleted project')
     expect(items[9]).toContain('shop-1')
-    expect([...container.querySelectorAll('li button')]).toHaveLength(2)
+    expect(items[10]).toContain('An administrator declined this request.')
+    expect(items[11]).toContain('Cancelled before it ran.')
+    expect([...container.querySelectorAll('li button')].map(node => node.textContent.trim())).toEqual(['Cancel request', 'Execute', 'Cancel request', 'Execute', 'Cancel request'])
     expect(container.querySelector(`a[href="${pullRequest}"]`).textContent).toBe('Pull request #12')
     expect(container.querySelector('a[href*="evil.example"]')).toBeNull()
     expect(container.querySelector('a[href="/app/incidents?project=7"]').textContent).toBe('#9')
@@ -176,6 +180,29 @@ describe('healing actions', () => {
     expect(post).toHaveBeenCalledWith('/healing/actions/5/approve')
     expect(button('Approve')).toBeUndefined()
     expect(button('Execute')).toBeDefined()
+  })
+
+  it.each([
+    ['USER', 'Cancel request', 'cancel', 'cancelled'],
+    ['ADMIN', 'Decline', 'decline', 'declined'],
+  ])('lets a %s close a request with "%s"', async (role, label, step, status) => {
+    rows = [restart]
+    post.mockResolvedValue(response({ ...restart, status }))
+    await open(role)
+    await click(label)
+    expect(post).toHaveBeenCalledWith(`/healing/actions/5/${step}`)
+    expect(container.textContent).toContain(`Request #5: ${status}.`)
+    expect(container.querySelector('li button')).toBeNull()
+  })
+
+  it('shows what happened when a request was executed in the meantime', async () => {
+    rows = [restart]
+    post.mockRejectedValue(refused('ACTION_ALREADY_HANDLED'))
+    await open()
+    rows = [{ ...restart, status: 'restart_requested' }]
+    await click('Cancel request')
+    expect(container.textContent).toContain('This action was already handled.')
+    expect(container.querySelector('li').textContent).toContain('Kubernetes accepted the restart.')
   })
 
   it('does not present an outage as an empty list', async () => {
