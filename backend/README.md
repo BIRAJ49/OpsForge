@@ -267,3 +267,30 @@ evaluation and capacity gates pass, and the endpoint's model contract has
 been tested. Missing or invalid model answers remain explicitly degraded,
 with matching reference citations where available, never claimed as trained
 model output or executed repairs.
+
+### Production Qwen pilot connection
+
+The separately deployed CPU server serves the checkpoint-968 adapter as
+`opsforge-sft` over its private ClusterIP and bearer authentication. Configure
+only the independent OpsMind settings. Keep the generation and project-analysis
+provider unchanged.
+
+```dotenv
+CHATBOT_ENABLED=true
+CHATBOT_RUNTIME_ENABLED=true
+CHATBOT_MODEL_BASE_URL=http://opsforge-qwen.opsforge-production.svc.cluster.local:8081/v1
+CHATBOT_MODEL_NAME=opsforge-sft
+CHATBOT_MODEL_AUTH_REQUIRED=true
+CHATBOT_MODEL_INPUT_BYTES=6000
+CHATBOT_MODEL_MAX_TOKENS=256
+CHATBOT_REQUEST_TIMEOUT_SECONDS=60
+```
+
+Supply `CHATBOT_MODEL_API_KEY` from the existing operator-managed Qwen Secret,
+never from Git. The adapter trims surrounding whitespace from the mounted key,
+restricts evidence and history to the configured input-byte budget, reports
+omissions, and validates only citations actually sent to the model. The byte
+budget is conservative, not a tokenizer guarantee. An unavailable model,
+invalid response, or missing required credential degrades to evidence-only
+guidance; no additional provider or retry is attempted. Enable knowledge
+retrieval separately only after an approved read-only index has been mounted.
