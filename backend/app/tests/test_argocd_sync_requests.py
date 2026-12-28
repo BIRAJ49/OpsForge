@@ -126,7 +126,8 @@ async def test_unreadable_acceptance_keeps_the_reviewed_revision(connect, body):
 @pytest.mark.asyncio
 async def test_changed_revision_is_refused_before_calling_argo(connect):
     server = connect(ArgoServer(), current_revision=NEWER)
+    target = project()
     with pytest.raises(HTTPException) as failure:
-        await argo.sync(project(), revision=REVIEWED)
+        await argo.sync(target, revision=REVIEWED)
     assert failure.value.status_code == 409
     assert server.requests == []
