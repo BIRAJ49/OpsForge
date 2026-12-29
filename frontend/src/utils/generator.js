@@ -1,5 +1,7 @@
 import { api } from '../services/api'
 import { downloadBlob } from './download'
+import { buildPdf } from './pdf'
+import { zipFiles } from './zip'
 
 export const PROJECT_TYPES = [
   'Docker',
@@ -139,26 +141,24 @@ export function projectsForUser(user) {
   })
 }
 
+/** Words as a title. Names such as FastAPI keep their capital letters. */
+function titleOf(text) {
+  return text
+    .replace(/\b(with|using|for|that|which)\b.*$/i, '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 7)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
 function inferTitle(description, projectType) {
   const text = description.trim()
-  const explicitName = text.match(/(?:called|named)\s+["']?([a-z0-9][a-z0-9\s-]{2,40})["']?/i)?.[1]
-  if (explicitName) {
-    return explicitName
-      .split(/\s+/)
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-      .join(' ')
-  }
-  const appMatch = text.match(/(?:build|create|generate|make)\s+(?:an?\s+)?([^,.]{8,55})/i)?.[1]
-  if (appMatch) {
-    return appMatch
-      .replace(/\b(with|using|for|that|which)\b.*$/i, '')
-      .trim()
-      .split(/\s+/)
-      .slice(0, 7)
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-      .join(' ')
-  }
-  return `${projectType} Project`
+  const quoted = /(?:called|named)\s+["'“‘]([^"'”’]{2,40})["'”’]/i.exec(text)?.[1]
+  if (quoted) return quoted.trim()
+  const named = /(?:called|named)\s+([a-z0-9][a-z0-9\s-]{2,40})/i.exec(text)?.[1]
+  const built = /(?:build|create|generate|make)\s+(?:an?\s+)?([^,.]{8,55})/i.exec(text)?.[1]
+  return titleOf(named || '') || titleOf(built || '') || `${projectType} Project`
 }
 
 function inferBlueprint(description, selectedProjectType, selectedDifficulty) {
@@ -289,7 +289,7 @@ export function generateProject({ projectType, difficulty, requirement, user, ge
     difficulty: blueprint.difficulty,
     generationMode,
     requirement: requirement || `Generated from the ${blueprint.projectType} template.`,
-    overview: `OpsForge ${sourceLabel} and created a ${blueprint.difficulty.toLowerCase()} ${blueprint.projectType} project with features, steps, secure placeholders, and downloadable files.`,
+    overview: `OpsForge ${sourceLabel} and created ${blueprint.difficulty === 'Beginner' ? 'a' : 'an'} ${blueprint.difficulty.toLowerCase()} ${blueprint.projectType} project with features, steps, secure placeholders, and downloadable files.`,
     architecture,
     features: blueprint.features,
     tools: blueprint.tools.length ? blueprint.tools : TOOLS_BY_TYPE[blueprint.projectType] || ['Docker', 'GitHub Actions'],
@@ -309,45 +309,46 @@ export function generateProject({ projectType, difficulty, requirement, user, ge
   }
 }
 
-async function downloadBackendProject(project, format) {
-  const backendProjectId = project.backendProjectId || project.backendId
-  if (!backendProjectId) return false
-  const response = await api.get(`/projects/${backendProjectId}/download/${format}`, { responseType: 'blob' })
-  downloadBlob(response.data, `${project.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.${format}`)
-  return true
+function paragraphs(text) {
+  return String(text || '').split('\n').filter((line) => line.trim()).map((line) => ({ style: 'text', text: line }))
+}
+
+function chapter(heading, blocks) {
+  return blocks.length ? [{ style: 'heading', text: heading }, ...blocks] : []
+}
+
+/** The plan of a project as a document: everything the result page tells, and the names of the files. */
+function planDocument(project) {
+  const { title, requirement, projectType, difficulty, architecture, features = [], tools = [], steps = [], files = {} } = project
+  return buildPdf(title, [
+    { style: 'title', text: title },
+    ...paragraphs(requirement),
+    { style: 'text', text: `Type: ${projectType}` },
+    { style: 'text', text: `Depth: ${difficulty}` },
+    ...chapter('Features', features.map((text) => ({ style: 'text', text, mark: '•' }))),
+    ...chapter('Architecture', paragraphs(architecture)),
+    ...chapter('Tools', paragraphs(tools.join(', '))),
+    ...chapter('Steps', steps.map((text, index) => ({ style: 'text', text, mark: `${index + 1}.` }))),
+    ...chapter('Files', Object.keys(files).map((text) => ({ style: 'code', text }))),
+  ])
+}
+
+async function requestDownload(project, format) {
+  const serverId = project.backendProjectId || project.backendId
+  if (!serverId) return null
+  try {
+    const { data } = await api.get(`/projects/${serverId}/download/${format}`, { responseType: 'blob' })
+    return data
+  } catch {
+    // The page has all files as well, so the download works without the server.
+    return null
+  }
 }
 
 export async function downloadProject(project, format) {
-  try {
-    if (await downloadBackendProject(project, format)) {
-      const updated = { ...project, downloads: { ...project.downloads, [format]: (project.downloads?.[format] || 0) + 1 } }
-      saveProject(updated)
-      return updated
-    }
-  } catch {
-    // Fall back to the local project export if the backend is unavailable.
-  }
-  const body = [
-    project.title,
-    '',
-    project.overview,
-    '',
-    'Architecture:',
-    project.architecture,
-    '',
-    'Features:',
-    ...(project.features || []).map((feature) => `- ${feature}`),
-    '',
-    'Tools:',
-    ...project.tools.map((tool) => `- ${tool}`),
-    '',
-    'Steps:',
-    ...project.steps.map((step, index) => `${index + 1}. ${step}`),
-    '',
-    ...Object.entries(project.files).flatMap(([fileName, content]) => [`--- ${fileName} ---`, content, '']),
-  ].join('\n')
-  const blob = new Blob([body], { type: format === 'pdf' ? 'application/pdf' : 'application/zip' })
-  downloadBlob(blob, `${project.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.${format}`)
+  const make = format === 'pdf' ? planDocument : ({ files = {} }) => zipFiles(Object.entries(files))
+  const file = await requestDownload(project, format) ?? make(project)
+  downloadBlob(file, `${slugify(project.title)}.${format}`)
   const updated = { ...project, downloads: { ...project.downloads, [format]: (project.downloads?.[format] || 0) + 1 } }
   saveProject(updated)
   return updated
