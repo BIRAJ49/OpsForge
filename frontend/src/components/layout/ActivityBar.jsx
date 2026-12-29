@@ -3,7 +3,7 @@ import { useLayoutEffect, useState } from 'react'
 /* Requests that follow each other this closely count as one wait. */
 const samePause = 250
 
-/** A thin line at the top of the window while something loads. Short waits stay invisible. */
+/** A thin line at the top of the window while data or a page loads. Short waits stay invisible. */
 export function ActivityBar() {
   const [activity, setActivity] = useState({ pending: 0, run: 0, endedAt: 0 })
   const { pending, run } = activity

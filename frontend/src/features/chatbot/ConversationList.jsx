@@ -3,12 +3,13 @@ import { Button } from '../../components/ui/Button'
 import { PanelLoading, SkeletonText } from '../../components/ui/PanelState'
 import { groupByDay } from './chatbotContext'
 
-function Conversation({ conversation, project, current, waiting, busy, onOpen, onDelete }) {
+function Conversation({ conversation, project, current, waiting, queued, busy, onOpen, onDelete }) {
+  const state = (waiting && 'Writing an answer') || (queued && 'Question queued') || project
   return (
     <li className="opsmind-conversation">
       <button type="button" disabled={busy} aria-current={current || undefined} onClick={onOpen}>
         <span title={conversation.title}>{conversation.title}</span>
-        <small>{waiting ? 'Writing an answer' : project}</small>
+        <small>{state}</small>
       </button>
       <button type="button" className="opsmind-delete" disabled={busy || waiting}
         aria-label={`Delete ${conversation.title}`} onClick={onDelete}>
@@ -30,7 +31,7 @@ function ConversationsLoading() {
   )
 }
 
-export function ConversationList({ loading, failed, conversations, projects, activeId, waitingFor, busy, onNew, onOpen, onDelete }) {
+export function ConversationList({ loading, failed, conversations, projects, activeId, waitingFor, queuedFor, busy, onNew, onOpen, onDelete }) {
   const projectName = id => (id ? projects.find(project => project.id === id)?.name || 'Project' : 'No project')
 
   return (
@@ -47,6 +48,7 @@ export function ConversationList({ loading, failed, conversations, projects, act
                 project={projectName(conversation.project_id)}
                 current={conversation.id === activeId}
                 waiting={conversation.id === waitingFor}
+                queued={queuedFor.has(conversation.id)}
                 onOpen={() => { void onOpen(conversation) }}
                 onDelete={() => { void onDelete(conversation) }} />
             ))}

@@ -100,7 +100,7 @@ describe('OpsMind chat', () => {
     await press()
     expect(text()).toContain('You asked: Slow question')
     expect(text()).toContain('OpsMind is writing an answer. This can take up to a minute.')
-    expect(button('Send').disabled).toBe(true)
+    expect(button('Queue').disabled).toBe(true)
     await act(async () => finish(answered('turn', 'Slow question', 'Here it is.')))
     expect(text()).toContain('Here it is.')
     expect(text()).not.toContain('writing an answer')
@@ -119,12 +119,115 @@ describe('OpsMind chat', () => {
     expect(text()).toContain('Old answer.')
     expect(text()).toContain('OpsMind is still answering your other question.')
     await type('Follow-up')
-    expect(button('Send').disabled).toBe(true)
+    expect(button('Queue').disabled).toBe(false)
     await act(async () => finish(answered('new-turn', 'New question', 'New answer.')))
     expect(text()).not.toContain('New answer.')
     expect(text()).toContain('Old answer.')
     expect(button('Send').disabled).toBe(false)
     expect(box().value).toBe('Follow-up')
+  })
+
+  describe('queue', () => {
+    let answers
+    const queued = () => [...container.querySelectorAll('.opsmind-queue li span')].map(item => item.textContent)
+    const sent = () => send.mock.calls.map(([id, { message }]) => `${id}: ${message}`)
+    const answer = () => act(async () => answers.shift().resolve())
+    const fail = () => act(async () => answers.shift().reject(new Error('Offline')))
+
+    async function askFor(value) {
+      await type(value)
+      await press()
+    }
+
+    beforeEach(async () => {
+      answers = []
+      send.mockImplementation((id, { message }) => new Promise((resolve, reject) => {
+        answers.push({ resolve: () => resolve(answered(`turn-${message}`, message, `Answer to ${message}.`)), reject })
+      }))
+      await render()
+      await askFor('One')
+    })
+
+    it('sends what was written in the meantime, in order and one at a time', async () => {
+      await askFor('Two')
+      await askFor('Three')
+      expect(box().value).toBe('')
+      expect(queued()).toEqual(['Two', 'Three'])
+      expect(sent()).toEqual(['new: One'])
+      await answer()
+      expect(text()).toContain('Answer to One.')
+      expect(queued()).toEqual(['Three'])
+      expect(sent()).toEqual(['new: One', 'new: Two'])
+      await answer()
+      await answer()
+      expect(sent()).toEqual(['new: One', 'new: Two', 'new: Three'])
+      expect(container.querySelector('.opsmind-queue')).toBeNull()
+      expect(button('Send')).toBeTruthy()
+    })
+
+    it('leaves out a question that was removed', async () => {
+      await askFor('Two')
+      await click(container.querySelector('[aria-label="Remove from the queue: Two"]'))
+      expect(queued()).toEqual([])
+      await answer()
+      expect(sent()).toEqual(['new: One'])
+    })
+
+    it('waits while a question has failed, and goes on after another try', async () => {
+      await askFor('Two')
+      await fail()
+      expect(queued()).toEqual(['Two'])
+      expect(sent()).toEqual(['new: One'])
+      await click(button('Try again'))
+      await answer()
+      expect(sent()).toEqual(['new: One', 'new: One', 'new: Two'])
+    })
+
+    it('goes on with the queue when a new question replaces the failed one', async () => {
+      await askFor('Two')
+      await fail()
+      await askFor('Three')
+      expect(sent()).toEqual(['new: One', 'new: Two'])
+      expect(queued()).toEqual(['Three'])
+    })
+
+    it('is dropped together with a failed question', async () => {
+      await askFor('Two')
+      await fail()
+      await click(button('New conversation'))
+      expect(sent()).toEqual(['new: One'])
+      expect(text()).not.toContain('Question queued')
+    })
+
+    it('starts a new conversation for a question that belongs nowhere else', async () => {
+      create.mockResolvedValue({ id: 'second', title: 'Other topic', updated_at: new Date().toISOString() })
+      await click(button('New conversation'))
+      await askFor('Other topic')
+      expect(queued()).toEqual(['Other topic'])
+      expect(text()).toContain('Question queued')
+      expect(text()).toContain('Yours is sent after that.')
+      await answer()
+      expect(sent()).toEqual(['new: One', 'second: Other topic'])
+    })
+
+    it('is not forgotten when the answer arrives while its conversation is being created', async () => {
+      const { promise, resolve } = Promise.withResolvers()
+      create.mockReturnValue(promise)
+      await click(button('New conversation'))
+      await askFor('Other topic')
+      await answer()
+      expect(sent()).toEqual(['new: One'])
+      await act(async () => resolve({ id: 'second', title: 'Other topic', updated_at: new Date().toISOString() }))
+      expect(sent()).toEqual(['new: One', 'second: Other topic'])
+    })
+
+    it('gives the question back when its conversation cannot be created', async () => {
+      create.mockRejectedValue(new Error('Offline'))
+      await click(button('New conversation'))
+      await askFor('Other topic')
+      expect(box().value).toBe('Other topic')
+      expect(text()).toContain('The question could not be queued. Check your connection, then try again.')
+    })
   })
 
   it('asks again after a missing answer without losing what was typed', async () => {
