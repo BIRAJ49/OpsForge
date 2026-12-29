@@ -1,0 +1,44 @@
+import { Plus, Trash2 } from 'lucide-react'
+import { Button } from '../../components/ui/Button'
+import { groupByDay } from './chatbotContext'
+
+function Conversation({ conversation, project, current, waiting, busy, onOpen, onDelete }) {
+  return (
+    <li className="opsmind-conversation">
+      <button type="button" disabled={busy} aria-current={current || undefined} onClick={onOpen}>
+        <span title={conversation.title}>{conversation.title}</span>
+        <small>{waiting ? 'Writing an answer' : project}</small>
+      </button>
+      <button type="button" className="opsmind-delete" disabled={busy || waiting}
+        aria-label={`Delete ${conversation.title}`} onClick={onDelete}>
+        <Trash2 size={16} aria-hidden="true" />
+      </button>
+    </li>
+  )
+}
+
+export function ConversationList({ conversations, projects, activeId, waitingFor, busy, onNew, onOpen, onDelete }) {
+  const projectName = id => (id ? projects.find(project => project.id === id)?.name || 'Project' : 'No project')
+
+  return (
+    <>
+      <Button variant="secondary" size="sm" icon={Plus} disabled={busy} onClick={onNew}>New conversation</Button>
+      {conversations.length === 0 && <p className="opsmind-quiet">No conversations yet.</p>}
+      {groupByDay(conversations).map(([day, items]) => (
+        <section key={day}>
+          <h2>{day}</h2>
+          <ul>
+            {items.map(conversation => (
+              <Conversation key={conversation.id} conversation={conversation} busy={busy}
+                project={projectName(conversation.project_id)}
+                current={conversation.id === activeId}
+                waiting={conversation.id === waitingFor}
+                onOpen={() => { void onOpen(conversation) }}
+                onDelete={() => { void onDelete(conversation) }} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}
