@@ -1,234 +1,147 @@
+import { useMemo } from 'react'
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Link } from 'react-router-dom'
+import { NotLive } from '../components/monitoring/NotLive'
+import { NoProjects } from '../components/ProjectPicker'
+import { ChartCard, ChartTooltip } from '../components/ui/ChartCard'
+import { chartMargin, legendStyle } from '../components/ui/chartStyle'
+import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
+import { PanelError, SkeletonText } from '../components/ui/PanelState'
+import { SeriesChart } from '../components/ui/SeriesChart'
+import { useLoad } from '../hooks/useLoad'
+import { useReducedMotion } from '../hooks/useReducedMotion'
+import { clusterErrorMessage } from '../services/api'
+import { counted } from '../utils/format'
+import { isNotLive } from '../utils/liveMode'
+import { loadedChartState } from '../utils/metricSeries'
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import { useEffect, useState } from 'react'
-import { useReducedMotion } from 'framer-motion'
-import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
-import { ChartCard, ChartTooltip, SeriesGradient } from '../components/ui/ChartCard'
-import { chartState, mergeMetricSeries } from '../utils/metricSeries'
-import { findingTotal, latestScans, severityTotals } from '../utils/scans'
-import { api, unwrap } from '../services/api'
+  findingsBySeverity,
+  incidentsBySeverity,
+  loadProjectFigures,
+  loadRecords,
+  openIncidents,
+  projectsByEnvironment,
+} from '../utils/overview'
+import { findingTotal, latestScans } from '../utils/scans'
 
-const legendStyle = { fontSize: 13, color: 'var(--forge-muted)' }
+const MAIN_SERIES = 'var(--series-1)'
+const targets = [
+  ['gitops', 'GitOps', MAIN_SERIES],
+  ['kubernetes', 'Kubernetes and Helm', 'var(--series-2)'],
+  ['docker', 'Docker', 'var(--series-3)'],
+  ['other', 'Other', 'var(--series-other)'],
+]
+const incidentStates = [
+  ['open', 'Open', 'var(--forge-danger)'],
+  ['resolved', 'Resolved', 'var(--metric-green)'],
+]
+const findings = [['count', 'Findings', MAIN_SERIES]]
 
-function deploymentChart(projects) {
-  const grouped = projects.reduce((acc, project) => {
-    const key = project.environment || 'unknown'
-    acc[key] ||= { group: key, gitops: 0, kubernetes: 0, docker: 0, other: 0 }
-    const deploymentType = project.deployment_type || project.deploymentType || 'other'
-    if (deploymentType.includes('gitops')) acc[key].gitops += 1
-    else if (deploymentType.includes('kubernetes') || deploymentType.includes('helm')) acc[key].kubernetes += 1
-    else if (deploymentType.includes('docker')) acc[key].docker += 1
-    else acc[key].other += 1
-    return acc
-  }, {})
-  return Object.values(grouped)
+/** Counts per category. `bars` is a list of [key, name, colour]; bars without a value anywhere are left out. */
+function CountChart({ data, bars, stacked = false }) {
+  const still = useReducedMotion()
+  const shown = bars.filter(([key]) => data.some((row) => row[key]))
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart margin={{ ...chartMargin, right: 12 }} data={data}>
+        <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--forge-rule)" />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={12} />
+        <YAxis width="auto" tickLine={false} axisLine={false} allowDecimals={false} />
+        <Tooltip content={<ChartTooltip />} cursor={{ fill: 'var(--forge-selected)', opacity: 0.45 }} />
+        {shown.length > 1 && <Legend wrapperStyle={legendStyle} />}
+        {shown.map(([key, name, color], index) => (
+          <Bar
+            key={key} dataKey={key} name={name} fill={color} maxBarSize={72}
+            stackId={stacked ? 'all' : undefined} stroke="var(--forge-surface)" strokeWidth={2}
+            radius={!stacked || index === shown.length - 1 ? [4, 4, 0, 0] : 0}
+            isAnimationActive={!still} animationDuration={350}
+          />
+        ))}
+      </BarChart>
+    </ResponsiveContainer>
+  )
 }
 
-function incidentChart(incidents) {
-  const severities = ['low', 'medium', 'high', 'critical']
-  return severities.map((severity) => ({
-    severity,
-    open: incidents.filter((incident) => String(incident.severity || '').toLowerCase() === severity && incident.status !== 'resolved').length,
-    resolved: incidents.filter((incident) => String(incident.severity || '').toLowerCase() === severity && incident.status === 'resolved').length,
-  }))
+function RecordFigures({ data, loading }) {
+  const { projects = [], incidents = [], scans = [] } = data || {}
+  const incomplete = scans.filter(({ status }) => status !== 'completed').length
+  return (
+    <StatStrip label="Workspace summary" loading={loading}>
+      <DashboardMetric label="Projects" loading={loading} value={projects.length} detail={projects.length ? `Latest: ${projects[0].name}` : 'None yet'} />
+      <DashboardMetric label="Deployment targets" loading={loading} value={new Set(projects.map((project) => project.deployment_type)).size} detail="Across all projects" />
+      <DashboardMetric label="Open incidents" loading={loading} value={openIncidents(incidents).length} detail={`${incidents.length} in total`} />
+      <DashboardMetric label="Security findings" loading={loading} value={findingTotal(latestScans(scans))} detail={incomplete ? `${counted(incomplete, 'scan')} did not finish` : 'In the latest scans'} />
+    </StatStrip>
+  )
 }
 
-function securityChart(scans) {
-  return Object.entries(severityTotals(latestScans(scans))).map(([severity, count]) => ({ severity, count }))
+/** Without a `project` it keeps the place free until it is known which one is the latest. */
+function LiveFigures({ project, figures: { data = {}, loading, problem, retry } }) {
+  return (
+    <section className="dashboard-section" aria-labelledby="live-figures-title">
+      <div className="dashboard-section-head">
+        <h2 id="live-figures-title" className="page-section-title">Latest project: {project ? project.name : <SkeletonText width="8rem" />}</h2>
+        {project && <Link to={`/app/monitoring?project=${project.id}`}>Open monitoring</Link>}
+      </div>
+      {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+      {isNotLive(data.mode) && <NotLive mode={data.mode} project={project} />}
+      {!problem && !isNotLive(data.mode) && (
+        <StatStrip label="Latest project summary" loading={loading}>
+          <DashboardMetric label="Active alerts" loading={loading} value={data.alerts} tone={data.alerts ? 'rose' : undefined} />
+          <DashboardMetric label="CPU usage" loading={loading} value={data.cpu} unit=" cores" />
+          <DashboardMetric label="Memory usage" loading={loading} value={data.memory} unit=" MiB" />
+          <DashboardMetric label="Container restarts" loading={loading} value={data.restarts} detail="In the last 5 minutes" />
+        </StatStrip>
+      )}
+    </section>
+  )
 }
 
-function formatMetric(value, unit) {
-  return value == null ? '—' : `${value}${unit}`
+function Charts({ records, figures }) {
+  const { projects = [], incidents = [], scans = [] } = records.data || {}
+  const series = figures.data?.series || []
+  return (
+    <div className="grid gap-6 xl:grid-cols-2">
+      <ChartCard title="Projects by deployment target" description="Per environment" state={loadedChartState(records, projects.length > 0)}>
+        <CountChart data={projectsByEnvironment(projects)} bars={targets} stacked />
+      </ChartCard>
+      <ChartCard title="CPU usage of the latest project" description="Cores, last 30 minutes" state={loadedChartState(figures, series.length > 0)}>
+        <SeriesChart data={series} unit=" cores" lines={[['cpu', 'CPU', MAIN_SERIES]]} />
+      </ChartCard>
+      <ChartCard title="Incidents by severity" description="Open and resolved" state={loadedChartState(records, incidents.length > 0)} empty="No incidents so far.">
+        <CountChart data={incidentsBySeverity(incidents)} bars={incidentStates} />
+      </ChartCard>
+      <ChartCard title="Security findings" description="From the latest finished scan of each project and type" state={loadedChartState(records, scans.length > 0)} empty="No scans yet. Start one on the Security page.">
+        <CountChart data={findingsBySeverity(scans)} bars={findings} />
+      </ChartCard>
+    </div>
+  )
 }
 
-function monitoringSummary(overview, source, operator) {
-  const delta = operator ? 'Cluster monitoring' : 'Latest project'
-  const final = operator
-    ? { label: 'API latency', value: formatMetric(overview?.api_latency_ms, 'ms'), delta: overview?.request_rate == null ? undefined : `${overview.request_rate} req/min` }
-    : { label: 'Container restarts (5m)', value: overview?.restarts ?? '—', delta }
-  return {
-    alerts: { label: 'Active alerts', value: overview?.active_alerts ?? '—', delta: operator ? `Source: ${source}` : delta },
-    usage: [
-      { label: 'CPU usage', value: formatMetric(overview?.cpu_usage, operator ? '%' : ' cores'), delta },
-      { label: 'Memory usage', value: formatMetric(overview?.memory_usage, operator ? '%' : ' MiB'), delta },
-      final,
-    ],
-  }
-}
-
-function cpuChartDescription(operator, project) {
-  if (operator) return 'Reported cluster averages'
-  return project ? `Latest project: ${project.name}` : 'Latest project'
-}
-
-function buildOverviewSummary({ projects, incidents, scans, overview, source, loaded, operator }) {
-  const openIncidents = incidents.filter((incident) => incident.status !== 'resolved')
-  const failedScans = scans.filter((scan) => scan.status !== 'completed')
-  const securityIssues = findingTotal(latestScans(scans))
-  const latestProject = projects[0]
-  const monitoring = monitoringSummary(overview, source, operator)
-  let projectDetail
-  if (latestProject) projectDetail = `Latest: ${latestProject.name}`
-  else if (loaded) projectDetail = 'No projects yet'
-  return [
-    { label: 'Projects', value: loaded ? projects.length : '—', delta: projectDetail },
-    { label: 'Deploy targets', value: loaded ? new Set(projects.map((project) => project.deployment_type).filter(Boolean)).size : '—', delta: 'From saved projects' },
-    { label: 'Open incidents', value: loaded ? openIncidents.length : '—', delta: loaded ? `${incidents.length} total incidents` : undefined },
-    monitoring.alerts,
-    { label: 'Security issues', value: loaded ? securityIssues : '—', delta: loaded ? `${failedScans.length} incomplete scans` : undefined },
-    ...monitoring.usage,
-  ]
-
-}
-
-export default function Overview({ user }) {
-  const [overview, setOverview] = useState(null)
-  const [metricData, setMetricData] = useState([])
-  const [projects, setProjects] = useState([])
-  const [incidents, setIncidents] = useState([])
-  const [scans, setScans] = useState([])
-  const [source, setSource] = useState('loading')
-  const reduceMotion = useReducedMotion()
-  const operator = user?.role === 'ADMIN'
-
-  useEffect(() => {
-    async function loadOverview() {
-      try {
-        if (!operator) {
-          const [projectResponse, incidentResponse, scanResponse] = await Promise.all([
-            api.get('/projects'), api.get('/incidents'), api.get('/security/scans'),
-          ])
-          const observedProjects = unwrap(projectResponse) || []
-          setProjects(observedProjects)
-          setIncidents(unwrap(incidentResponse) || [])
-          setScans(unwrap(scanResponse) || [])
-          setSource('api')
-          if (observedProjects[0]?.id) {
-            try {
-              const snapshot = unwrap(await api.get(`/monitoring/projects/${observedProjects[0].id}`))
-              const metrics = snapshot?.metrics || {}
-              const latest = name => metrics[name]?.data?.at(-1)?.value ?? null
-              setOverview({ cpu_usage: latest('cpu_cores'), memory_usage: latest('memory_mib'), restarts: latest('restarts'), active_alerts: snapshot?.alerts_mode === 'prometheus' ? snapshot.alerts.length : null })
-              setMetricData(mergeMetricSeries({ cpu: metrics.cpu_cores?.data }))
-            } catch {
-              setOverview(null)
-              setMetricData([])
-            }
-          }
-          return
-        }
-        const [overviewResponse, cpuResponse, memoryResponse, requestResponse, projectResponse, incidentResponse, scanResponse] = await Promise.all([
-          api.get('/monitoring/overview'),
-          api.get('/monitoring/cpu'),
-          api.get('/monitoring/memory'),
-          api.get('/monitoring/request-rate'),
-          api.get('/projects'),
-          api.get('/incidents'),
-          api.get('/security/scans'),
-        ])
-        const nextOverview = unwrap(overviewResponse)
-        setOverview(nextOverview)
-        const series = [cpuResponse, memoryResponse, requestResponse].map(unwrap)
-        setMetricData(mergeMetricSeries({ cpu: series[0]?.data, memory: series[1]?.data }))
-        setProjects(unwrap(projectResponse) || [])
-        setIncidents(unwrap(incidentResponse) || [])
-        setScans(unwrap(scanResponse) || [])
-        setSource(series.find((item) => /mock|sample|fallback/i.test(item?.mode || ''))?.mode || nextOverview?.mode || 'api')
-      } catch {
-        setMetricData([])
-        setSource('unavailable')
-      }
-    }
-    void loadOverview()
-  }, [operator])
-
-  const loaded = source !== 'loading' && source !== 'unavailable'
-  const summaryCards = buildOverviewSummary({ projects, incidents, scans, overview, source, loaded, operator })
+export default function Overview() {
+  const records = useLoad(loadRecords, 'The overview could not be loaded. Check your connection, then try again.')
+  const project = records.data?.projects[0]
+  const projectId = project?.id
+  const loadLatest = useMemo(() => projectId ? () => loadProjectFigures(projectId) : null, [projectId])
+  const figures = useLoad(loadLatest, 'The live figures could not be loaded. Check your connection, then try again.', clusterErrorMessage)
+  const empty = records.data && !project
 
   return (
-    <div className="grid gap-6">
+    <div className="dashboard">
       <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">Overview</h1>
-          <p className="page-description">Projects, monitoring, incidents and security scans in one summary.</p>
+          <p className="page-description">Your projects, their live figures, incidents and security scans at a glance.</p>
         </div>
-        <DataSource source={source} />
       </header>
-
-      <StatStrip label="Workspace summary" loading={source === 'loading'}>
-        {summaryCards.slice(0, 4).map((card) => <DashboardMetric key={card.label} label={card.label} value={card.value} detail={card.delta} loading={source === 'loading'} />)}
-      </StatStrip>
-      <StatStrip label={operator ? 'Cluster summary' : 'Latest project summary'} loading={source === 'loading'}>
-        {summaryCards.slice(4).map((card) => <DashboardMetric key={card.label} label={card.label} value={card.value} detail={card.delta} loading={source === 'loading'} />)}
-      </StatStrip>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <ChartCard title="Projects by deployment target" state={chartState(source, projects.length > 0)} description="Saved project deployment types by environment">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart margin={{ top: 8, right: 24, bottom: 4, left: 4 }} data={loaded ? deploymentChart(projects) : []}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--forge-rule)" />
-              <XAxis dataKey="group" tickLine={false} axisLine={false} minTickGap={18} />
-              <YAxis width={40} tickLine={false} axisLine={false} allowDecimals={false} />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: "var(--forge-selected)", opacity: 0.45 }} />
-              <Legend wrapperStyle={legendStyle} />
-              <Bar isAnimationActive={!reduceMotion} animationDuration={350} dataKey="gitops" name="GitOps" stackId="deploy" fill="var(--series-1)" stroke="var(--forge-surface)" strokeWidth={2} />
-              <Bar isAnimationActive={!reduceMotion} animationDuration={350} dataKey="kubernetes" name="Kubernetes" stackId="deploy" fill="var(--series-2)" stroke="var(--forge-surface)" strokeWidth={2} />
-              <Bar isAnimationActive={!reduceMotion} animationDuration={350} dataKey="docker" name="Docker" stackId="deploy" fill="var(--series-3)" stroke="var(--forge-surface)" strokeWidth={2} />
-              <Bar isAnimationActive={!reduceMotion} animationDuration={350} dataKey="other" name="Other" stackId="deploy" fill="var(--series-other)" stroke="var(--forge-surface)" strokeWidth={2} radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-        <ChartCard title={operator ? 'CPU and memory usage' : 'Project CPU usage'} state={chartState(source, metricData.some(point => point.cpu != null || point.memory != null))} description={cpuChartDescription(operator, projects[0])}>
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart margin={{ top: 8, right: 24, bottom: 4, left: 4 }} data={metricData}>
-              <SeriesGradient id="overview-cpu" color="var(--series-1)" />
-              <SeriesGradient id="overview-memory" color="var(--series-2)" />
-              <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--forge-rule)" />
-              <XAxis dataKey="time" tickLine={false} axisLine={false} minTickGap={24} />
-              <YAxis width={48} tickLine={false} axisLine={false} unit={operator ? '%' : ' cores'} />
-              <Tooltip content={<ChartTooltip />} cursor={{ stroke: "var(--forge-strong-rule)", strokeDasharray: "3 3" }} />
-              <Legend wrapperStyle={legendStyle} />
-              <Area isAnimationActive={!reduceMotion} animationDuration={350} type="monotone" dataKey="cpu" name="CPU" unit={operator ? '%' : ' cores'} stroke="var(--series-1)" strokeWidth={2} fill="url(#overview-cpu)" fillOpacity={1} />
-              {operator ? <Area isAnimationActive={!reduceMotion} animationDuration={350} type="monotone" dataKey="memory" name="Memory" unit="%" stroke="var(--series-2)" strokeWidth={2} fill="url(#overview-memory)" fillOpacity={1} /> : null}
-            </AreaChart>
-          </ResponsiveContainer>
-        </ChartCard>
-        <ChartCard title="Incidents by severity" state={chartState(source, incidents.length > 0)} description="Open versus resolved incidents">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart margin={{ top: 8, right: 24, bottom: 4, left: 4 }} data={loaded ? incidentChart(incidents) : []}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--forge-rule)" />
-              <XAxis dataKey="severity" tickLine={false} axisLine={false} minTickGap={12} />
-              <YAxis width={40} tickLine={false} axisLine={false} allowDecimals={false} />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: "var(--forge-selected)", opacity: 0.45 }} />
-              <Legend wrapperStyle={legendStyle} />
-              <Bar isAnimationActive={!reduceMotion} animationDuration={350} dataKey="open" name="Open" fill="var(--forge-danger)" radius={[4, 4, 0, 0]} />
-              <Bar isAnimationActive={!reduceMotion} animationDuration={350} dataKey="resolved" name="Resolved" fill="var(--metric-green)" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-        <ChartCard title="Security findings" state={chartState(source, scans.length > 0)} description="From the latest finished scan of each project and type">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart margin={{ top: 8, right: 24, bottom: 4, left: 4 }} data={loaded ? securityChart(scans) : []}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--forge-rule)" />
-              <XAxis dataKey="severity" tickLine={false} axisLine={false} minTickGap={12} />
-              <YAxis width={40} tickLine={false} axisLine={false} allowDecimals={false} />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: "var(--forge-selected)", opacity: 0.45 }} />
-              <Legend wrapperStyle={legendStyle} />
-              <Bar isAnimationActive={!reduceMotion} animationDuration={350} dataKey="count" name="Findings" fill="var(--series-1)" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
+      {records.problem ? <PanelError onRetry={records.retry}>{records.problem}</PanelError> : <RecordFigures {...records} />}
+      {empty && <div className="ruled-panel"><NoProjects /></div>}
+      {!empty && !records.problem && (
+        <>
+          <LiveFigures project={project} figures={figures} />
+          <Charts records={records} figures={figures} />
+        </>
+      )}
     </div>
   )
 }

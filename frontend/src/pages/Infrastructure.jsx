@@ -1,42 +1,68 @@
-import { useEffect, useState } from 'react'
-import { Card, CardContent, CardHeader } from '../components/ui/Card'
-import { api, apiErrorMessage, unwrap } from '../services/api'
+import { useId, useState } from 'react'
 import AwsInventory from '../components/infrastructure/AwsInventory'
 import TerraformReview from '../components/infrastructure/TerraformReview'
+import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import { Field } from '../components/ui/Field'
+import { Notice } from '../components/ui/Notice'
+import { PanelError, PanelLoading } from '../components/ui/PanelState'
+import { Snippet } from '../components/ui/Snippet'
+import { useLoad } from '../hooks/useLoad'
+import { loadConnection, loadPlan, loadTemplates } from '../utils/infrastructure'
 
-function TerraformTemplates() {
-  const [templates, setTemplates] = useState(null)
-  const [selected, setSelected] = useState('')
-  const [error, setError] = useState('')
+function TerraformTemplates({ data: templates, loading, problem, retry }) {
+  const id = useId()
+  const [chosen, setChosen] = useState('')
+  const [copyProblem, setCopyProblem] = useState('')
+  const template = templates?.find((item) => item.id === chosen) || templates?.[0]
 
-  useEffect(() => {
-    let active = true
-    api.get('/infrastructure/templates').then(unwrap).then(rows => {
-      if (active) { setTemplates(rows); setSelected(rows[0]?.id || '') }
-    }).catch(failure => { if (active) setError(apiErrorMessage(failure, 'Terraform templates unavailable.')) })
-    return () => { active = false }
-  }, [])
-
-  const template = templates?.find(item => item.id === selected)
-  return <Card>
-    <CardHeader title="Terraform templates" description="Starter configuration from OpsForge, not currently deployed resources." />
-    <CardContent className="space-y-3">
-      {error && <p role="alert" className="text-amber-200">{error}</p>}
-      {!templates && !error && <p role="status">Loading templates…</p>}
-      {templates && <label className="grid gap-1">Template<select className="forge-field" value={selected} onChange={event => setSelected(event.target.value)}>
-        {templates.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-      </select></label>}
-      {template && <><h3 className="text-sm font-semibold">Terraform Template Preview</h3><pre className="overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950 p-3 text-xs"><code>{template.content}</code></pre></>}
-      {templates?.length === 0 && <p>No templates available.</p>}
-    </CardContent>
-  </Card>
+  return (
+    <Card>
+      <CardHeader title="Terraform templates" description="Starting points to copy into your own Terraform code. OpsForge deploys none of them." />
+      <CardContent className="grid gap-5">
+        {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+        {loading && <PanelLoading label="Loading templates…" />}
+        {template && (
+          <>
+            <Field id={`${id}-template`} label="Template">
+              <select id={`${id}-template`} className="forge-field sm:max-w-sm" value={template.id} onChange={(event) => setChosen(event.target.value)}>
+                {templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </Field>
+            <Snippet label="main.tf" text={template.content} onProblem={setCopyProblem} />
+            {copyProblem && <Notice tone="error">{copyProblem}</Notice>}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
 }
 
 export default function Infrastructure() {
-  return <section className="space-y-5" aria-label="Infrastructure">
-    <header className="page-intro"><div><h1 className="page-title">Infrastructure</h1><p className="page-description">AWS inventory, Terraform plan review, and cloud cost estimates.</p></div></header>
-    <AwsInventory />
-    <TerraformReview />
-    <TerraformTemplates />
-  </section>
+  const connection = useLoad(loadConnection, 'The AWS connection could not be loaded. Check your connection, then try again.')
+  const plan = useLoad(loadPlan, 'Your last plan could not be loaded. Check your connection, then try again.')
+  const templates = useLoad(loadTemplates, 'The templates could not be loaded. Check your connection, then try again.')
+
+  // The cards mostly fail together, so one press loads all of them again.
+  function retry() {
+    for (const card of [connection, plan, templates]) if (card.problem) card.retry()
+  }
+
+  return (
+    <div className="dashboard">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">Infrastructure</h1>
+          <p className="page-description">See what runs in your AWS account, estimate costs and review Terraform plans.</p>
+        </div>
+      </header>
+      <AwsInventory {...connection} retry={retry} />
+      {/* The first card grows when its answer arrives. What is below it waits, so that nothing jumps. */}
+      {connection.answered && (
+        <>
+          <TerraformReview {...plan} retry={retry} />
+          <TerraformTemplates {...templates} retry={retry} />
+        </>
+      )}
+    </div>
+  )
 }

@@ -1,170 +1,161 @@
-import { useNavigate } from 'react-router-dom'
-import { useEffect, useState } from 'react'
-import { Eye, FileCode2, FolderGit2, Plus, Rocket, Settings, Trash2 } from 'lucide-react'
-import { GitHubPushButton } from '../components/GitHubPushButton'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Eye, FileCode2, Plus, Rocket, Settings, Trash2, UploadCloud } from 'lucide-react'
+import { GitHubPushLink } from '../components/GitHubPushLink'
+import { NoProjects } from '../components/ProjectPicker'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent } from '../components/ui/Card'
+import { confirmAction } from '../components/ui/confirm'
 import { Modal } from '../components/ui/Modal'
-import { PanelLoading } from '../components/ui/PanelState'
-import { StatusBadge } from '../components/ui/StatusBadge'
-import { api, unwrap, apiErrorMessage } from '../services/api'
+import { Notice } from '../components/ui/Notice'
+import { PanelError, PanelLoading, SkeletonText } from '../components/ui/PanelState'
+import { SearchField } from '../components/ui/SearchField'
+import { useLoad } from '../hooks/useLoad'
+import { useSearchText } from '../hooks/useSearchText'
+import { api, apiErrorMessage } from '../services/api'
+import { absoluteTime, environmentLabel, projectTypeLabel, relativeTime } from '../utils/format'
+import { loadProjects, projectHome } from '../utils/projects'
 import ProjectSettingsForm from './ProjectSettingsForm'
 import './projects.css'
 
-function toRow(project) {
-  return {
-    id: project.id,
-    name: project.name,
-    stack: project.stack,
-    environment: project.environment,
-    deploymentType: project.deployment_type,
-    status: project.status || 'Unknown',
-    updated: new Date(project.updated_at).toLocaleString(),
-    project,
-  }
+/* Below this, the whole list fits on one screen. */
+const SEARCH_FROM = 7
+
+function ProjectFacts({ facts }) {
+  return (
+    <dl className="project-card-facts">
+      {facts.map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd></div>)}
+    </dl>
+  )
 }
 
-export default function Projects({ user, onLoginClick }) {
+function ProjectCard({ project, onSettings, onDeploy, onDelete }) {
+  const { id, name } = project
+  return (
+    <Card className="flex h-full flex-col">
+      <CardContent className="grid flex-1 content-start gap-4 p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="page-section-title min-w-0 wrap-anywhere"><Link to={projectHome(project)} className="project-card-name">{name}</Link></h2>
+          <div className="project-card-tools">
+            <Button size="icon" variant="ghost" icon={Settings} aria-label={`Settings of ${name}`} title="Settings" onClick={() => onSettings(project)} />
+            <Button size="icon" variant="ghost" icon={Trash2} aria-label={`Delete ${name}`} title="Delete" onClick={() => onDelete(project)} />
+          </div>
+        </div>
+        <ProjectFacts facts={[
+          ['Stack', project.stack],
+          ['Environment', environmentLabel(project.environment)],
+          ['Deployment', projectTypeLabel(project.deployment_type)],
+          ['Changed', <time key="changed" dateTime={project.updated_at} title={absoluteTime(project.updated_at)}>{relativeTime(project.updated_at)}</time>],
+        ]} />
+      </CardContent>
+      <div className="project-card-footer border-t border-slate-800 px-3 py-3 sm:px-5">
+        <fieldset aria-label={`Actions for ${name}`} className="project-card-actions">
+          <ButtonLink size="sm" variant="secondary" icon={Eye} to={projectHome(project)}>View</ButtonLink>
+          <ButtonLink size="sm" variant="secondary" icon={FileCode2} to={`/app/generated-files?project=${id}`}>Files</ButtonLink>
+          <GitHubPushLink size="sm" projectId={id} title="Push the generated files to GitHub">Push</GitHubPushLink>
+          <Button size="sm" variant="secondary" icon={Rocket} onClick={() => onDeploy(project)}>Deploy</Button>
+        </fieldset>
+      </div>
+    </Card>
+  )
+}
+
+function ProjectsLoading() {
+  const line = <SkeletonText width="6rem" />
+  return (
+    <PanelLoading label="Loading projects…">
+      <div className="project-cards">
+        {['7rem', '10rem', '8rem', '6rem'].map((width) => (
+          <Card key={width}>
+            <CardContent className="grid gap-4 p-4 sm:p-5">
+              <p className="page-section-title"><SkeletonText width={width} /></p>
+              <ProjectFacts facts={[['Stack', <SkeletonText key="stack" width="11rem" />], ['Environment', line], ['Deployment', line], ['Changed', line]]} />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </PanelLoading>
+  )
+}
+
+export default function Projects() {
+  const { data: projects, loading, problem, retry, update } = useLoad(loadProjects, 'Your projects could not be loaded. Check your connection, then try again.')
   const [editing, setEditing] = useState(null)
-  const navigate = useNavigate()
-  const [rows, setRows] = useState([])
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [message, setMessage] = useState(null)
+  const [query, setQuery] = useSearchText()
+  const wanted = query.trim().toLowerCase()
+  const found = (projects || []).filter(({ name, stack }) => `${name} ${stack}`.toLowerCase().includes(wanted))
 
-  useEffect(() => {
-    async function loadProjects() {
-      setLoading(true)
-      try {
-        const data = unwrap(await api.get('/projects'))
-        setRows(data.map((project) => toRow(project)))
-      } catch (error) {
-        setRows([])
-        setMessage(apiErrorMessage(error, 'Could not load backend projects'))
-      } finally {
-        setLoading(false)
-      }
-    }
-    void loadProjects()
-  }, [user])
-
-  const requireAuth = (event) => {
-    if (!user) {
-      event.preventDefault()
-      onLoginClick?.()
-      return false
-    }
-    return true
-  }
-
-  const openFileGenerator = (event, row) => {
-    event.preventDefault()
-    if (!requireAuth(event)) return
-    if (!row.id) return
-    setMessage('')
-    localStorage.setItem('opsforge_last_project_id', row.id)
-    void navigate('/app/generated-files')
-  }
-
-  const deployProject = async (row) => {
-    if (!row.id || !window.confirm(`Reconcile the reviewed Git state for ${row.name}?`)) return
-    setMessage('')
+  async function deploy({ id, name }) {
+    const agreed = await confirmAction({
+      title: `Deploy ${name}?`,
+      text: 'Argo CD brings the cluster to the state of the reviewed Git branch.',
+      action: 'Deploy',
+    })
+    if (!agreed) return
+    setMessage(null)
     try {
-      await api.post(`/projects/${row.id}/deploy`, { confirmed: true })
-      setMessage(`GitOps rollout requested for ${row.name}. Check Deployments for verified health.`)
+      await api.post(`/projects/${id}/deploy`, { confirmed: true })
+      setMessage({ tone: 'success', text: <>Rollout of {name} requested. <Link to="/app/deployments" className="text-link">Follow it in Deployments</Link></> })
     } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not trigger deployment'))
+      setMessage({ tone: 'error', text: apiErrorMessage(error, `${name} could not be deployed. Try again in a moment.`) })
     }
   }
 
-  const settingsSaved = (project) => {
-    setRows((current) => current.map((row) => (row.id === project.id ? toRow(project) : row)))
+  async function remove({ id, name }) {
+    const agreed = await confirmAction({
+      title: `Delete ${name}?`,
+      text: 'Its files, analysis and history are removed from OpsForge for good. Your GitHub repository and anything already deployed stay as they are.',
+      action: 'Delete project',
+      danger: true,
+    })
+    if (!agreed) return
+    setMessage(null)
+    try {
+      await api.delete(`/projects/${id}`)
+      update((current) => current.filter((project) => project.id !== id))
+      setMessage({ tone: 'success', text: `${name} was deleted.` })
+    } catch (error) {
+      setMessage({ tone: 'error', text: apiErrorMessage(error, `${name} could not be deleted. Try again in a moment.`) })
+    }
+  }
+
+  function saved(project) {
+    // The answer has no has_analysis, so the known one stays.
+    update((current) => current.map((known) => (known.id === project.id ? { ...known, ...project } : known)))
     setEditing(null)
-    setMessage(`Settings of ${project.name} saved.`)
-  }
-
-  const deleteProject = async (row) => {
-    if (!row.id) return
-    if (!window.confirm(`Delete project "${row.name}"? This cannot be undone.`)) return
-    setMessage('')
-    try {
-      await api.delete(`/projects/${row.id}`)
-      setRows((current) => current.filter((project) => project.id !== row.id))
-      setMessage(`Project ${row.name} deleted.`)
-    } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not delete project'))
-    }
+    setMessage({ tone: 'success', text: `Settings of ${project.name} saved.` })
   }
 
   return (
-    <div className="min-w-0">
-      <header className="page-intro">
+    <div className="grid min-w-0 gap-5">
+      <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">Projects</h1>
-          <p className="page-description">Your projects loaded from OpsForge API.</p>
+          <p className="page-description">Everything you generated or uploaded. Open a project, push its files to GitHub or roll it out.</p>
         </div>
-        <ButtonLink to="/generate" onClick={requireAuth} icon={Plus}>Create project</ButtonLink>
+        <div className="page-actions">
+          <ButtonLink to="/app/upload-project" variant="secondary" icon={UploadCloud}>Upload repository</ButtonLink>
+          <ButtonLink to="/generate" icon={Plus}>New project</ButtonLink>
+        </div>
       </header>
 
-      {message && <div role="status" className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div>}
-      {loading ? (
-        <Card><PanelLoading label="Loading projects…" /></Card>
-      ) : rows.length ? (
-        <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-4" aria-label="Projects">
-          {rows.map((row) => (
-            <li key={row.id ?? row.name} className="min-w-0">
-              <Card className="flex h-full flex-col">
-                <CardContent className="flex-1 space-y-4 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-cyan-400/10 text-cyan-300">
-                        <FolderGit2 size={18} aria-hidden="true" />
-                      </span>
-                      <h2 className="page-section-title min-w-0 wrap-anywhere">{row.name}</h2>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={row.status} />
-                      <Button size="icon" variant="ghost" icon={Settings} aria-label={`Settings of ${row.name}`} title="Project settings" onClick={() => setEditing(row.project)} />
-                    </div>
-                  </div>
-
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                    <div className="col-span-2 min-w-0">
-                      <dt className="text-slate-500">Stack</dt>
-                      <dd className="mt-1 wrap-anywhere text-slate-100">{row.stack}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-slate-500">Environment</dt>
-                      <dd className="mt-1 wrap-anywhere text-slate-100">{row.environment}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-slate-500">Deployment type</dt>
-                      <dd className="mt-1 wrap-anywhere text-slate-100">{row.deploymentType}</dd>
-                    </div>
-                    <div className="col-span-2 min-w-0">
-                      <dt className="text-slate-500">Last updated</dt>
-                      <dd className="mt-1 wrap-anywhere text-slate-100">{row.updated}</dd>
-                    </div>
-                  </dl>
-                </CardContent>
-
-                <div className="project-card-footer border-t border-slate-800 px-3 py-3 sm:px-5">
-                  <div role="group" aria-label={`Actions for ${row.name}`} className="project-card-actions">
-                    <ButtonLink size="sm" icon={FileCode2} to="/app/generated-files" onClick={(event) => openFileGenerator(event, row)}>Generate</ButtonLink>
-                    <ButtonLink size="sm" variant="secondary" icon={Eye} to={`/result/backend-${row.id}`} onClick={requireAuth}>View</ButtonLink>
-                    <Button size="sm" variant="secondary" icon={Rocket} onClick={(event) => (requireAuth(event) ? deployProject(row) : null)}>Deploy</Button>
-                    <GitHubPushButton size="sm" projectId={row.id} authorize={requireAuth} onMessage={setMessage} title="Push generated files to GitHub">Push</GitHubPushButton>
-                    <Button size="sm" variant="danger" icon={Trash2} onClick={(event) => (requireAuth(event) ? deleteProject(row) : null)}>Delete</Button>
-                  </div>
-                </div>
-              </Card>
-            </li>
+      {message && <Notice tone={message.tone} onClose={() => setMessage(null)}>{message.text}</Notice>}
+      {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+      {loading && <ProjectsLoading />}
+      {projects?.length === 0 && <div className="ruled-panel"><NoProjects actions={false} /></div>}
+      {(wanted || projects?.length >= SEARCH_FROM) && <SearchField label="Search projects" placeholder="Search by name or stack" value={query} onChange={setQuery} />}
+      {found.length > 0 && (
+        <ul className="project-cards" aria-label="Projects">
+          {found.map((project) => (
+            <li key={project.id} className="min-w-0"><ProjectCard project={project} onSettings={setEditing} onDeploy={deploy} onDelete={remove} /></li>
           ))}
         </ul>
-      ) : (
-        <Card><CardContent className="py-10 text-center text-sm text-slate-500">No projects found.</CardContent></Card>
       )}
+      {projects?.length > 0 && !found.length && <output className="ruled-panel ruled-panel-empty">No projects match “{query.trim()}”.</output>}
+
       <Modal open={Boolean(editing)} title="Project settings" description={editing?.name} onClose={() => setEditing(null)}>
-        {editing && <ProjectSettingsForm project={editing} onSaved={settingsSaved} />}
+        {editing && <ProjectSettingsForm project={editing} onSaved={saved} />}
       </Modal>
     </div>
   )

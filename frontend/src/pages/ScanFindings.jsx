@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback } from 'react'
+import { Notice } from '../components/ui/Notice'
+import { PanelError, PanelLoading } from '../components/ui/PanelState'
 import { StatusBadge } from '../components/ui/StatusBadge'
-import { api, apiErrorMessage, unwrap } from '../services/api'
+import { useLoad } from '../hooks/useLoad'
+import { api, unwrap } from '../services/api'
 import { severities } from '../utils/scans'
 
 function updateAdvice({ PkgName: name = 'this package', InstalledVersion: installed = '', FixedVersion: fixed }) {
@@ -47,39 +50,33 @@ function findingsOf(report) {
 
 function Finding({ finding, className }) {
   return (
-    <li className={`grid gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-4 ${className}`}>
-      <div className="flex flex-wrap items-center gap-2">
+    <li className={`grid gap-1.5 py-4 first:pt-0 last:pb-0 ${className}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <StatusBadge status={finding.severity} />
-        <span className="font-mono text-xs text-slate-400">{finding.id}</span>
+        <span className="font-mono text-[.8125rem] text-slate-400">{finding.id}</span>
       </div>
-      <h3 className="text-base font-semibold text-white">{finding.title}</h3>
-      <p className="break-all font-mono text-xs text-cyan-100">{finding.location}</p>
-      <p className="max-w-prose text-sm text-slate-300">{finding.advice}</p>
+      <h3 className="text-base font-semibold wrap-anywhere text-slate-100">{finding.title}</h3>
+      <p className="font-mono text-[.8125rem] wrap-anywhere text-slate-300">{finding.location}</p>
+      <p className="max-w-prose text-sm wrap-anywhere text-slate-300">{finding.advice}</p>
     </li>
   )
 }
 
 export default function ScanFindings({ scan }) {
-  const [findings, setFindings] = useState(null)
-  const [error, setError] = useState('')
+  const request = useCallback(async () => findingsOf(unwrap(await api.get(`/security/scans/${scan.id}`)).result_json), [scan.id])
+  const { data: findings, loading, problem, retry } = useLoad(request, 'The findings could not be loaded. Check your connection, then try again.')
 
-  useEffect(() => {
-    let current = true
-    api.get(`/security/scans/${scan.id}`)
-      .then(response => { if (current) setFindings(findingsOf(unwrap(response).result_json)) })
-      .catch(failure => { if (current) setError(apiErrorMessage(failure, 'Could not load the findings.')) })
-    return () => { current = false }
-  }, [scan.id])
-
-  if (error) return <p role="alert" className="text-sm text-rose-200">{error}</p>
-  if (!findings) return <output className="text-sm text-slate-400">Loading findings…</output>
+  if (problem) return <PanelError onRetry={retry}>{problem}</PanelError>
+  if (loading) return <PanelLoading label="Loading findings…" />
   return (
     <div className="grid gap-4">
-      {scan.status !== 'completed' && <p className="text-sm text-amber-200">{failures[scan.scan_type] || failures.other}</p>}
+      {scan.status !== 'completed' && <Notice tone="warning">{failures[scan.scan_type] || failures.other}</Notice>}
       {scan.status === 'completed' && !findings.length && <p className="text-sm text-slate-300">Nothing found. Scans only know published problems, so this does not prove that the project is secure.</p>}
-      <ul className="grid gap-3">
-        {findings.map(finding => <Finding key={finding.position} finding={finding} className={finding.position > VISIBLE_AT_FIRST ? deferred : ''} />)}
-      </ul>
+      {findings.length > 0 && (
+        <ul className="divide-y divide-slate-800">
+          {findings.map(finding => <Finding key={finding.position} finding={finding} className={finding.position > VISIBLE_AT_FIRST ? deferred : ''} />)}
+        </ul>
+      )}
     </div>
   )
 }

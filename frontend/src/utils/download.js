@@ -1,3 +1,6 @@
+// Safari asks for permission before the first download, and the file has to be there until that is answered.
+const KEEP_FOR = 60_000
+
 export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -8,7 +11,6 @@ export function downloadBlob(blob, filename) {
     link.click()
   } finally {
     link.remove()
-    // Let the browser start reading the URL before releasing it.
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    window.setTimeout(() => URL.revokeObjectURL(url), KEEP_FOR)
   }
 }

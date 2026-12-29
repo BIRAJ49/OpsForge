@@ -1,134 +1,119 @@
-import { useEffect, useRef, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useLoad } from '../../hooks/useLoad'
+import { api, clusterErrorMessage, unwrap } from '../../services/api'
+import { isNotLive } from '../../utils/liveMode'
 import { Button } from '../ui/Button'
-import { api, apiErrorMessage, unwrap } from '../../services/api'
+import { Field } from '../ui/Field'
+import { Notice } from '../ui/Notice'
+import { PanelError } from '../ui/PanelState'
+import { SearchField } from '../ui/SearchField'
 import LogTerminal from './LogTerminal'
+import { NotLive } from './NotLive'
 
-const controlClass = 'h-10 w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-slate-100'
-const messages = {
-  loading: 'Loading project pods…',
-  disabled: 'Monitoring is disabled for this project.',
-  not_connected: 'The project namespace is not connected or verified.',
-  unavailable: 'Kubernetes pod logs are unavailable.',
-  idle: 'Choose a pod and container, then load the log tail.',
-  kubernetes: 'No log lines were returned for this selection.',
-}
+const unreadable = 'The pods cannot be read right now. Try again in a moment.'
+const nothingYet = { rows: null, truncated: false, problem: '', loading: false }
 
-function useTargets(projectId) {
-  const [result, setResult] = useState({ mode: 'loading', targets: [] })
-  useEffect(() => {
-    const controller = new AbortController()
-    async function load() {
-      try {
-        const data = unwrap(await api.get(`/logs/projects/${projectId}/targets`, { signal: controller.signal }))
-        if (!controller.signal.aborted) setResult(data)
-      } catch {
-        if (!controller.signal.aborted) setResult({ mode: 'unavailable', targets: [] })
-      }
-    }
-    void load()
-    return () => controller.abort()
-  }, [projectId])
-  return result
-}
-
+/** The latest lines of one container. A new request stops the one before it. */
 function useTail(projectId) {
   const request = useRef(null)
-  const [result, setResult] = useState(null)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [tail, setTail] = useState(nothingYet)
   useEffect(() => () => request.current?.abort(), [])
 
   function clear() {
     request.current?.abort()
-    setResult(null)
-    setError('')
-    setLoading(false)
+    setTail(nothingYet)
   }
 
   async function load(query) {
-    clear()
+    request.current?.abort()
     const controller = new AbortController()
     request.current = controller
-    setLoading(true)
+    setTail({ ...nothingYet, loading: true })
+    let next
     try {
-      const data = unwrap(await api.get(`/logs/projects/${projectId}/pod?${new URLSearchParams(query)}`, { signal: controller.signal }))
-      if (!controller.signal.aborted) setResult(data)
-    } catch (exception) {
-      if (!controller.signal.aborted) {
-        setResult({ mode: 'unavailable', rows: [] })
-        setError(apiErrorMessage(exception, messages.unavailable))
-      }
-    } finally {
-      if (!controller.signal.aborted) setLoading(false)
+      const { mode, rows = [], truncated } = unwrap(await api.get(`/logs/projects/${projectId}/pod?${new URLSearchParams(query)}`, { signal: controller.signal }))
+      next = mode === 'kubernetes' ? { rows, truncated } : { problem: unreadable }
+    } catch (error) {
+      next = { problem: clusterErrorMessage(error, unreadable) }
     }
+    if (!controller.signal.aborted) setTail({ ...nothingYet, ...next })
   }
-  return { result, error, loading, clear, load }
+
+  return { ...tail, clear, load }
 }
 
-function TailControls({ targets, selection, update, loading, onLoad }) {
-  const selectedPod = targets.find(item => item.pod === selection.pod) || targets[0]
-  const containers = selectedPod?.containers || []
-  const container = containers.includes(selection.container) ? selection.container : containers[0] || ''
-  const pod = selectedPod?.pod || ''
-  return <form className="space-y-3" onSubmit={event => {
-    event.preventDefault()
-    if (loading || !pod || !container) return
-    void onLoad({ pod, container, previous: String(selection.previous), minutes: selection.minutes, limit: '200' })
-  }}>
-    <div className="grid gap-3 sm:grid-cols-3">
-      <label className="space-y-1 text-sm">Pod
-        <select aria-label="Pod" className={controlClass} value={pod} disabled={loading || !targets.length} onChange={event => update({ pod: event.target.value, container: '' })}>
-          {targets.length ? targets.map(item => <option key={item.pod}>{item.pod}</option>) : <option value="">No pods available</option>}
-        </select>
-      </label>
-      <label className="space-y-1 text-sm">Container
-        <select aria-label="Container" className={controlClass} value={container} disabled={loading || !containers.length} onChange={event => update({ container: event.target.value })}>
-          {containers.length ? containers.map(name => <option key={name}>{name}</option>) : <option value="">No containers</option>}
-        </select>
-      </label>
-      <label className="space-y-1 text-sm">Time window
-        <select aria-label="Time window" className={controlClass} value={selection.minutes} disabled={loading} onChange={event => update({ minutes: event.target.value })}>
-          <option value="5">Last 5 minutes</option><option value="15">Last 15 minutes</option><option value="60">Last hour</option>
-        </select>
-      </label>
-    </div>
-    <div className="flex flex-wrap items-center gap-3">
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selection.previous} disabled={loading} onChange={event => update({ previous: event.target.checked })} /> Previous container instance</label>
-      <Button type="submit" disabled={!pod || !container} loading={loading}>Load log tail</Button>
-    </div>
-  </form>
+function Choice({ label, value, onChange, options }) {
+  const id = useId()
+  return (
+    <Field id={id} label={label}>
+      <select id={id} className="forge-field" value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map(([option, name = option]) => <option key={option} value={option}>{name}</option>)}
+      </select>
+    </Field>
+  )
 }
 
-function PodTail({ projectId, namespace, targets }) {
-  const [selection, setSelection] = useState({ pod: '', container: '', previous: false, minutes: '15' })
+const periods = [['5', 'Last 5 minutes'], ['15', 'Last 15 minutes'], ['60', 'Last hour']]
+
+function PodTail({ project, pods, onRefresh }) {
+  const [choice, setChoice] = useState({ pod: '', container: '', previous: false, minutes: '15' })
   const [search, setSearch] = useState('')
-  const tail = useTail(projectId)
-  const mode = tail.loading ? 'loading' : tail.result?.mode || 'idle'
-  const rows = (tail.result?.rows || []).filter(row => row.message.toLowerCase().includes(search.toLowerCase()))
+  const { rows, truncated, problem, loading, clear, load } = useTail(project.id)
+  const { pod, containers } = pods.find((item) => item.pod === choice.pod) || pods[0]
+  const container = containers.includes(choice.container) ? choice.container : containers[0]
+  const shown = (rows || []).filter(({ message }) => message.toLowerCase().includes(search.toLowerCase()))
 
-  function update(values) {
-    tail.clear()
-    setSelection(current => ({ ...current, ...values }))
+  function choose(values) {
+    clear()
+    setChoice((now) => ({ ...now, ...values }))
   }
 
-  return <section className="space-y-3" aria-label="Project pod logs">
-    <TailControls targets={targets} selection={selection} update={update} loading={tail.loading} onLoad={tail.load} />
-    <label className="block max-w-md text-sm">Filter loaded lines
-      <input aria-label="Filter loaded lines" className={controlClass} value={search} onChange={event => setSearch(event.target.value)} placeholder="Search log tail" />
-    </label>
-    {tail.result?.truncated && <p role="status" className="text-sm text-amber-200">The tail may be incomplete due to the time, line, or byte limit.</p>}
-    {tail.error && <p role="alert" className="text-sm text-amber-200">{tail.error}</p>}
-    <LogTerminal namespace={namespace} mode={mode} rows={rows} loading={tail.loading} emptyMessage={messages[mode] || messages.unavailable} />
-  </section>
+  function submit(event) {
+    event.preventDefault()
+    if (!loading) void load({ pod, container, previous: String(choice.previous), minutes: choice.minutes, limit: '200' })
+  }
+
+  let empty = 'Choose a pod, then load its logs.'
+  if (rows) empty = rows.length ? 'No line contains this text.' : 'This container wrote nothing in the chosen period.'
+
+  return (
+    <>
+      <form className="grid gap-4" onSubmit={submit}>
+        <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          <Choice label="Pod" value={pod} options={pods.map((item) => [item.pod])} onChange={(value) => choose({ pod: value, container: '' })} />
+          <Choice label="Container" value={container} options={containers.map((name) => [name])} onChange={(value) => choose({ container: value })} />
+          <Choice label="Period" value={choice.minutes} options={periods} onChange={(value) => choose({ minutes: value })} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <Button type="submit" loading={loading}>Load logs</Button>
+          <Button type="button" variant="secondary" icon={RefreshCw} onClick={onRefresh}>Refresh pods</Button>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={choice.previous} onChange={(event) => choose({ previous: event.target.checked })} />From before the last restart
+          </label>
+        </div>
+      </form>
+      {rows?.length > 0 && <SearchField label="Search these lines" value={search} onChange={setSearch} />}
+      {truncated && <Notice tone="warning">Only the latest lines are here. Choose a shorter period to be sure that none is missing.</Notice>}
+      {problem ? <Notice tone="error">{problem}</Notice> : <LogTerminal title={pod} note={rows ? 'Up to 200 lines' : undefined} rows={shown} loading={loading} empty={empty} />}
+    </>
+  )
 }
 
-export default function ProjectPodLogs({ projectId, namespace }) {
-  const result = useTargets(projectId)
-  if (result.mode !== 'kubernetes') return <LogTerminal namespace={namespace} mode={result.mode} rows={[]} loading={result.mode === 'loading'} emptyMessage={messages[result.mode] || messages.unavailable} />
-  if (!result.targets.length) return <LogTerminal namespace={namespace} mode="kubernetes" rows={[]} emptyMessage="No pods found in this project namespace." />
-  return <div className="space-y-3">
-    <p className="text-sm text-slate-400">Read the latest container logs directly from Kubernetes. This is a bounded tail, not stored Loki history.</p>
-    {result.truncated && <p role="status" className="text-sm text-amber-200">Only the first 100 pods are listed.</p>}
-    <PodTail projectId={projectId} namespace={namespace} targets={result.targets} />
-  </div>
+/** The logs of a running pod, read from Kubernetes at this moment. */
+export default function ProjectPodLogs({ project }) {
+  const request = useCallback(async () => unwrap(await api.get(`/logs/projects/${project.id}/targets`)), [project.id])
+  const { data, loading, problem, retry, refresh } = useLoad(request, unreadable, clusterErrorMessage)
+  const { mode, targets: pods = [], truncated } = data || {}
+
+  if (problem || mode === 'unavailable') return <PanelError onRetry={retry}>{problem || unreadable}</PanelError>
+  if (isNotLive(mode)) return <NotLive mode={mode} project={project} what="logs" />
+  return (
+    <section className="grid gap-4" aria-label="Pod logs">
+      {truncated && <Notice tone="warning">Only the first 100 pods are listed.</Notice>}
+      {pods.length > 0
+        ? <PodTail project={project} pods={pods} onRefresh={refresh} />
+        : <LogTerminal title={project.name} rows={[]} loading={loading} empty="No pod of this project is running." />}
+    </section>
+  )
 }

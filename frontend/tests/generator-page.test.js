@@ -1,0 +1,160 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import GeneratorPage from '../src/pages/saas/GeneratorPage'
+import { api } from '../src/services/api'
+import { getProjects } from '../src/utils/generator'
+import { refused, response, setUpPage, stubStorage, unreachable } from './page'
+
+const user = { id: 11, role: 'USER', name: 'Test Operator', email: 'operator@example.com' }
+
+describe('generator page', () => {
+  const page = setUpPage()
+  let stored, post
+  beforeEach(() => {
+    sessionStorage.clear()
+    stored = stubStorage()
+    post = vi.spyOn(api, 'post').mockResolvedValue(response({ id: 9 }))
+  })
+
+  function Result() {
+    return createElement('p', { id: 'result' }, useLocation().state?.notice || 'Saved')
+  }
+  const open = (person = null) => page.show(createElement(Routes, null,
+    createElement(Route, { path: '/generate', element: createElement(GeneratorPage, { user: person }) }),
+    createElement(Route, { path: '/result/:id', element: createElement(Result) }),
+    createElement(Route, { path: '*', element: null }),
+  ), '/generate')
+  const starting = (text) => page.all('button').find((node) => node.textContent.trim().startsWith(text))
+  const result = () => page.find('#result')?.textContent
+
+  describe('for visitors', () => {
+    it('asks for a description first and puts the cursor there', async () => {
+      await open()
+      expect(page.text()).toContain('3 of 3 guest generations left. Results are saved in this browser.')
+      await page.submit()
+      expect(page.find('[role="alert"]').textContent).toContain('Describe what you want to build first.')
+      expect(document.activeElement).toBe(page.find('textarea'))
+      expect(post).not.toHaveBeenCalled()
+      await page.click(starting('Build a React and FastAPI SaaS dashboard'))
+      expect(page.find('textarea').value).toContain('React and FastAPI')
+      expect(page.find('[role="alert"]')).toBeNull()
+    })
+
+    it('makes the files in the browser and counts the try', async () => {
+      await open()
+      await page.type('textarea', 'A Go API with Redis on Kubernetes')
+      await page.submit()
+      expect(post.mock.calls).toEqual([['/guest/usage/increment', {}, { headers: { 'X-Guest-Id': stored.get('opsforge_guest_id') } }]])
+      expect(result()).toBe('Saved')
+      expect(getProjects()[0].requirement).toBe('A Go API with Redis on Kubernetes')
+      expect(stored.get('opsforge_guest_generation_count')).toBe('1')
+    })
+
+    it('starts from a template at the chosen depth', async () => {
+      await open()
+      await page.click(starting('Start from a template'))
+      expect(page.find('textarea').placeholder).toBe('Add a project name or context for the Kubernetes template.')
+      await page.click(starting('Docker'))
+      await page.click(starting('Advanced'))
+      expect(starting('Docker').getAttribute('aria-pressed')).toBe('true')
+      expect(page.text()).toContain('Output comes from the Docker template at advanced depth.')
+      await page.press('Generate from template')
+      expect(getProjects()[0].title).toBe('Advanced Docker Project')
+    })
+
+    it('keeps the text over a login, until the files are made', async () => {
+      await open()
+      await page.type('textarea', 'A shop with PostgreSQL')
+      await page.show(createElement('p'), '/login')
+      await open()
+      expect(page.find('textarea').value).toBe('A shop with PostgreSQL')
+      await page.submit()
+      expect(result()).toBe('Saved')
+      expect(sessionStorage).toHaveLength(0)
+    })
+
+    it('stops after three projects and says how to go on', async () => {
+      stored.set('opsforge_guest_generation_count', '3')
+      await open()
+      expect(page.find('.notice').textContent).toBe('You have used all 3 guest generations. Create an account or log in to go on. Your text stays here.')
+      expect(page.control('Generate project').disabled).toBe(true)
+      await page.press('Create an account')
+      expect(page.address()).toBe('/signup')
+    })
+
+    it('says why it did not work and keeps the text', async () => {
+      post.mockRejectedValueOnce(refused('RATE_LIMITED', 429)).mockRejectedValueOnce(unreachable())
+      await open()
+      await page.type('textarea', 'A shop')
+      await page.submit()
+      expect(page.find('[role="alert"]').textContent).toBe('Too many requests. Try again later.')
+      await page.submit()
+      expect(page.find('[role="alert"]').textContent).toBe('The project could not be generated. Try again.')
+      expect(page.find('textarea').value).toBe('A shop')
+      expect(getProjects()).toEqual([])
+    })
+  })
+
+  describe('for members', () => {
+    beforeEach(() => vi.spyOn(api, 'get').mockResolvedValue(response({ preferences: { default_environment: 'prod' } })))
+
+    it('saves the project with the default environment, or another one', async () => {
+      await open(user)
+      expect(page.text()).toContain('Projects are saved to your account.')
+      expect(page.find('select').value).toBe('prod')
+      await page.choose('select', 'staging')
+      await page.type('textarea', 'A self-healing FastAPI service with Prometheus on Kubernetes')
+      await page.submit()
+      expect(post.mock.calls[0]).toEqual(['/projects', expect.objectContaining({ environment: 'staging', app_type: 'fullstack', security_scan_enabled: true })])
+      expect(post.mock.calls[0][1].name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+      expect(post.mock.calls[1]).toEqual(['/projects/9/generate'])
+      expect(getProjects()[0].backendProjectId).toBe(9)
+      expect(result()).toBe('Saved')
+    })
+
+    it('tells how long it takes while it works', async () => {
+      let finish
+      post.mockReturnValue(new Promise((done) => { finish = done }))
+      await open(user)
+      await page.type('textarea', 'A shop')
+      await page.submit()
+      expect(page.find('.form-footer output').textContent).toBe('Writing your files. This can take up to a minute.')
+      expect(page.control('Generate project').getAttribute('aria-busy')).toBe('true')
+      await act(async () => finish(response({ id: 9 })))
+      expect(result()).toBe('Saved')
+    })
+
+    it('makes the files in the browser when the server does not answer, and says so', async () => {
+      post.mockRejectedValue(unreachable())
+      await open(user)
+      await page.type('textarea', 'A shop')
+      await page.submit()
+      expect(result()).toBe('The server did not answer. These files were made in your browser and are saved only here.')
+    })
+
+    it('starts with development when the settings are not there', async () => {
+      vi.mocked(api.get).mockRejectedValueOnce(unreachable()).mockResolvedValueOnce(response({}))
+      await open(user)
+      expect(page.find('select').value).toBe('dev')
+      expect(page.find('select').disabled).toBe(false)
+      await page.show(createElement('p'), '/other')
+      await open(user)
+      expect(page.find('select').value).toBe('dev')
+    })
+
+    it('waits for the settings before it generates', async () => {
+      let answer
+      vi.mocked(api.get).mockReturnValue(new Promise((done) => { answer = done }))
+      await open(user)
+      await page.type('textarea', 'A shop')
+      expect(page.control('Generate project').disabled).toBe(true)
+      await page.submit()
+      expect(post).not.toHaveBeenCalled()
+      await page.show(createElement('p'), '/other')
+      await act(async () => answer(response({ preferences: { default_environment: 'prod' } })))
+      expect(page.text()).toBe('')
+    })
+  })
+})

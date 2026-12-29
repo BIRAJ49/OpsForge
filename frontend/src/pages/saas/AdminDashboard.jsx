@@ -1,51 +1,118 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Download, Files, UserCheck, Users } from 'lucide-react'
 import { ButtonLink } from '../../components/ui/Button'
 import { BarList, Breakdown, DashboardActivity, DashboardMetric, StatStrip } from '../../components/ui/DashboardPanels'
-import { PanelLoading } from '../../components/ui/PanelState'
-import { absoluteTime, projectTypeLabel, relativeTime } from '../../utils/format'
-import { api, apiErrorMessage, unwrap } from '../../services/api'
+import { PanelError, PanelLoading, SkeletonText } from '../../components/ui/PanelState'
+import { useLoad } from '../../hooks/useLoad'
+import { absoluteTime, counted, environmentLabel, formatNumber, projectTypeLabel, relativeTime } from '../../utils/format'
+import { api, unwrap } from '../../services/api'
 
-function SectionHead({ id, title, link }) {
+async function loadStats() {
+  return unwrap(await api.get('/admin/stats'))
+}
+
+/* One panel of the page: its rows while loading, then the content or a line that says why there is none. */
+function Panel({ id, title, link, subject, status, empty, placeholder, children }) {
+  let content = children
+  if (status === 'loading') content = <PanelLoading label={`Loading ${subject.toLowerCase()}…`}>{placeholder}</PanelLoading>
+  if (status === 'failed') content = <p className="ruled-panel-empty">Could not be loaded.</p>
+  if (status === 'ready' && empty) content = <p className="ruled-panel-empty">{empty}</p>
   return (
-    <div className="dashboard-section-head">
-      <h2 id={id} className="page-section-title">{title}</h2>
-      {link && <Link to={link[1]}>{link[0]}</Link>}
-    </div>
+    <section className="dashboard-section" aria-labelledby={id}>
+      <div className="dashboard-section-head">
+        <h2 id={id} className="page-section-title">{title}</h2>
+        {link && <Link to={link[1]}>{link[0]}</Link>}
+      </div>
+      <div className="ruled-panel">{content}</div>
+    </section>
   )
 }
 
-export default function AdminDashboard() {
-  const [users, setUsers] = useState([])
-  const [stats, setStats] = useState(null)
-  const [apiNotice, setApiNotice] = useState('')
-  const [loading, setLoading] = useState(true)
-  const totalUsers = stats?.total_users ?? users.length
-  const activeUsers = stats?.active_users ?? users.filter((user) => user.is_active).length
-  const inactiveUsers = Math.max(0, totalUsers - activeUsers)
-  const projectTypes = (stats?.most_used_project_types || []).map(({ type, count }) => [projectTypeLabel(type), count])
-  const activity = (stats?.activity || []).map((item, index) => ({ id: `${item.project_id ?? 'event'}-${index}`, label: item.label, time: item.time }))
-  const newestUsers = (stats?.recent_users || users).slice(0, 5)
-  const newestProjects = (stats?.recent_projects || []).slice(0, 5)
+const activityRows = (
+  <ul className="dashboard-activity">
+    {['11rem', '14rem', '9rem', '12rem', '15rem', '10rem'].map((width) => (
+      <li key={width}><span className="dashboard-activity-label"><SkeletonText width={width} /></span><span className="dashboard-activity-time"><SkeletonText width="5rem" /></span></li>
+    ))}
+  </ul>
+)
 
-  useEffect(() => {
-    async function loadAdminData() {
-      try {
-        const [userRows, statData] = await Promise.all([
-          api.get('/admin/users'),
-          api.get('/admin/stats'),
-        ])
-        setUsers(unwrap(userRows) || [])
-        setStats(unwrap(statData))
-      } catch (error) {
-        setApiNotice(apiErrorMessage(error, 'Platform statistics could not be loaded. Check that the API is running, then reload.'))
-      } finally {
-        setLoading(false)
-      }
-    }
-    void loadAdminData()
-  }, [])
+const typeRows = (
+  <dl className="bar-list">
+    {['5rem', '4rem', '3rem', '4.5rem'].map((width) => (
+      <div key={width}><dt><SkeletonText width={width} /></dt><span className="bar-list-track" /><dd><SkeletonText width="1.5rem" /></dd></div>
+    ))}
+  </dl>
+)
+
+const statusRows = <Breakdown loading items={[{ label: 'Active', tone: 'green' }, { label: 'Inactive', tone: 'amber' }]} />
+
+const listRows = (
+  <ul className="admin-dashboard-list">
+    {['8rem', '10rem', '7rem', '9rem', '6rem'].map((width) => (
+      <li key={width}>
+        <span><strong><SkeletonText width={width} /></strong><span><SkeletonText width="11rem" /></span></span>
+        <span className="admin-dashboard-list-meta"><SkeletonText width="4rem" /></span>
+      </li>
+    ))}
+  </ul>
+)
+
+function AccountRow({ account }) {
+  return (
+    <li>
+      <span className="min-w-0">
+        <strong>{account.name}</strong>
+        <span>{account.email}</span>
+      </span>
+      <span className="admin-dashboard-list-meta">
+        <span>{account.role === 'ADMIN' ? 'Admin' : 'User'}{account.is_active === false ? ', inactive' : ''}</span>
+        {account.created_at && <time dateTime={account.created_at} title={absoluteTime(account.created_at)}>Joined {relativeTime(account.created_at)}</time>}
+      </span>
+    </li>
+  )
+}
+
+function ProjectRow({ project }) {
+  return (
+    <li>
+      <span className="min-w-0">
+        <strong className="font-mono text-[0.8125rem]">{project.name}</strong>
+        <span>{projectTypeLabel(project.deployment_type)}{project.environment ? ` for ${environmentLabel(project.environment).toLowerCase()}` : ''}</span>
+      </span>
+      <span className="admin-dashboard-list-meta">
+        {project.created_at && <time dateTime={project.created_at} title={absoluteTime(project.created_at)}>{relativeTime(project.created_at)}</time>}
+      </span>
+    </li>
+  )
+}
+
+const unknown = { value: '—', detail: 'Could not be loaded' }
+
+/* The four totals. Without an answer from the server they show a dash, never a zero. */
+function totals(stats, types) {
+  if (!stats) return { users: unknown, projects: unknown, downloads: unknown, inactive: unknown }
+  const inactive = Math.max(0, stats.total_users - stats.active_users)
+  return {
+    users: { value: stats.total_users, detail: `${formatNumber(stats.active_users)} active` },
+    projects: { value: stats.total_projects ?? 0, detail: counted(types.length, 'deployment type') },
+    downloads: { value: stats.total_downloads ?? 0, detail: 'ZIP and PDF exports' },
+    inactive: inactive
+      ? { value: inactive, detail: <Link to="/admin/user-management">Review accounts</Link>, tone: 'amber' }
+      : { value: 0, detail: 'Every account is active' },
+  }
+}
+
+export default function AdminDashboard() {
+  const { data: stats, loading, problem, retry } = useLoad(loadStats, 'Platform statistics could not be loaded. Check your connection, then try again.')
+  const types = (stats?.most_used_project_types || [])
+    .map(({ type, count }) => [projectTypeLabel(type), count])
+    .sort(([, one], [, other]) => other - one)
+  const activity = (stats?.activity || []).map((item, index) => ({ id: `${item.project_id ?? 'event'}-${index}`, label: item.label, time: item.time }))
+  const accounts = (stats?.recent_users || []).slice(0, 5)
+  const projects = (stats?.recent_projects || []).slice(0, 5)
+  const figures = totals(stats, types)
+  const settled = problem ? 'failed' : 'ready'
+  const status = loading ? 'loading' : settled
 
   return (
     <div className="dashboard">
@@ -60,72 +127,35 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      {apiNotice && <p role="status" className="rounded-md border border-amber-400/40 bg-amber-400/8 p-3 text-sm text-amber-200">{apiNotice}</p>}
+      {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
 
       <StatStrip label="Platform totals" loading={loading}>
-        <DashboardMetric label="Registered users" loading={loading} icon={Users} value={apiNotice ? "—" : totalUsers} detail={apiNotice ? "Unavailable" : `${activeUsers} active`} />
-        <DashboardMetric label="Projects" loading={loading} icon={Files} value={apiNotice ? "—" : stats?.total_projects ?? 0} detail={apiNotice ? "Unavailable" : `${projectTypes.length} deployment ${projectTypes.length === 1 ? 'type' : 'types'} in use`} />
-        <DashboardMetric label="Downloads" loading={loading} icon={Download} value={apiNotice ? "—" : stats?.total_downloads ?? 0} detail="ZIP and PDF exports" />
-        <DashboardMetric label="Inactive accounts" loading={loading} icon={UserCheck} value={apiNotice ? "—" : inactiveUsers} detail={apiNotice ? "Unavailable" : inactiveUsers ? 'Review in user management' : 'Every account is active'} tone={inactiveUsers ? 'amber' : undefined} />
+        <DashboardMetric label="Registered users" loading={loading} icon={Users} {...figures.users} />
+        <DashboardMetric label="Projects" loading={loading} icon={Files} {...figures.projects} />
+        <DashboardMetric label="Downloads" loading={loading} icon={Download} {...figures.downloads} />
+        <DashboardMetric label="Inactive accounts" loading={loading} icon={UserCheck} {...figures.inactive} />
       </StatStrip>
 
       <div className="dashboard-columns">
-        <section className="dashboard-section" aria-labelledby="admin-activity-title">
-          <SectionHead id="admin-activity-title" title="Recent activity" link={['Audit logs', '/admin/audit-logs']} />
-          <div className="ruled-panel">
-            {loading ? <PanelLoading label="Loading activity…" /> : activity.length
-              ? <DashboardActivity items={activity} />
-              : <p className="ruled-panel-empty">{apiNotice ? "Activity unavailable." : "No activity yet."}</p>}
-          </div>
-        </section>
-        <section className="dashboard-section" aria-labelledby="admin-types-title">
-          <SectionHead id="admin-types-title" title="Projects by deployment type" />
-          <div className="ruled-panel">
-            {loading ? <PanelLoading label="Loading deployment types…" /> : projectTypes.length
-              ? <BarList items={projectTypes} label="Projects by deployment type" />
-              : <p className="ruled-panel-empty">{apiNotice ? "Deployment types unavailable." : "No projects have been generated yet."}</p>}
-          </div>
-        </section>
+        <Panel id="admin-activity-title" title="Recent activity" link={['Audit logs', '/admin/audit-logs']} subject="Activity" status={status} placeholder={activityRows} empty={!activity.length && 'No activity yet.'}>
+          <DashboardActivity items={activity} />
+        </Panel>
+        <Panel id="admin-types-title" title="Projects by deployment type" subject="Deployment types" status={status} placeholder={typeRows} empty={!types.length && 'No projects have been generated yet.'}>
+          <BarList items={types} label="Projects by deployment type" />
+        </Panel>
       </div>
 
-      <section className="dashboard-section" aria-labelledby="accounts-breakdown-title">
-        <SectionHead id="accounts-breakdown-title" title="Account status" link={['Manage accounts', '/admin/user-management']} />
-        <div className="ruled-panel">{loading ? <PanelLoading label="Loading account status…" rows={1} /> : apiNotice ? <p className="ruled-panel-empty">Account status unavailable.</p> : <Breakdown label="Account status distribution" items={[{ label: 'Active', value: activeUsers, tone: 'green' }, { label: 'Inactive', value: inactiveUsers, tone: 'amber' }]} />}</div>
-      </section>
+      <Panel id="accounts-breakdown-title" title="Account status" link={['Manage accounts', '/admin/user-management']} subject="Account status" status={status} placeholder={statusRows}>
+        <Breakdown label="Account status distribution" items={[{ label: 'Active', value: stats?.active_users ?? 0, tone: 'green' }, { label: 'Inactive', value: (stats?.total_users ?? 0) - (stats?.active_users ?? 0), tone: 'amber' }]} />
+      </Panel>
+
       <div className="dashboard-columns admin-dashboard-lists">
-        <section className="dashboard-section" aria-labelledby="admin-users-title">
-          <SectionHead id="admin-users-title" title="Newest accounts" link={['All users', '/admin/user-management']} />
-          <ul className="ruled-panel admin-dashboard-list">
-            {loading ? <li><PanelLoading label="Loading accounts…" /></li> : newestUsers.length ? newestUsers.map((user) => (
-              <li key={user.id}>
-                <span className="min-w-0">
-                  <strong>{user.name}</strong>
-                  <span>{user.email}</span>
-                </span>
-                <span className="admin-dashboard-list-meta">
-                  <span>{user.role === 'ADMIN' ? 'Admin' : 'User'}{user.is_active === false ? ', inactive' : ''}</span>
-                  {user.created_at && <time dateTime={user.created_at} title={absoluteTime(user.created_at)}>Joined {relativeTime(user.created_at)}</time>}
-                </span>
-              </li>
-            )) : <li className="ruled-panel-empty">{apiNotice ? "Accounts unavailable." : "No accounts yet."}</li>}
-          </ul>
-        </section>
-        <section className="dashboard-section" aria-labelledby="admin-projects-title">
-          <SectionHead id="admin-projects-title" title="Latest projects" link={['All projects', '/admin/generated-projects']} />
-          <ul className="ruled-panel admin-dashboard-list">
-            {loading ? <li><PanelLoading label="Loading projects…" /></li> : newestProjects.length ? newestProjects.map((project) => (
-              <li key={project.id}>
-                <span className="min-w-0">
-                  <strong className="font-mono text-[0.8125rem]">{project.name}</strong>
-                  <span>{projectTypeLabel(project.deployment_type)}{project.environment ? ` to ${project.environment}` : ''}</span>
-                </span>
-                <span className="admin-dashboard-list-meta">
-                  {project.created_at && <time dateTime={project.created_at} title={absoluteTime(project.created_at)}>{relativeTime(project.created_at)}</time>}
-                </span>
-              </li>
-            )) : <li className="ruled-panel-empty">{apiNotice ? "Projects unavailable." : "No projects yet."}</li>}
-          </ul>
-        </section>
+        <Panel id="admin-users-title" title="Newest accounts" link={['All users', '/admin/user-management']} subject="Accounts" status={status} placeholder={listRows} empty={!accounts.length && 'No accounts yet.'}>
+          <ul className="admin-dashboard-list">{accounts.map((account) => <AccountRow key={account.id} account={account} />)}</ul>
+        </Panel>
+        <Panel id="admin-projects-title" title="Latest projects" link={['All projects', '/admin/generated-projects']} subject="Projects" status={status} placeholder={listRows} empty={!projects.length && 'No projects yet.'}>
+          <ul className="admin-dashboard-list">{projects.map((project) => <ProjectRow key={project.id} project={project} />)}</ul>
+        </Panel>
       </div>
     </div>
   )

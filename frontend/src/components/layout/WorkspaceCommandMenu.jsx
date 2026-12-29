@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, CornerDownLeft, Search, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { closeOutside } from '../ui/closeOutside'
+
+const shortcutLabel = navigator.userAgent.includes('Mac') ? '⌘K' : 'Ctrl K'
 
 export function WorkspaceCommandMenu({ items }) {
   const dialog = useRef(null)
@@ -13,8 +16,10 @@ export function WorkspaceCommandMenu({ items }) {
   const matches = items.filter((item) => (item.name + ' ' + (item.group || '') + ' ' + item.path).toLowerCase().includes(query.trim().toLowerCase()))
   const selected = matches.length ? Math.min(active, matches.length - 1) : -1
 
-  const openMenu = useCallback(() => {
+  // With the shortcut the menu is simply there. An animation would hold up the typing.
+  const openMenu = useCallback((instantly) => {
     if (!dialog.current || dialog.current.open) return
+    dialog.current.toggleAttribute('data-instant', instantly)
     setQuery('')
     setActive(0)
     dialog.current.showModal()
@@ -27,7 +32,7 @@ export function WorkspaceCommandMenu({ items }) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         if (dialog.current?.open) dialog.current.close()
-        else openMenu()
+        else openMenu(true)
       }
     }
     window.addEventListener('keydown', shortcut)
@@ -58,10 +63,10 @@ export function WorkspaceCommandMenu({ items }) {
 
   return (
     <>
-      <button className="workspace-command-trigger" type="button" aria-label="Search workspace" aria-haspopup="dialog" onClick={openMenu}>
-        <Search size={17} aria-hidden="true" /><span>Search workspace</span><kbd>Ctrl K</kbd>
+      <button className="workspace-command-trigger" type="button" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K" onClick={() => openMenu(false)}>
+        <Search size={17} aria-hidden="true" /><span className="max-[72rem]:sr-only">Search workspace</span><kbd aria-hidden="true">{shortcutLabel}</kbd>
       </button>
-      <dialog ref={dialog} className="workspace-command" aria-label="Search workspace" onClose={() => setOpen(false)}>
+      <dialog ref={dialog} className="workspace-command" aria-label="Search workspace" onClose={() => setOpen(false)} {...closeOutside()}>
         <div className="workspace-command-search">
           <Search size={21} aria-hidden="true" />
           <input ref={search} role="combobox" aria-label="Find a page or action" aria-autocomplete="list" aria-expanded={open} aria-controls={id} aria-activedescendant={selected >= 0 ? id + '-item-' + selected : undefined} value={query} onChange={(event) => { setQuery(event.target.value); setActive(0) }} onKeyDown={onKeyDown} placeholder="Find a page or action…" />

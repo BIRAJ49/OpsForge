@@ -87,7 +87,7 @@ describe('conversation context', () => {
     expect(contextHint({ ...project, source: 'incidents' }, true)).toBe('')
     expect(contextHint({ ...NO_CONTEXT, source: 'logs' }, true)).toContain('Choose a project first.')
     expect(contextHint({ ...project, source: 'logs' }, true)).toContain('ownership OpsForge has verified')
-    expect(contextHint({ ...project, source: 'logs' }, false)).toContain('Live data is turned off')
+    expect(contextHint({ ...project, source: 'logs' }, false)).toContain('Live data is switched off')
     expect(contextHint({ ...project, source: 'diagnosis' }, false)).toContain('They are sent to the configured model')
   })
 

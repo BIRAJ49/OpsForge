@@ -1,631 +1,125 @@
-import { useEffect, useState } from 'react'
-import { Bot, Clipboard, FileText, History, PlusCircle, RefreshCw, RotateCcw, ShieldAlert, Sparkles, X } from 'lucide-react'
-import { Card, CardHeader, CardContent } from '../components/ui/Card'
-import { Modal } from '../components/ui/Modal'
+import { Bot, FileText, History, ShieldAlert } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { PodDrawer } from '../components/kubernetes/PodDrawer'
+import { ProblemCheck } from '../components/kubernetes/ProblemCheck'
+import { Button, ButtonLink } from '../components/ui/Button'
+import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
+import { Notice } from '../components/ui/Notice'
+import { PanelError } from '../components/ui/PanelState'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
-import { Button, ButtonLink } from '../components/ui/Button'
 import { WorkloadMap } from '../components/ui/WorkloadMap'
-import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
-import { PanelError } from '../components/ui/PanelState'
-import { api, apiErrorMessage, unwrap } from '../services/api'
+import { useLoad } from '../hooks/useLoad'
+import { api, clusterErrorMessage, unwrap } from '../services/api'
+import { loadProjects } from '../utils/projects'
+import { podKey } from '../utils/workloadStatus'
+
+const kinds = [
+  ['pods', 'Pods'],
+  ['deployments', 'Deployments'],
+  ['services', 'Services'],
+  ['ingress', 'Ingresses'],
+  ['configmaps', 'ConfigMaps'],
+  ['hpa', 'Autoscalers'],
+]
+
+/** Without the list of projects, their namespaces have to do as names. */
+async function loadCluster() {
+  const [projects, ...lists] = await Promise.all([
+    loadProjects().catch(() => []),
+    ...kinds.map(async ([kind]) => unwrap(await api.get(`/kubernetes/${kind}`)).items || []),
+  ])
+  const [pods] = lists
+  return {
+    projects,
+    counts: lists.map((items) => items.length),
+    pods: pods.map((pod) => ({ ...pod, id: podKey(pod) })),
+  }
+}
+
+function podColumns(nameOf, onOpen) {
+  return [
+    { key: 'name', header: 'Pod', render: (row) => <code className="wrap-anywhere text-slate-100">{row.name}</code> },
+    { key: 'namespace', header: 'Project', render: (row) => <span title={row.namespace}>{nameOf(row.namespace)}</span> },
+    { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
+    { key: 'ready', header: 'Ready', render: (row) => row.ready || '—' },
+    { key: 'restarts', header: 'Restarts', render: (row) => row.restarts ?? 0 },
+    { key: 'age', header: 'Age', render: (row) => row.age || '—' },
+    {
+      key: 'actions', header: 'Actions',
+      render: (row) => (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" icon={FileText} onClick={() => onOpen(row, 'logs')}>Logs</Button>
+          <Button size="sm" variant="ghost" icon={History} onClick={() => onOpen(row, 'events')}>Events</Button>
+        </div>
+      ),
+    },
+  ]
+}
 
 export default function Kubernetes() {
-  const [resources, setResources] = useState([])
-  const [podRows, setPodRows] = useState([])
-  const [source, setSource] = useState("loading")
-  const [loadError, setLoadError] = useState('')
-  const [reload, setReload] = useState(0)
-  const [selectedPod, setSelectedPod] = useState(null)
-  const [podPanel, setPodPanel] = useState(null)
-  const [panelLoading, setPanelLoading] = useState(false)
-  const [panelError, setPanelError] = useState('')
-  const [incidentScan, setIncidentScan] = useState(null)
-  const [incidentError, setIncidentError] = useState('')
-  const [projects, setProjects] = useState([])
-  const [incidentActionMessage, setIncidentActionMessage] = useState('')
-  const [createdIncidentIds, setCreatedIncidentIds] = useState({})
-  const [requestedRestartIds, setRequestedRestartIds] = useState({})
-  const [aiFixes, setAiFixes] = useState({})
-  const [aiFixLoadingIds, setAiFixLoadingIds] = useState({})
+  const { data: cluster, loading, problem, retry } = useLoad(loadCluster, 'The cluster could not be read. Check your connection, then try again.', clusterErrorMessage)
+  const { projects = [] } = cluster || {}
+  const [check, setCheck] = useState(null)
+  const [checkProblem, setCheckProblem] = useState('')
+  const [opened, setOpened] = useState({ pod: null, view: 'logs' })
+  const empty = cluster?.counts.every((count) => count === 0)
 
-  useEffect(() => {
-    async function loadKubernetes() {
-      const resourceNames = ['pods', 'deployments', 'services', 'ingress', 'configmaps', 'hpa']
-      try {
-        const loaded = await Promise.all(resourceNames.map(async (name) => {
-          const result = unwrap(await api.get(`/kubernetes/${name}`))
-          return { label: name === 'hpa' ? 'HPA' : name[0].toUpperCase() + name.slice(1), value: result.items?.length || 0, status: result.status || 'loaded' }
-        }))
-        setResources(loaded)
-        const podData = unwrap(await api.get('/kubernetes/pods'))
-        setSource(podData.status || 'api')
-        setPodRows((podData.items || []).map((pod) => ({
-          id: `${pod.namespace}/${pod.name}`,
-          name: pod.name,
-          namespace: pod.namespace,
-          status: pod.status || 'Unknown',
-          node: pod.node,
-          ready: pod.ready,
-          restarts: pod.restarts ?? 0,
-          cpu: pod.cpu || '—',
-          memory: pod.memory || '—',
-          age: pod.age || '—',
-        })))
-      } catch (error) {
-        setLoadError(apiErrorMessage(error, 'Could not load the cluster data.'))
-      }
-    }
-    void loadKubernetes()
-  }, [reload])
-
-  useEffect(() => {
-    async function loadProjects() {
-      try {
-        setProjects(unwrap(await api.get('/projects')) || [])
-      } catch {
-        setProjects([])
-      }
-    }
-    void loadProjects()
-  }, [])
-
-  function retry() {
-    setSource('loading')
-    setLoadError('')
-    setReload((value) => value + 1)
-  }
-
-  async function loadPodLogs(row) {
-    if (source !== 'live') return
-    setSelectedPod(row)
-    setPodPanel({ type: 'logs', pod: row, data: null })
-    setPanelLoading(true)
-    setPanelError('')
-    try {
-      const data = unwrap(await api.get(`/kubernetes/pods/${encodeURIComponent(row.name)}/logs`))
-      if (data?.namespace && data.namespace !== row.namespace) {
-        setPanelError('The pod name resolved to a different namespace. No logs were displayed.')
-        return
-      }
-      setPodPanel({ type: 'logs', pod: row, data })
-    } catch (error) {
-      setPanelError(apiErrorMessage(error, 'Could not load pod logs'))
-    } finally {
-      setPanelLoading(false)
-    }
-  }
-
-  async function loadPodEvents(row) {
-    if (source !== 'live') return
-    setSelectedPod(row)
-    setPodPanel({ type: 'events', pod: row, data: null })
-    setPanelLoading(true)
-    setPanelError('')
-    try {
-      const data = unwrap(await api.get(`/kubernetes/pods/${encodeURIComponent(row.name)}/events`))
-      if (data?.namespace && data.namespace !== row.namespace) {
-        setPanelError('The pod name resolved to a different namespace. No events were displayed.')
-        return
-      }
-      setPodPanel({ type: 'events', pod: row, data })
-    } catch (error) {
-      setPanelError(apiErrorMessage(error, 'Could not load pod events'))
-    } finally {
-      setPanelLoading(false)
-    }
-  }
-
-  function refreshPodPanel() {
-    if (!selectedPod || !podPanel) return undefined
-    return podPanel.type === 'logs' ? loadPodLogs(selectedPod) : loadPodEvents(selectedPod)
-  }
-
-  function closePodPanel() {
-    setSelectedPod(null)
-    setPodPanel(null)
-    setPanelError('')
-    setPanelLoading(false)
-  }
-
-  async function analyzeClusterIncidents() {
-    setIncidentError('')
-    setIncidentActionMessage('')
-    try {
-      const result = unwrap(await api.post('/kubernetes/incidents/analyze'))
-      setIncidentScan(result)
-    } catch (error) {
-      setIncidentError(apiErrorMessage(error, 'Could not analyze Kubernetes incidents'))
-    }
-  }
-
-  function incidentEvidence(incident) {
-    return [
-      `Pod: ${incident.pod_name}`,
-      `Namespace: ${incident.namespace}`,
-      `Status: ${incident.status}`,
-      `Phase: ${incident.phase}`,
-      `Ready: ${incident.ready}`,
-      `Restarts: ${incident.restarts}`,
-      `Suggested fix: ${incident.suggested_fix}`,
-      `Recommended command: ${incident.recommended_command}`,
-      ...(incident.events || []).map((event) => `Event: ${event}`),
-    ].join('\n')
-  }
-
-  // An incident belongs to the project that owns the pod's namespace. Older
-  // projects can share one, and then there is no single owner to act for.
-  function projectOf(incident) {
-    const owners = projects.filter((project) => project.namespace === incident.namespace)
+  // Older projects can share a namespace, and then there is no single owner to act for.
+  function ownerOf(namespace) {
+    const owners = projects.filter((project) => project.namespace === namespace)
     return owners.length === 1 ? owners[0] : undefined
   }
 
-  async function createSavedIncident(incident) {
-    setIncidentActionMessage('')
-    try {
-      const created = unwrap(await api.post('/incidents', {
-        project_id: projectOf(incident).id,
-        title: `Kubernetes issue: ${incident.pod_name}`,
-        severity: incident.severity.toLowerCase(),
-        affected_service: `${incident.namespace}/${incident.pod_name}`,
-        root_cause_summary: incident.likely_cause,
-        source: 'kubernetes',
-        evidence: incidentEvidence(incident),
-      }))
-      setCreatedIncidentIds((current) => ({ ...current, [incident.id]: created.id }))
-      setIncidentActionMessage(`Incident #${created.id} created for ${incident.pod_name}.`)
-    } catch (error) {
-      setIncidentActionMessage(apiErrorMessage(error, 'Could not create incident'))
-    }
-  }
+  const nameOf = (namespace) => ownerOf(namespace)?.name || namespace
+  const open = (pod, view) => setOpened({ pod, view })
 
-  async function requestRestart(incident) {
-    setIncidentActionMessage('')
+  async function checkPods() {
+    setCheckProblem('')
     try {
-      const action = unwrap(await api.post('/healing/actions', {
-        project_id: projectOf(incident).id,
-        incident_id: createdIncidentIds[incident.id] || null,
-        action_type: 'restart deployment',
-        parameters: {
-          namespace: incident.namespace,
-          pod_name: incident.pod_name,
-          status: incident.status,
-        },
-      }))
-      setRequestedRestartIds((current) => ({ ...current, [incident.id]: action.id }))
-      setIncidentActionMessage(`Restart of ${action.parameters.workload} recorded as request #${action.id}. Continue on the Healing Actions page.`)
+      setCheck(unwrap(await api.post('/kubernetes/incidents/analyze')))
     } catch (error) {
-      setIncidentActionMessage(apiErrorMessage(error, 'Could not request restart'))
-    }
-  }
-
-  async function analyzeIncidentFix(incident) {
-    setIncidentActionMessage('')
-    setAiFixLoadingIds((current) => ({ ...current, [incident.id]: true }))
-    try {
-      const result = unwrap(await api.post(
-        `/kubernetes/incidents/${encodeURIComponent(incident.pod_name)}/ai-fix`,
-        null,
-        { params: { namespace: incident.namespace } },
-      ))
-      setAiFixes((current) => ({ ...current, [incident.id]: result }))
-    } catch (error) {
-      setIncidentActionMessage(apiErrorMessage(error, 'Could not analyze AI fix'))
-    } finally {
-      setAiFixLoadingIds((current) => ({ ...current, [incident.id]: false }))
-    }
-  }
-
-  async function copyText(value, label = 'Text') {
-    try {
-      await navigator.clipboard.writeText(value || '')
-      setIncidentActionMessage(`${label} copied.`)
-    } catch {
-      setIncidentActionMessage('Could not copy to clipboard.')
+      setCheckProblem(clusterErrorMessage(error, 'The pods could not be checked. Try again in a moment.'))
     }
   }
 
   return (
-    <div className="grid gap-6">
-      <div className="page-intro mb-0">
+    <div className="dashboard">
+      <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">Kubernetes</h1>
-          <p className="page-description">Live cluster resources, pod diagnostics, and rule-based incident detection.</p>
+          <p className="page-description">The pods of your projects and what belongs to them, read from the cluster.</p>
         </div>
         <div className="page-actions">
           <ButtonLink to="/app/opsmind?source=kubernetes" variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>
-          <Button icon={ShieldAlert} onClick={analyzeClusterIncidents}>Analyze cluster incidents</Button>
+          <Button icon={ShieldAlert} disabled={!cluster || empty} onClick={checkPods}>Check for problems</Button>
         </div>
-      </div>
-      {loadError && <PanelError onRetry={retry}>{loadError}</PanelError>}
-      {!loadError && <StatStrip label="Cluster resources" loading={source === "loading"}>
-        {(source === "loading" ? ["Pods", "Deployments", "Services", "Ingress", "Configmaps", "HPA"].map(label => ({ label })) : resources).map((resource) => <DashboardMetric key={resource.label} label={resource.label} value={resource.value} detail={resource.status} loading={source === "loading"} />)}
-      </StatStrip>}
-      {!loadError && <WorkloadMap pods={podRows} source={source} onInspect={loadPodLogs} />}
-      {(incidentScan || incidentError) ? (
-        <Card>
-          <CardHeader
-            title="Cluster incident analysis"
-            description="Rule-based analysis from live pod status, restart counts, readiness, and Kubernetes events."
-          />
-          <CardContent>
-            <p className="mb-4 text-sm text-slate-400">Incidents and restart requests go to the project that owns the pod&apos;s namespace. A restart waits on the Healing Actions page until it is executed.</p>
-            {incidentActionMessage ? (
-              <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">
-                {incidentActionMessage}
-              </div>
-            ) : null}
-            {incidentError ? (
-              <div className="rounded-md border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">
-                {incidentError}
-              </div>
-            ) : null}
-            {incidentScan ? (
-              <div className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs text-slate-500">Pods checked</p>
-                    <p className="mt-2 text-2xl font-bold text-white">{incidentScan.summary?.pods_checked ?? 0}</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs text-slate-500">Incidents found</p>
-                    <p className="mt-2 text-2xl font-bold text-white">{incidentScan.summary?.incidents_found ?? 0}</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-                    <p className="text-xs text-slate-500">Healthy pods</p>
-                    <p className="mt-2 text-2xl font-bold text-white">{incidentScan.summary?.healthy_pods ?? 0}</p>
-                  </div>
-                </div>
-                {incidentScan.summary?.ai ? (
-                  <div className={`rounded-lg border p-4 text-sm ${
-                    incidentScan.summary.ai.assisted_incidents
-                      ? 'border-cyan-400/30 bg-cyan-400/10 text-cyan-100'
-                      : 'border-amber-400/30 bg-amber-500/10 text-amber-100'
-                  }`}>
-                    <p className="font-semibold">
-                      {incidentScan.summary.ai.assisted_incidents
-                        ? `AI assisted ${incidentScan.summary.ai.assisted_incidents} incident${incidentScan.summary.ai.assisted_incidents === 1 ? '' : 's'}`
-                        : 'Using rule-based fallback'}
-                    </p>
-                    <p className="mt-1 text-xs opacity-80">
-                      Provider: {incidentScan.summary.ai.provider || 'rule_based'} · enabled: {String(incidentScan.summary.ai.enabled)} · attempted: {String(incidentScan.summary.ai.attempted)}
-                      {incidentScan.summary.ai.last_error ? ' · AI assistance unavailable' : ''}
-                    </p>
-                  </div>
-                ) : null}
-                {(incidentScan.incidents || []).length ? (
-                  <div className="grid gap-4 xl:grid-cols-2">
-                    {incidentScan.incidents.map((incident) => (
-                      <div key={incident.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-mono text-sm font-semibold text-slate-100">{incident.pod_name}</p>
-                              {incident.ai_assisted ? (
-                                <span className="rounded border border-cyan-400/40 bg-cyan-400/10 px-2 py-0.5 text-xs text-cyan-100">
-                                  AI-assisted
-                                </span>
-                              ) : null}
-                            </div>
-                            <p className="mt-1 text-xs text-slate-500">{incident.namespace} · {incident.status} · ready {incident.ready} · restarts {incident.restarts}</p>
-                          </div>
-                          <StatusBadge status={incident.severity} />
-                        </div>
-                        <div className="mt-4 space-y-3 text-sm text-slate-400">
-                          <p><span className="text-slate-200">Likely cause:</span> {incident.likely_cause}</p>
-                          <p><span className="text-slate-200">Suggested fix:</span> {incident.suggested_fix}</p>
-                          {incident.ai_assisted ? (
-                            <p className="text-xs text-slate-500">
-                              AI model: {incident.ai_model} · confidence {incident.ai_confidence || 'medium'}
-                            </p>
-                          ) : incident.ai_fallback_reason ? (
-                            <p className="rounded-md border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
-                              AI assistance unavailable. Showing rule-based results.
-                            </p>
-                          ) : null}
-                          <pre className="custom-scrollbar overflow-auto rounded-md border border-slate-800 bg-slate-900 p-3 text-xs text-cyan-100">{incident.recommended_command}</pre>
-                          {incident.events?.length ? (
-                            <div>
-                              <p className="mb-2 text-xs text-slate-500">Recent events</p>
-                              <ul className="space-y-1">
-                                {incident.events.map((event) => (
-                                  <li key={event} className="rounded-md border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-400">{event}</li>
-                                ))}
-                              </ul>
-                            </div>
-                          ) : null}
-                          {aiFixes[incident.id] ? (
-                            <div className="rounded-lg border border-cyan-400/30 bg-cyan-400/10 p-4">
-                              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                <div>
-                                  <p className="text-sm font-semibold text-cyan-100">
-                                    {aiFixes[incident.id].ai_assisted ? 'AI Fix Assistant' : 'Rule-based Fix Assistant'}
-                                  </p>
-                                  <p className="mt-1 text-xs text-cyan-100/70">
-                                    Evidence: logs, previous logs, events, container image status, and deployment YAML
-                                  </p>
-                                </div>
-                                <span className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300">
-                                  risk {aiFixes[incident.id].fix?.risk_level || 'medium'}
-                                </span>
-                              </div>
-                              <div className="mt-3 space-y-3 text-sm">
-                                <p><span className="text-cyan-100">Cause:</span> {aiFixes[incident.id].fix?.likely_cause}</p>
-                                <p><span className="text-cyan-100">Fix:</span> {aiFixes[incident.id].fix?.suggested_fix}</p>
-                                <div>
-                                  <div className="mb-2 flex items-center justify-between gap-3">
-                                    <p className="text-xs text-cyan-100/70">Recommended command</p>
-                                    <button
-                                      type="button"
-                                      onClick={() => copyText(aiFixes[incident.id].fix?.recommended_command, 'Command')}
-                                      className="inline-flex items-center gap-1 text-xs font-medium text-cyan-100 transition hover:text-white"
-                                    >
-                                      <Clipboard className="h-3.5 w-3.5" />
-                                      Copy
-                                    </button>
-                                  </div>
-                                  <pre className="custom-scrollbar overflow-auto rounded-md border border-cyan-400/20 bg-slate-950 p-3 text-xs text-cyan-50">{aiFixes[incident.id].fix?.recommended_command || 'No command suggested.'}</pre>
-                                </div>
-                                {aiFixes[incident.id].fix?.patch_preview ? (
-                                  <div>
-                                    <div className="mb-2 flex items-center justify-between gap-3">
-                                      <p className="text-xs text-cyan-100/70">Patch preview</p>
-                                      <button
-                                        type="button"
-                                        onClick={() => copyText(aiFixes[incident.id].fix?.patch_preview, 'Patch')}
-                                        className="inline-flex items-center gap-1 text-xs font-medium text-cyan-100 transition hover:text-white"
-                                      >
-                                        <Clipboard className="h-3.5 w-3.5" />
-                                        Copy
-                                      </button>
-                                    </div>
-                                    <pre className="custom-scrollbar max-h-52 overflow-auto rounded-md border border-cyan-400/20 bg-slate-950 p-3 text-xs text-slate-200">{aiFixes[incident.id].fix.patch_preview}</pre>
-                                  </div>
-                                ) : null}
-                                {aiFixes[incident.id].fix?.evidence_used?.length ? (
-                                  <div>
-                                    <p className="mb-2 text-xs text-cyan-100/70">Evidence used</p>
-                                    <div className="flex flex-wrap gap-2">
-                                      {aiFixes[incident.id].fix.evidence_used.map((item) => (
-                                        <span key={item} className="rounded border border-cyan-400/20 bg-slate-950 px-2 py-1 text-xs text-slate-300">{item}</span>
-                                      ))}
-                                    </div>
-                                  </div>
-                                ) : null}
-                                <p className="text-xs text-cyan-100/70">
-                                  Model: {aiFixes[incident.id].fix?.ai_model || 'rule-based'} · confidence {aiFixes[incident.id].fix?.confidence || 'medium'} · safe to execute {String(Boolean(aiFixes[incident.id].fix?.safe_to_execute))}
-                                </p>
-                              </div>
-                            </div>
-                          ) : null}
-                          <p><span className="text-slate-200">Project:</span> {projectOf(incident)?.name || 'No single project owns this namespace, so incidents and restarts are not available here.'}</p>
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              icon={Sparkles}
-                              onClick={() => analyzeIncidentFix(incident)}
-                              loading={Boolean(aiFixLoadingIds[incident.id])}
-                              disabled={Boolean(aiFixLoadingIds[incident.id])}
-                            >
-                              {aiFixLoadingIds[incident.id] ? 'Analyzing...' : aiFixes[incident.id] ? 'Refresh AI Fix' : 'Analyze Fix'}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant={createdIncidentIds[incident.id] ? 'secondary' : 'primary'}
-                              icon={PlusCircle}
-                              onClick={() => createSavedIncident(incident)}
-                              disabled={!projectOf(incident) || Boolean(createdIncidentIds[incident.id])}
-                            >
-                              {createdIncidentIds[incident.id] ? `Incident #${createdIncidentIds[incident.id]}` : 'Create Incident'}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant={requestedRestartIds[incident.id] ? 'secondary' : 'warning'}
-                              icon={RotateCcw}
-                              onClick={() => requestRestart(incident)}
-                              disabled={!projectOf(incident) || Boolean(requestedRestartIds[incident.id])}
-                            >
-                              {requestedRestartIds[incident.id] ? `Restart #${requestedRestartIds[incident.id]}` : 'Request Restart'}
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 p-4 text-sm text-emerald-100">
-                    No Kubernetes incidents detected from current pod status and events.
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-      {!loadError && <Card>
-        <CardHeader title="Pods" description="Runtime pod status, resource usage, restarts, and age." />
-        <CardContent className="space-y-4">
-          <div className="rounded-lg border border-cyan-400/30 bg-slate-950/80">
-            <div className="flex flex-col gap-3 border-b border-slate-800 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-sm font-semibold text-slate-100">
-                  {podPanel ? (podPanel.type === 'logs' ? 'Pod Logs' : 'Pod Events') : 'Pod Logs & Events'}
-                </p>
-                <p className="mt-1 font-mono text-xs text-slate-500">
-                  {selectedPod ? `${selectedPod.namespace}/${selectedPod.name}` : 'Select Logs or Events from a pod row below'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="secondary" icon={RefreshCw} onClick={refreshPodPanel} disabled={!podPanel}>
-                  Refresh
-                </Button>
-                {selectedPod ? (
-                  <Button size="icon" variant="ghost" icon={X} onClick={closePodPanel} aria-label="Close pod diagnostics" />
-                ) : null}
-              </div>
-            </div>
-            <div className="p-4">
-              {!selectedPod ? (
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-4 py-8 text-center text-sm text-slate-400">
-                  Click a pod&apos;s Logs button to show its latest container output here. Click Events to show Kubernetes scheduling and runtime events.
-                </div>
-              ) : null}
-              {panelError ? (
-                <div className="rounded-md border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">
-                  {panelError}
-                </div>
-              ) : null}
-              {panelLoading ? (
-                <div className="flex min-h-32 items-center justify-center rounded-lg border border-slate-800 bg-slate-950/70 text-sm text-cyan-100">
-                  <span className="mr-3 h-5 w-5 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" />
-                  <span>Loading pod diagnostics</span>
-                </div>
-              ) : null}
-              {!panelLoading && podPanel?.data?.status === 'error' ? (
-                <div className="mb-3 rounded-md border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-                  {'Kubernetes returned an error for this pod.'}
-                </div>
-              ) : null}
-              {!panelLoading && podPanel?.type === 'logs' ? (
-                <pre className="custom-scrollbar max-h-[420px] overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs leading-6 text-slate-300">
-                  {(podPanel.data?.logs || ['No logs available.']).join('\n')}
-                </pre>
-              ) : null}
-              {!panelLoading && podPanel?.type === 'events' ? (
-                <div className="custom-scrollbar max-h-[420px] overflow-auto rounded-lg border border-slate-800">
-                  <table className="min-w-full text-left text-sm">
-                    <thead className="bg-slate-950/80 text-xs text-slate-500">
-                      <tr>
-                        <th className="px-4 py-3">Type</th>
-                        <th className="px-4 py-3">Reason</th>
-                        <th className="px-4 py-3">Count</th>
-                        <th className="px-4 py-3">Message</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800 bg-slate-900/40">
-                      {(podPanel.data?.events || []).length ? podPanel.data.events.map((event, index) => (
-                        <tr key={`${event.reason || 'event'}-${index}`} className="align-top">
-                          <td className="px-4 py-3 text-slate-300">{event.type || 'Normal'}</td>
-                          <td className="px-4 py-3 text-slate-100">{event.reason || 'Event'}</td>
-                          <td className="px-4 py-3 text-slate-300">{event.count || 1}</td>
-                          <td className="whitespace-normal px-4 py-3 text-slate-400">{event.message || 'No message available.'}</td>
-                        </tr>
-                      )) : (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-8 text-center text-slate-500">No events available.</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
-            </div>
-          </div>
-          <Table
-            columns={[
-              {
-                key: 'actions',
-                header: 'Actions',
-                render: (row) => (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      className="inline-flex h-8 items-center justify-center gap-2 rounded-md border border-slate-700 bg-slate-800/80 px-3 text-xs font-medium text-slate-100 transition hover:border-cyan-500/60 hover:bg-slate-800"
-                      disabled={source !== 'live'}
-                      onClick={() => loadPodLogs(row)}
-                      type="button"
-                    >
-                      <FileText className="h-4 w-4" />
-                      Logs
-                    </button>
-                    <button
-                      className="inline-flex h-8 items-center justify-center gap-2 rounded-md border border-transparent bg-transparent px-3 text-xs font-medium text-slate-300 transition hover:bg-slate-800/80 hover:text-white"
-                      disabled={source !== 'live'}
-                      onClick={() => loadPodEvents(row)}
-                      type="button"
-                    >
-                      <History className="h-4 w-4" />
-                      Events
-                    </button>
-                  </div>
-                ),
-              },
-              { key: 'name', header: 'Pod name', render: (row) => <span className="font-mono text-xs text-slate-100">{row.name}</span> },
-              { key: 'namespace', header: 'Namespace' },
-              { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
-              { key: 'restarts', header: 'Restarts' },
-              { key: 'cpu', header: 'CPU' },
-              { key: 'memory', header: 'Memory' },
-              { key: 'age', header: 'Age' },
-            ]}
-            data={podRows}
-            loading={source === "loading"}
-            loadingLabel="Loading pods…"
-          />
-        </CardContent>
-      </Card>}
-      <Modal
-        open={Boolean(selectedPod)}
-        title={podPanel?.type === 'events' ? 'Pod Events' : 'Pod Logs'}
-        description={selectedPod ? `${selectedPod.namespace}/${selectedPod.name}` : undefined}
-        action={(
-          <Button size="sm" variant="secondary" icon={RefreshCw} onClick={refreshPodPanel} disabled={!podPanel || panelLoading}>
-            Refresh
-          </Button>
-        )}
-        onClose={closePodPanel}
-        drawer
-      >
-        {panelError ? (
-          <div className="rounded-md border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">
-            {panelError}
-          </div>
-        ) : null}
-        {panelLoading ? (
-          <div className="flex min-h-40 items-center justify-center rounded-lg border border-slate-800 bg-slate-900/70 text-sm text-cyan-100">
-            <span className="mr-3 h-5 w-5 animate-spin rounded-full border-2 border-cyan-300 border-t-transparent" />
-            Loading {podPanel?.type === 'events' ? 'events' : 'logs'}
-          </div>
-        ) : null}
-        {!panelLoading && podPanel?.data?.status === 'error' ? (
-          <div className="mb-3 rounded-md border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-            {'Kubernetes returned an error for this pod.'}
-          </div>
-        ) : null}
-        {!panelLoading && podPanel?.type === 'logs' ? (
-          <pre className="custom-scrollbar min-h-[60vh] overflow-auto rounded-lg border border-slate-800 bg-slate-900/80 p-4 text-xs leading-6 text-slate-300">
-            {(podPanel.data?.logs || ['No logs available.']).join('\n')}
-          </pre>
-        ) : null}
-        {!panelLoading && podPanel?.type === 'events' ? (
-          <div className="custom-scrollbar overflow-auto rounded-lg border border-slate-800">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-slate-900/90 text-xs text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3">Reason</th>
-                  <th className="px-4 py-3">Count</th>
-                  <th className="px-4 py-3">Message</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800 bg-slate-900/40">
-                {(podPanel.data?.events || []).length ? podPanel.data.events.map((event, index) => (
-                  <tr key={`${event.reason || 'event'}-${index}`} className="align-top">
-                    <td className="px-4 py-3 text-slate-300">{event.type || 'Normal'}</td>
-                    <td className="px-4 py-3 text-slate-100">{event.reason || 'Event'}</td>
-                    <td className="px-4 py-3 text-slate-300">{event.count || 1}</td>
-                    <td className="whitespace-normal px-4 py-3 text-slate-400">{event.message || 'No message available.'}</td>
-                  </tr>
-                )) : (
-                  <tr>
-                    <td colSpan={4} className="px-4 py-8 text-center text-slate-500">No events available.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </Modal>
+      </header>
+      {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+      {checkProblem && <Notice tone="error" onClose={() => setCheckProblem('')}>{checkProblem}</Notice>}
+      {empty && (
+        <div className="ruled-panel ruled-panel-empty">
+          <p>None of your projects runs in the cluster yet. Register one on the <Link to="/app/gitops">GitOps page</Link>, and Argo CD deploys it.</p>
+        </div>
+      )}
+      {!problem && !empty && (
+        <>
+          <StatStrip label="Cluster resources" loading={loading}>
+            {kinds.map(([kind, label], index) => <DashboardMetric key={kind} label={label} loading={loading} value={cluster?.counts[index]} />)}
+          </StatStrip>
+          {check && <ProblemCheck result={check} ownerOf={ownerOf} />}
+          <WorkloadMap pods={cluster?.pods || []} loading={loading} nameOf={nameOf} onInspect={(pod) => open(pod, 'logs')} />
+          <Card>
+            <CardHeader title="Pods" description="Open the logs to see what a pod writes, or the events to see what Kubernetes did with it." />
+            <CardContent>
+              <Table label="Pods" columns={podColumns(nameOf, open)} data={cluster?.pods || []} loading={loading} loadingLabel="Loading pods…" emptyMessage="No pods are running." />
+            </CardContent>
+          </Card>
+        </>
+      )}
+      <PodDrawer {...opened} onView={(view) => open(opened.pod, view)} onClose={() => open(null, 'logs')} />
     </div>
   )
 }

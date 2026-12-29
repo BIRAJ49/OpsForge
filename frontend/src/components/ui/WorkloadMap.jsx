@@ -1,65 +1,118 @@
+import { Boxes, FileText } from 'lucide-react'
 import { Component, lazy, Suspense, useState } from 'react'
-import { Box, Boxes, Grid2X2, FileText } from 'lucide-react'
-import { Card, CardContent, CardHeader } from './Card'
-import { Badge } from './Badge'
-import { Button } from './Button'
-import { Breakdown, DataSource } from './DashboardPanels'
+import { counted } from '../../utils/format'
+import { statusLabel } from '../../utils/status'
 import { POD_COLORS, podKey, podTone, workloadCounts } from '../../utils/workloadStatus'
+import { Button } from './Button'
+import { Card, CardContent, CardHeader } from './Card'
+import { Breakdown } from './DashboardPanels'
+import { PanelLoading, SkeletonText } from './PanelState'
+import { StatusBadge } from './StatusBadge'
+import { ViewSwitch } from './ViewSwitch'
 
 const Scene = lazy(() => import('./WorkloadScene'))
 const MAX_VISIBLE = 72
+const views = [['grid', '2D'], ['3d', '3D']]
 
 class SceneBoundary extends Component {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
   render() {
-    return this.state.failed ? <p className="workload-empty">The 3D view could not load. Switch to the 2D inventory.</p> : this.props.children
+    return this.state.failed ? <p className="workload-empty">The 3D view could not be loaded. The pods below work without it.</p> : this.props.children
   }
 }
 
-export function WorkloadMap({ pods, source, onInspect }) {
+function PodScene({ pods, selected, onSelect }) {
+  return (
+    <section className="workload-scene" aria-label="3D view of the pods">
+      <SceneBoundary>
+        <Suspense fallback={<output className="workload-empty">Loading the 3D view…</output>}><Scene pods={pods} selected={selected} onSelect={onSelect} /></Suspense>
+      </SceneBoundary>
+    </section>
+  )
+}
+
+/** One row of tiles, which is what most projects need. */
+function TilesLoading() {
+  return (
+    <PanelLoading label="Loading pods…">
+      <div className="workload-grid">
+        {['11rem', '9rem', '12rem'].map((width) => <div key={width} className="workload-tile"><span /><span><SkeletonText width={width} /></span><small><SkeletonText width="4rem" /></small></div>)}
+      </div>
+    </PanelLoading>
+  )
+}
+
+function Inspector({ pod, name, onInspect }) {
+  return (
+    <div className="workload-inspector">
+      <div>
+        <strong>{pod.name}</strong>
+        <p>{name}{pod.node && ` on ${pod.node}`}</p>
+      </div>
+      <StatusBadge status={pod.status} />
+      <span>{counted(pod.restarts ?? 0, 'restart')}</span>
+      {pod.ready && <span>{pod.ready} ready</span>}
+      <Button variant="secondary" size="sm" icon={FileText} onClick={() => onInspect(pod)}>Open logs</Button>
+    </div>
+  )
+}
+
+/** All pods at a glance. `nameOf` turns a namespace into the name of its project. */
+export function WorkloadMap({ pods, loading = false, nameOf = (namespace) => namespace, onInspect }) {
   const [namespace, setNamespace] = useState('')
   const [view, setView] = useState('grid')
   const [selection, setSelection] = useState('')
-  const namespaces = Array.from(new Set(pods.map((pod) => pod.namespace).filter(Boolean))).sort((a, b) => a.localeCompare(b))
-  const filtered = namespace && namespaces.includes(namespace) ? pods.filter((pod) => pod.namespace === namespace) : pods
+  const namespaces = Array.from(new Set(pods.map((pod) => pod.namespace))).sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+  const filtered = namespaces.includes(namespace) ? pods.filter((pod) => pod.namespace === namespace) : pods
   const shown = filtered.slice(0, MAX_VISIBLE)
   const selected = shown.find((pod) => podKey(pod) === selection)
   const counts = workloadCounts(filtered)
-  const selectedKey = selected ? podKey(selected) : ''
-  const data = [
-    { label: 'Healthy / complete', value: counts.healthy, tone: 'green' },
-    { label: 'Pending / waiting', value: counts.warning, tone: 'amber' },
-    { label: 'Failed', value: counts.failed, tone: 'rose' },
-    { label: 'Unknown', value: counts.unknown, tone: 'muted' },
-  ]
   const selectPod = (pod) => setSelection(podKey(pod))
+
   return (
     <Card className="workload-map">
-      <CardHeader title="Workload inventory" description="Inspect the status of pods by namespace. The 3D layout is a status grid, not a network topology." action={<DataSource source={source} />} />
-      <CardContent>
-        <div className="workload-toolbar">
-          <label><span>Namespace</span><select value={namespaces.includes(namespace) ? namespace : ''} onChange={(event) => { setNamespace(event.target.value); setSelection('') }}><option value="">All namespaces</option>{namespaces.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
-          <fieldset className="workload-toggle" aria-label="Inventory view">
-            <button type="button" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><Grid2X2 size={16} aria-hidden="true" /> 2D</button>
-            <button type="button" aria-pressed={view === '3d'} onClick={() => setView('3d')}><Box size={16} aria-hidden="true" /> 3D</button>
-          </fieldset>
-        </div>
-        <Breakdown items={data} label="Pod status distribution" />
-        {!shown.length ? <div className="workload-empty"><Boxes size={25} aria-hidden="true" /><p>{source === 'loading' ? 'Loading pod inventory…' : 'No pods in this namespace.'}</p></div> : (
+      <CardHeader
+        title="Pods at a glance"
+        description="Choose a pod to see where it runs and how often it restarted."
+        action={<ViewSwitch label="View of the pods" views={views} value={view} onChange={setView} />}
+      />
+      <CardContent className="grid gap-4">
+        {namespaces.length > 1 && (
+          <select aria-label="Project" className="forge-field project-select" value={namespaces.includes(namespace) ? namespace : ''} onChange={(event) => setNamespace(event.target.value)}>
+            <option value="">All projects</option>
+            {namespaces.map((name) => <option key={name} value={name}>{nameOf(name)}</option>)}
+          </select>
+        )}
+        <Breakdown
+          label="Pods by status" loading={loading}
+          items={[
+            { label: 'Healthy', value: counts.healthy, tone: 'green' },
+            { label: 'Waiting', value: counts.warning, tone: 'amber' },
+            { label: 'Failed', value: counts.failed, tone: 'rose' },
+            { label: 'Unknown', value: counts.unknown, tone: 'muted' },
+          ]}
+        />
+        {loading && <TilesLoading />}
+        {!loading && shown.length === 0 && <div className="workload-empty"><Boxes size={25} aria-hidden="true" /><p>No pods are running.</p></div>}
+        {shown.length > 0 && (
           <>
-            {view === '3d' ? <div className="workload-scene" aria-label="3D pod status visualization"><SceneBoundary><Suspense fallback={<div className="workload-empty">Loading 3D inventory…</div>}><Scene pods={shown} selected={selectedKey} onSelect={selectPod} /></Suspense></SceneBoundary></div> : null}
-            <section className="workload-grid" aria-label="Select a pod">
-              {shown.map((pod) => (
-                <button key={podKey(pod)} className="workload-tile" data-selected={podKey(pod) === selectedKey} aria-pressed={podKey(pod) === selectedKey} aria-label={podKey(pod) + ', ' + pod.status} type="button" onClick={() => selectPod(pod)}>
-                  <span style={{ backgroundColor: POD_COLORS[podTone(pod.status)] }} aria-hidden="true" /><span>{pod.name}</span><small>{pod.namespace} · {pod.status}</small>
-                </button>
-              ))}
+            {view === '3d' && <PodScene pods={shown} selected={selection} onSelect={selectPod} />}
+            <section className="workload-grid" aria-label="Choose a pod">
+              {shown.map((pod) => {
+                const key = podKey(pod)
+                const active = key === selection
+                return (
+                  <button key={key} className="workload-tile" data-selected={active} aria-pressed={active} type="button" onClick={() => selectPod(pod)}>
+                    <span style={{ backgroundColor: POD_COLORS[podTone(pod.status)] }} aria-hidden="true" /><span><span className="sr-only">{nameOf(pod.namespace)}, </span>{pod.name}</span><small>{statusLabel(pod.status)}</small>
+                  </button>
+                )
+              })}
             </section>
-            {filtered.length > MAX_VISIBLE && <p className="workload-limit">Showing {MAX_VISIBLE} of {filtered.length} pods here. All pods remain available in the table.</p>}
+            {filtered.length > MAX_VISIBLE && <p className="workload-limit">{MAX_VISIBLE} of {filtered.length} pods are shown here. The table below has all of them.</p>}
           </>
         )}
-        {selected && <div className="workload-inspector"><div><strong>{selected.name}</strong><p>{selected.namespace} · {selected.node || 'Node not reported'}</p></div><Badge tone={{ healthy: 'green', warning: 'amber', failed: 'rose', unknown: 'slate' }[podTone(selected.status)]}>{selected.status}</Badge><span>{selected.restarts ?? 0} restarts</span>{selected.ready && <span>{selected.ready} ready</span>}{source === 'live' && <Button variant="secondary" size="sm" icon={FileText} onClick={() => onInspect?.(selected)}>Inspect pod logs</Button>}</div>}
+        {selected && <Inspector pod={selected} name={nameOf(selected.namespace)} onInspect={onInspect} />}
       </CardContent>
     </Card>
   )

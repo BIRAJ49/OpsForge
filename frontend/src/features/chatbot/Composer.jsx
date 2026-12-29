@@ -16,11 +16,13 @@ function Choice({ label, value, disabled, onChange, children }) {
 
 function ProjectChoice({ context, projects, files, file, disabled, onChange }) {
   const { projectId, fileId } = context
+  const known = projects.some(project => String(project.id) === projectId)
   return (
     <>
       <Choice label="Project" value={projectId} disabled={disabled}
         onChange={value => onChange({ projectId: value, fileId: '', recordId: '' })}>
         <option value="">No project</option>
+        {projectId && !known && <option value={projectId}>Project {projectId}</option>}
         {projects.map(project => <option key={project.id} value={project.id}>{projectLabel(project)}</option>)}
       </Choice>
       {projectId && (

@@ -8,7 +8,8 @@ function buttonClasses(variant, size, className) {
 function ButtonContent({ children, icon: Icon, loading }) {
   return (
     <>
-      {loading ? <span className="forge-button-spinner" aria-hidden="true" /> : Icon ? <Icon className="forge-button-icon" aria-hidden="true" /> : null}
+      {loading && <span className="forge-button-spinner" aria-hidden="true" />}
+      {!loading && Icon && <Icon className="forge-button-icon" aria-hidden="true" />}
       {children}
     </>
   )
@@ -27,10 +28,11 @@ export function Button({
 }) {
   const [internalLoading, setInternalLoading] = useState(false)
   const isLoading = loading || internalLoading
-  const isDisabled = disabled || isLoading
 
   async function handleClick(event) {
-    if (isDisabled || !onClick) return
+    // A busy button keeps the keyboard focus, so it refuses the click instead of being disabled.
+    if (isLoading) event.preventDefault()
+    if (isLoading || !onClick) return
     const result = onClick(event)
     if (result && typeof result.then === 'function') {
       try {
@@ -45,7 +47,8 @@ export function Button({
   return (
     <button
       className={buttonClasses(variant, size, className)}
-      disabled={isDisabled}
+      disabled={disabled}
+      aria-disabled={isLoading || undefined}
       aria-busy={isLoading || undefined}
       onClick={handleClick}
       type={props.type || (onClick ? 'button' : 'submit')}

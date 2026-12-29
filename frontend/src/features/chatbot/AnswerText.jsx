@@ -24,7 +24,7 @@ function Code({ code }) {
 
   return (
     <div className="opsmind-code">
-      <pre className="custom-scrollbar"><code>{code}</code></pre>
+      <pre className="custom-scrollbar" tabIndex={0}><code>{code}</code></pre>
       <Button variant="ghost" size="sm" onClick={() => { void copy() }}>{label}</Button>
     </div>
   )

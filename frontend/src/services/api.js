@@ -25,6 +25,10 @@ api.interceptors.response.use(
   },
   (error) => {
     window.dispatchEvent(new CustomEvent('opsforge:api-end'))
+    // Refused although a login is stored: it has ended.
+    if (error.response?.status === 401 && localStorage.getItem('opsforge_access_token')) {
+      window.dispatchEvent(new CustomEvent('opsforge:session-ended'))
+    }
     return Promise.reject(error)
   },
 )
@@ -38,10 +42,13 @@ const publicErrors = new Map([
   ['VALIDATION_ERROR', 'Check the information you entered.'],
   ['UNAUTHORIZED', 'Authentication required.'],
   ['FORBIDDEN', 'Access denied.'],
-  ['NOT_FOUND', 'Resource not found.'],
-  ['CONFLICT', 'The request conflicts with the current state.'],
+  ['NOT_FOUND', 'This does not exist any more, or it belongs to another account.'],
+  ['CONFLICT', 'Something changed in the meantime. Reload the page, then try again.'],
   ['RATE_LIMITED', 'Too many requests. Try again later.'],
   ['PAYLOAD_TOO_LARGE', 'The upload is too large.'],
+  ['INVALID_UPLOAD', 'This ZIP could not be read. Check that it opens on your computer, contains your source code and is smaller than 50 MB.'],
+  ['ANALYSIS_FAILED', 'Your files arrived, but the analysis did not finish. Try again in a moment.'],
+  ['GITHUB_IMPORT_FAILED', 'The repository could not be imported. Check its address and branch. For a private repository, connect GitHub first.'],
   ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
   ['UPSTREAM_FAILURE', 'An external service failed.'],
   ['UPSTREAM_TIMEOUT', 'An external service timed out.'],
@@ -72,11 +79,11 @@ const publicErrors = new Map([
   ['AUTOSCALER_LIMIT', 'The autoscaler allows fewer replicas. Raise its maximum in Git first.'],
   ['MANIFEST_UNSUPPORTED', 'OpsForge cannot edit these manifests safely. Change them in GitHub.'],
   ['ACTION_ALREADY_HANDLED', 'This action was already handled. Reload the page to see the result.'],
-  ['APPROVAL_REQUIRED', 'An administrator must approve this production change first.'],
+  ['APPROVAL_REQUIRED', 'An admin must approve this production change first.'],
   ['HEALING_REQUEST_INCOMPLETE', 'This older request lacks details that are needed now. Create a new one.'],
-  ['INCIDENT_TARGET_UNKNOWN', 'This incident does not name a deployment. Request the restart on the Healing Actions page.'],
+  ['INCIDENT_TARGET_UNKNOWN', 'This incident does not name a deployment. Request the restart on the Healing actions page.'],
   ['ROLLBACK_UNAVAILABLE', 'Argo CD has not recorded an earlier version to restore.'],
-  ['ROLLBACK_DISABLED', 'Rollback is not enabled on this platform yet.'],
+  ['ROLLBACK_DISABLED', 'Rolling back is switched off on this server.'],
   ['POD_NOT_FOUND', 'That pod no longer exists. Reload the page.'],
   ['POD_WITHOUT_DEPLOYMENT', 'This pod does not belong to a deployment, so it cannot be restarted here.'],
   ['DEPLOYMENT_NOT_RUNNING', 'That deployment is not running in the project namespace.'],
@@ -91,9 +98,27 @@ export function apiErrorMessage(error, fallback = 'Request failed') {
   return publicErrors.get(error?.response?.data?.error_code) || fallback
 }
 
+const unreachable = new Set(['SERVICE_UNAVAILABLE', 'UPSTREAM_FAILURE', 'UPSTREAM_TIMEOUT'])
+
+/** OpsForge answered, but the service behind it did not. */
+export function isUnreachable(error) {
+  return unreachable.has(error?.response?.data?.error_code)
+}
+
+/** For live data from the cluster, where these codes mean that the cluster did not answer. */
+export function clusterErrorMessage(error, fallback) {
+  return isUnreachable(error)
+    ? 'OpsForge cannot reach the cluster right now. Try again in a moment.'
+    : apiErrorMessage(error, fallback)
+}
+
 export const projectAnalyzerApi = {
-  uploadProject(formData) {
-    return api.post('/projects/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } })
+  /** `onProgress` gets the uploaded part as a number from 0 to 1. */
+  uploadProject(formData, onProgress) {
+    return api.post('/projects/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: ({ progress = 0 }) => onProgress(progress),
+    })
   },
   importGithubProject(payload) {
     return api.post('/projects/import-from-github', payload)

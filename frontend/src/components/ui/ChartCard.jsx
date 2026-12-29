@@ -1,14 +1,22 @@
 import { Card, CardHeader, CardContent } from './Card'
 import { PanelEmpty, PanelLoading } from './PanelState'
 
-export function ChartCard({ title, description, action, children, className = '', state = 'ready' }) {
+function ChartPlaceholder({ title, state, empty }) {
+  return (
+    <div className="forge-chart-placeholder">
+      {state === 'loading'
+        ? <PanelLoading label={`Loading ${title}…`} />
+        : <PanelEmpty>{state === 'unavailable' ? 'These numbers cannot be read right now.' : empty}</PanelEmpty>}
+    </div>
+  )
+}
+
+export function ChartCard({ title, description, action, children, className = '', state = 'ready', empty = 'No measurements yet.' }) {
   return (
     <Card className={`forge-chart-card ${className}`}>
       <CardHeader title={title} description={description} action={action} />
       <CardContent className="min-w-0">
-        {state === 'loading' ? <div className="forge-chart-placeholder"><PanelLoading label={`Loading ${title}…`} /></div>
-          : state === 'ready' ? children
-            : <div className="forge-chart-placeholder"><PanelEmpty>{state === 'unavailable' ? 'Metrics unavailable.' : 'No data recorded.'}</PanelEmpty></div>}
+        {state === 'ready' ? children : <ChartPlaceholder title={title} state={state} empty={empty} />}
       </CardContent>
     </Card>
   )
