@@ -8,12 +8,12 @@ export function usePolling(path, revision) {
     const controller = new AbortController()
     let running = false
 
-    async function load() {
+    async function load(quiet) {
       if (running) return
       running = true
       let change
       try {
-        change = { data: unwrap(await api.get(path, { signal: controller.signal })), error: null }
+        change = { data: unwrap(await api.get(path, { signal: controller.signal, quiet })), error: null }
       } catch (error) {
         change = { error }
       }
@@ -21,8 +21,8 @@ export function usePolling(path, revision) {
       if (!controller.signal.aborted) setState((now) => ({ ...now, ...change }))
     }
 
-    void load()
-    const timer = window.setInterval(load, 30_000)
+    void load(false)
+    const timer = window.setInterval(() => load(true), 30_000)
     return () => {
       controller.abort()
       window.clearInterval(timer)

@@ -35,7 +35,7 @@ function Examples({ context, onPick }) {
 
 function composerHint(chat) {
   if (chat.loading) return ''
-  if (chat.waiting && !chat.pending) return 'OpsMind is still answering your other question. You can send this one after that.'
+  if (chat.waiting && !chat.pending) return 'OpsMind is still answering your other question. Yours is sent after that.'
   if (!chat.caps.model_configured) return 'No model is connected, so OpsMind can only list what it finds.'
   return contextHint(chat.context, chat.caps.live_telemetry)
 }
@@ -46,7 +46,7 @@ function Chat({ chat }) {
   const [listOpen, setListOpen] = useState(false)
   const started = chat.turns.length > 0 || Boolean(chat.pending)
   const text = chat.question.trim()
-  const canSend = Boolean(text) && text.length <= MESSAGE_LIMIT && !chat.loading && !chat.waiting && !chat.busy && !needsProject(chat.context)
+  const canSend = Boolean(text) && text.length <= MESSAGE_LIMIT && !chat.loading && !chat.busy && !needsProject(chat.context)
 
   function pick(example) {
     chat.setQuestion(example)
@@ -71,7 +71,7 @@ function Chat({ chat }) {
 
   const list = (
     <ConversationList loading={chat.loading} failed={Boolean(chat.failure)} conversations={chat.conversations} projects={chat.projects} busy={chat.busy}
-      activeId={chat.active?.id} waitingFor={chat.waitingFor}
+      activeId={chat.active?.id} waitingFor={chat.waitingFor} queuedFor={chat.queuedFor}
       onNew={startOver} onOpen={open} onDelete={chat.remove} />
   )
 
@@ -95,7 +95,7 @@ function Chat({ chat }) {
               onAskAgain={chat.ask} onRefresh={chat.refresh} onRetry={chat.retry} />
           )}
           <Composer question={chat.question} onQuestion={chat.setQuestion} onSend={send}
-            canSend={canSend} hint={composerHint(chat)} fieldRef={field}
+            canSend={canSend} queues={chat.waiting} queue={chat.queue} onDequeue={chat.dequeue} hint={composerHint(chat)} fieldRef={field}
             placeholder={started ? 'Ask a follow-up question' : 'Ask about a project, a file or any DevOps topic'}
             context={chat.context} started={Boolean(chat.active)} projects={chat.projects} files={chat.files} disabled={chat.busy}
             onChange={change => chat.setContext(current => ({ ...current, ...change }))} />

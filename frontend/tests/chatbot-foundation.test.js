@@ -83,7 +83,7 @@ describe('independent OpsMind', () => {
     expect(container.textContent).toContain('LicenseRef-Operator-Owned')
     expect(container.textContent).toContain('Based on Probe guidance')
     expect(container.textContent).toContain('Approved reference guide')
-    expect(container.textContent).toContain('OpsMind can be wrong. Don’t paste passwords or keys.')
+    expect(container.textContent).toContain('OpsMind can make mistakes. Check important answers, and never share passwords or keys.')
     // The project and file belong to the conversation, so they can no longer be changed.
     expect(field('Project')).toBeUndefined()
     expect(field('File')).toBeUndefined()

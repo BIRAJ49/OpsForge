@@ -1,10 +1,34 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { confirmAction } from '../../components/ui/confirm'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { chatbotApi } from './chatbotApi'
 import { NO_CONTEXT, contextOf, contextRequest, conversationTitle } from './chatbotContext'
 
 const NO_TURNS = []
+
+/** Questions written while OpsMind still answers, in the order they were written. The ref is what counts
+    for requests that end later; the state shows the same list on the page. */
+function useQueue() {
+  const waiting = useRef([])
+  const [queue, setQueue] = useState([])
+
+  function change(messages) {
+    waiting.current = messages
+    setQueue(messages)
+  }
+
+  return {
+    queue,
+    enqueue: message => change([...waiting.current, message]),
+    dequeue: key => change(waiting.current.filter(item => item.key !== key)),
+    forget: conversationId => change(waiting.current.filter(item => item.conversation.id !== conversationId)),
+    takeNext() {
+      const [next, ...others] = waiting.current
+      if (next) change(others)
+      return next
+    },
+  }
+}
 
 function useOpening() {
   const [round, setRound] = useState(0)
@@ -83,13 +107,19 @@ export function useOpsMind(linkedContext) {
   const waiting = Boolean(attempt && !attempt.failure)
   const attemptIsHere = attempt?.conversation?.id === active?.id
     && !turns.some(turn => turn.client_message_id === attempt?.key)
+  const { queue, enqueue, dequeue, forget, takeNext } = useQueue()
+  const sending = useRef(false)
 
   function startOver() {
     setActive(null)
     setContext(NO_CONTEXT)
     setQuestion('')
     setError('')
-    setAttempt(current => (current?.failure ? null : current))
+    if (attempt?.failure) {
+      forget(attempt.conversation?.id)
+      setAttempt(null)
+      sendNext()
+    }
   }
 
   async function open(conversation) {
@@ -117,6 +147,7 @@ export function useOpsMind(linkedContext) {
     try {
       await chatbotApi.remove(conversation.id)
       setConversations(items => items.filter(item => item.id !== conversation.id))
+      forget(conversation.id)
       if (active?.id === conversation.id) startOver()
     } catch (failure) {
       setError(apiErrorMessage(failure, 'The conversation could not be deleted. Try again in a moment.'))
@@ -140,6 +171,7 @@ export function useOpsMind(linkedContext) {
   // A retry sends the same message with the same key, so the server never answers it twice.
   async function deliver(message) {
     let sent = { ...message, failure: '' }
+    sending.current = true
     setError('')
     setAttempt(sent)
     try {
@@ -158,19 +190,36 @@ export function useOpsMind(linkedContext) {
         ...items.filter(item => item.id !== conversation.id),
       ])
       setAttempt(null)
+      sending.current = false
+      sendNext()
     } catch (failure) {
+      sending.current = false
       setAttempt({ ...sent, failure: apiErrorMessage(failure, 'No answer arrived. Check your connection, then try again.') })
     }
   }
 
-  function ask(text) {
-    return deliver({
+  function sendNext() {
+    const next = takeNext()
+    if (next) void deliver(next)
+  }
+
+  async function ask(text) {
+    const message = {
       conversation: active,
       scope: { project_id: Number(context.projectId) || null, file_id: Number(context.fileId) || null },
       text: text.trim(),
       key: crypto.randomUUID(),
       context: contextRequest(context),
-    })
+    }
+    if (!waiting && queue.length === 0) return deliver(message)
+    try {
+      enqueue({ ...message, conversation: active ?? await begin(message) })
+      // The answer can have arrived by now, or the question before failed: then this one goes on.
+      if (!sending.current) sendNext()
+    } catch (failure) {
+      setQuestion(text)
+      setError(apiErrorMessage(failure, 'The question could not be queued. Check your connection, then try again.'))
+    }
   }
 
   return {
@@ -180,6 +229,9 @@ export function useOpsMind(linkedContext) {
     context, setContext, question, setQuestion,
     pending: attempt && attemptIsHere ? attempt : null,
     waitingFor: waiting ? attempt.conversation?.id : undefined,
+    queue: queue.filter(message => message.conversation.id === active?.id),
+    queuedFor: new Set(queue.map(message => message.conversation.id)),
+    dequeue,
     open, remove, startOver, ask,
     retry: () => deliver(attempt),
     refresh: () => open(active),

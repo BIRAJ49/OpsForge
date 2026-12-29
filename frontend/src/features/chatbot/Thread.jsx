@@ -90,7 +90,7 @@ function Pending({ attempt, disabled, onRetry }) {
   if (attempt.failure) return <Outcome action="Try again" disabled={disabled} onAction={onRetry}>{attempt.failure}</Outcome>
   return (
     <p className="opsmind-waiting">
-      <span className="opsmind-caret" aria-hidden="true" />OpsMind is writing an answer. This can take up to a minute.
+      <span className="opsmind-dots" aria-hidden="true"><i /><i /><i /></span>OpsMind is writing an answer. This can take up to a minute.
     </p>
   )
 }
