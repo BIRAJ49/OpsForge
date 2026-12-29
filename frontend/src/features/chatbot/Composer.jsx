@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { SendHorizontal } from 'lucide-react'
+import { ListPlus, SendHorizontal, X } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { MESSAGE_LIMIT, PERIOD_SOURCES, SOURCES } from './chatbotContext'
 
@@ -71,7 +71,23 @@ function ContextChoices({ context, started, projects, files, disabled, onChange 
   )
 }
 
-export function Composer({ question, onQuestion, onSend, canSend, placeholder, hint, fieldRef, ...choices }) {
+function Queue({ messages, onRemove }) {
+  return (
+    <section className="opsmind-queue" aria-label="Queued questions">
+      <p>Queued, sent one after the other</p>
+      <ul className="custom-scrollbar">
+        {messages.map(({ key, text }) => (
+          <li key={key}>
+            <span title={text}>{text}</span>
+            <button type="button" aria-label={`Remove from the queue: ${text}`} onClick={() => onRemove(key)}><X size={16} aria-hidden="true" /></button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export function Composer({ question, onQuestion, onSend, canSend, queues, queue, onDequeue, placeholder, hint, fieldRef, ...choices }) {
   const id = useId()
   const left = MESSAGE_LIMIT - question.length
 
@@ -89,6 +105,7 @@ export function Composer({ question, onQuestion, onSend, canSend, placeholder, h
 
   return (
     <form className="opsmind-composer" onSubmit={submit}>
+      {queue.length > 0 && <Queue messages={queue} onRemove={onDequeue} />}
       <div className="opsmind-box">
         <label className="sr-only" htmlFor={id}>Your question</label>
         <textarea id={id} ref={fieldRef} rows={2} maxLength={MESSAGE_LIMIT} value={question} placeholder={placeholder}
@@ -96,14 +113,14 @@ export function Composer({ question, onQuestion, onSend, canSend, placeholder, h
           onChange={event => onQuestion(event.target.value)} onKeyDown={sendOnEnter} />
         <div className="opsmind-box-row">
           <ContextChoices {...choices} />
-          <Button size="sm" type="submit" icon={SendHorizontal} disabled={!canSend}><span>Send</span></Button>
+          <Button size="sm" type="submit" icon={queues ? ListPlus : SendHorizontal} disabled={!canSend}><span>{queues ? 'Queue' : 'Send'}</span></Button>
         </div>
       </div>
       {hint && <p className="opsmind-hint">{hint}</p>}
-      <p className="opsmind-quiet" id={`${id}-hint`}>
-        <span className="sr-only">Enter sends, Shift and Enter start a new line. </span>
+      <p className="opsmind-note" id={`${id}-hint`}>
+        <span className="sr-only">Enter {queues ? 'queues your question' : 'sends'}, Shift and Enter start a new line. </span>
         {left < 200 && <>{left} characters left. </>}
-        OpsMind can be wrong. Don’t paste passwords or keys.
+        OpsMind can make mistakes. Check important answers, and never share passwords or keys.
       </p>
     </form>
   )
