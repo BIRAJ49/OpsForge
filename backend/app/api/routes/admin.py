@@ -27,6 +27,8 @@ from app.services.user_service import (
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+USER_NOT_FOUND = "User not found"
+NOT_FOUND = {404: {"description": USER_NOT_FOUND}}
 
 
 @router.get("/users")
@@ -37,7 +39,7 @@ def users(db: Session = Depends(get_db), admin=Depends(require_admin)):
     )
 
 
-@router.patch("/users/{user_id}/role")
+@router.patch("/users/{user_id}/role", responses=NOT_FOUND)
 def update_role(
     user_id: int,
     payload: UserRoleUpdate,
@@ -47,7 +49,7 @@ def update_role(
 ):
     user = db.get(User, user_id)
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
     change_role(user, payload.role)
     ip, ua = request_meta(request)
     record_audit(
@@ -65,7 +67,13 @@ def update_role(
     )
 
 
-@router.patch("/users/{user_id}/disable")
+@router.patch(
+    "/users/{user_id}/disable",
+    responses={
+        **NOT_FOUND,
+        400: {"description": "Admins cannot disable their own account"},
+    },
+)
 def disable(
     user_id: int,
     request: Request,
@@ -78,7 +86,7 @@ def disable(
         )
     user = db.get(User, user_id)
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
     disable_user(user)
     ip, ua = request_meta(request)
     record_audit(
@@ -94,9 +102,7 @@ def disable(
     return success_response("User disabled", UserOut.model_validate(user).model_dump())
 
 
-@router.patch(
-    "/users/{user_id}/enable", responses={404: {"description": "User not found"}}
-)
+@router.patch("/users/{user_id}/enable", responses=NOT_FOUND)
 def enable(
     user_id: int,
     request: Request,
@@ -105,7 +111,7 @@ def enable(
 ):
     user = db.get(User, user_id)
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
     enable_user(db, user)
     ip, ua = request_meta(request)
     record_audit(
