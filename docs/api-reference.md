@@ -13,6 +13,7 @@ Source: [`admin.py`](../backend/app/api/routes/admin.py)
 | GET | `/api/admin/users` | Admin |
 | PATCH | `/api/admin/users/{user_id}/role` | Admin |
 | PATCH | `/api/admin/users/{user_id}/disable` | Admin |
+| PATCH | `/api/admin/users/{user_id}/enable` | Admin |
 | GET | `/api/admin/projects` | Admin |
 | GET | `/api/admin/deployments` | Admin |
 | GET | `/api/admin/incidents` | Admin |
