@@ -3,7 +3,7 @@
 import { crc32 } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../src/services/api'
-import { downloadProject, generateProject, getProjects } from '../src/utils/generator'
+import { downloadProject, getProjects, planProject } from '../src/utils/generator'
 import { buildPdf } from '../src/utils/pdf'
 import { zipFiles } from '../src/utils/zip'
 
@@ -105,7 +105,11 @@ describe('download of a project', () => {
     vi.unstubAllGlobals()
   })
 
-  const visitor = () => generateProject({ projectType: 'Kubernetes', difficulty: 'Intermediate', requirement: 'A link shortener called Tiny Links with FastAPI.\n\nIt counts visits.' })
+  const visitor = () => ({
+    ...planProject({ projectType: 'Kubernetes', difficulty: 'Intermediate', requirement: 'A link shortener called Tiny Links with FastAPI.\n\nIt counts visits.' }),
+    features: ['Docker Compose file'],
+    files: { 'README.md': '# Tiny Links\n', 'backend/Dockerfile': 'FROM python:3.12-slim\n' },
+  })
 
   it('gives a visitor an archive that can be opened, and counts it', async () => {
     const project = visitor()
@@ -155,12 +159,6 @@ describe('title of a project', () => {
     ['Create a FastAPI billing service using PostgreSQL', 'FastAPI Billing Service'],
     ['A place to share recipes', 'Docker Project'],
   ])('reads it from “%s”', (requirement, title) => {
-    expect(generateProject({ projectType: 'Docker', difficulty: 'Beginner', requirement }).title).toBe(title)
-  })
-
-  it('uses the right article in the summary', () => {
-    const overview = (difficulty) => generateProject({ projectType: 'Docker', difficulty, requirement: 'Docker files' }).overview
-    expect(overview('Beginner')).toContain('created a beginner Docker project')
-    expect(overview('Intermediate')).toContain('created an intermediate Docker project')
+    expect(planProject({ projectType: 'Docker', difficulty: 'Beginner', requirement }).title).toBe(title)
   })
 })

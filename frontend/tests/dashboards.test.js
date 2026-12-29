@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminDashboard from '../src/pages/saas/AdminDashboard'
 import UserDashboard from '../src/pages/saas/UserDashboard'
 import { api } from '../src/services/api'
-import { generateProject } from '../src/utils/generator'
+import { planProject } from '../src/utils/generator'
 import { response, setUpPage, stubStorage, unreachable } from './page'
 
 const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000).toISOString()
@@ -88,7 +88,7 @@ describe('dashboards', () => {
     })
 
     it('shows what this browser saved when the server cannot be reached', async () => {
-      const project = generateProject({ projectType: 'Kubernetes', difficulty: 'Intermediate', requirement: 'A FastAPI service with PostgreSQL.', user, generationMode: 'ai' })
+      const project = planProject({ projectType: 'Kubernetes', difficulty: 'Intermediate', requirement: 'A FastAPI service with PostgreSQL.', user, generationMode: 'ai' })
       stored.set('opsforge_generated_projects', JSON.stringify([{ ...project, id: 'local-1', downloads: { zip: 2, pdf: 1 } }]))
       get.mockRejectedValue(unreachable())
       await open()

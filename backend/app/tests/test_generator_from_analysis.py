@@ -532,6 +532,17 @@ def test_push_does_not_replace_analysis_workflow_with_starter():
     assert workflow.content == content
 
 
+def test_push_replaces_a_workflow_that_needs_registry_secrets():
+    project = Project(name="shop", stack="Django", environment=Environment.dev)
+    path = ".github/workflows/ci-cd.yml"
+    old = SimpleNamespace(file_path=path, content="${{ secrets.GHCR_TOKEN }}")
+    other = SimpleNamespace(file_path="README.md", content="secrets.GHCR_TOKEN")
+    _upgrade_legacy_workflow(project, [old, other], "example")
+    assert old.content.startswith(WORKFLOW_MARKER)
+    assert "ghcr.io/example/shop-backend" in old.content
+    assert other.content == "secrets.GHCR_TOKEN"
+
+
 def test_push_skips_commit_when_files_are_unchanged(monkeypatch):
     session = AsyncMock()
     remote = session.__aenter__.return_value
