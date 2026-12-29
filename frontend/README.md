@@ -33,8 +33,9 @@ Nginx and proxies the API internally. In root Compose, open the configured
 - `src/services/api.js`: API base URL and bearer-token handling.
 - `src/index.css`, `src/config/`, `src/utils/`: styling, route configuration,
   local generation and helpers.
-- `nginx.conf`: existing SPA route allowlist, API proxy, 50 MiB request limit,
-  browser security headers and frontend health endpoint.
+- `nginx.conf`: allowlist of the routes in `src/App.jsx` (a test compares both), API
+  proxy, browser caching, 50 MiB request limit, browser security headers and frontend
+  health endpoint.
 
 ## Main user journeys
 
