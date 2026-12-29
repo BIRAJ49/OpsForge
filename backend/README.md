@@ -263,8 +263,11 @@ CHATBOT_MODEL_NAME=<published-fine-tuned-model-id>
 CHATBOT_MODEL_JSON_MODE=true
 ```
 Set `CHATBOT_MODEL_API_KEY` via the existing secret mechanism if required.
-Set JSON mode false only if the server cannot accept the response-format
-parameter; the backend still strictly validates JSON and citations. Do not
+JSON mode sends the schema of the answer, so the server must accept
+`response_format` with the type `json_schema`; llama.cpp's `llama-server` does.
+Set JSON mode false only if the server cannot accept it; the backend still
+strictly validates JSON and citations. When an answer is rejected, the log line
+`opsmind_model_answer` names the reason without any content. Do not
 enable production inference until the actual adapter is served, its
 evaluation and capacity gates pass, and the endpoint's model contract has
 been tested. Missing or invalid model answers remain explicitly degraded,

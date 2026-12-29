@@ -1,0 +1,220 @@
+// @vitest-environment happy-dom
+
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ChatbotPage from '../src/features/chatbot/ChatbotPage'
+import { chatbotApi } from '../src/features/chatbot/chatbotApi'
+import { api } from '../src/services/api'
+
+const answered = (id, question, answer, more = {}) => ({
+  id, question, status: 'completed', response: { answer, evidence: [] }, created_at: new Date().toISOString(), ...more,
+})
+
+describe('OpsMind chat', () => {
+  let container
+  let root
+  let create
+  let send
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    vi.spyOn(chatbotApi, 'capabilities').mockResolvedValue({ enabled: true, model_configured: true, live_telemetry: false })
+    vi.spyOn(chatbotApi, 'list').mockResolvedValue([])
+    vi.spyOn(api, 'get').mockImplementation(async path => ({
+      data: { data: path === '/projects' ? [{ id: 12, name: 'Shop', environment: 'dev' }, { id: 14, name: 'Blog' }] : [] },
+    }))
+    create = vi.spyOn(chatbotApi, 'create').mockImplementation(async payload => ({ id: 'new', updated_at: new Date().toISOString(), ...payload }))
+    send = vi.spyOn(chatbotApi, 'send').mockImplementation(async (id, { message }) => answered('turn', message, 'Done.'))
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const text = () => container.textContent
+  const box = () => container.querySelector('textarea')
+  const button = name => [...container.querySelectorAll('button')].find(item => item.textContent.trim().startsWith(name))
+  const click = item => act(async () => item.click())
+
+  async function render(path = '/app/opsmind') {
+    await act(async () => root.render(createElement(MemoryRouter, { initialEntries: [path] }, createElement(ChatbotPage))))
+  }
+
+  async function type(value) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box(), value)
+      box().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  async function press(options) {
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options })
+    await act(async () => box().dispatchEvent(event))
+    return event
+  }
+
+  it('sends with Enter, but not for a new line, an unfinished word or an empty message', async () => {
+    await render()
+    await press()
+    await type('What is a pod?')
+    expect((await press({ shiftKey: true })).defaultPrevented).toBe(false)
+    await press({ isComposing: true })
+    await press({ keyCode: 229 })
+    expect(create).not.toHaveBeenCalled()
+    await press()
+    expect(create).toHaveBeenCalledWith({ project_id: null, file_id: null, title: 'What is a pod?' })
+    expect(text()).toContain('You asked: What is a pod?Done.')
+    expect(box().value).toBe('')
+    expect(container.querySelector('h1').textContent).toBe('What is a pod?')
+  })
+
+  it('shows the question at once and says that an answer takes a while', async () => {
+    let finish
+    send.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    await render()
+    await type('Slow question')
+    await press()
+    expect(text()).toContain('You asked: Slow question')
+    expect(text()).toContain('OpsMind is writing an answer. This can take up to a minute.')
+    expect(button('Send').disabled).toBe(true)
+    await act(async () => finish(answered('turn', 'Slow question', 'Here it is.')))
+    expect(text()).toContain('Here it is.')
+    expect(text()).not.toContain('writing an answer')
+  })
+
+  it('lets you read another conversation while an answer is being written', async () => {
+    let finish
+    send.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    chatbotApi.list.mockResolvedValue([{ id: 'old', title: 'Older one', project_id: 12 }])
+    vi.spyOn(chatbotApi, 'messages').mockResolvedValue([answered('old-turn', 'Old question', 'Old answer.')])
+    await render()
+    await type('New question')
+    await press()
+    expect(container.querySelector('[aria-label="Delete New question"]').disabled).toBe(true)
+    await click(button('Older one'))
+    expect(text()).toContain('Old answer.')
+    expect(text()).toContain('OpsMind is still answering your other question.')
+    await type('Follow-up')
+    expect(button('Send').disabled).toBe(true)
+    await act(async () => finish(answered('new-turn', 'New question', 'New answer.')))
+    expect(text()).not.toContain('New answer.')
+    expect(text()).toContain('Old answer.')
+    expect(button('Send').disabled).toBe(false)
+    expect(box().value).toBe('Follow-up')
+  })
+
+  it('asks again after a missing answer without losing what was typed', async () => {
+    chatbotApi.list.mockResolvedValue([{ id: 'saved', title: 'Saved', project_id: 12 }])
+    vi.spyOn(chatbotApi, 'messages').mockResolvedValue([
+      answered('first', 'What can you do?', 'Selected project: Shop.', { status: 'degraded', context: { source: 'configuration', lookback_minutes: 30 } }),
+    ])
+    await render()
+    await click(button('Saved'))
+    await type('My next question')
+    await click(button('Ask again'))
+    expect(create).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledWith('saved', expect.objectContaining({ message: 'What can you do?' }))
+    expect(text()).toContain('Done.')
+    expect(box().value).toBe('My next question')
+  })
+
+  it('checks for a late answer and keeps the draft', async () => {
+    chatbotApi.list.mockResolvedValue([{ id: 'saved', title: 'Saved' }])
+    vi.spyOn(chatbotApi, 'messages')
+      .mockResolvedValueOnce([{ id: 'late', question: 'Late?', status: 'running' }])
+      .mockResolvedValueOnce([answered('late', 'Late?', 'Better late than never.')])
+    await render()
+    await click(button('Saved'))
+    await type('Draft')
+    await click(button('Check for the answer'))
+    expect(text()).toContain('Better late than never.')
+    expect(box().value).toBe('Draft')
+  })
+
+  it('shows commands as code that can be copied', async () => {
+    const writeText = vi.fn().mockResolvedValueOnce().mockRejectedValueOnce(new Error('Not allowed'))
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    send.mockResolvedValue(answered('turn', 'How?', 'Use `undo` **now**:\n\n1. Look\n2. Undo\n\n- or wait\n\n# Command\n```\nkubectl rollout undo deployment/web\n```'))
+    await render()
+    await type('How?')
+    await press()
+    expect(container.querySelector('pre').textContent).toBe('kubectl rollout undo deployment/web')
+    expect(container.querySelectorAll('.opsmind-text ol li')).toHaveLength(2)
+    expect(container.querySelector('.opsmind-text p code').textContent).toBe('undo')
+    await click(button('Copy'))
+    expect(writeText).toHaveBeenCalledWith('kubectl rollout undo deployment/web')
+    await click(button('Copied'))
+    expect(button('Could not copy')).toBeTruthy()
+  })
+
+  it('leaves out placeholder suggestions and lists what each source covers', async () => {
+    send.mockResolvedValue(answered('turn', 'hello', 'Hello!', { response: {
+      answer: 'Hello!', missing_evidence: ['...'], repair_suggestions: [{ title: '...', guidance: '...', evidence_ids: ['project'] }],
+      evidence: [{ id: 'deployments', name: 'Deployments', status: 'ok', record_ids: [4, 5], window_start: '2026-12-28T10:00:00Z', window_end: '2026-12-28T11:00:00Z' }],
+    } }))
+    await render()
+    await type('hello')
+    await press()
+    expect(text()).not.toContain('Suggested fixes')
+    expect(text()).not.toContain('Could not look at')
+    expect(text()).toContain('Looked at Deployments')
+    expect(text()).toContain('Records 4, 5')
+    expect(text()).toContain('From Dec 28, 2026')
+  })
+
+  it('opens the conversation list in a drawer on small screens', async () => {
+    chatbotApi.list.mockResolvedValue([{ id: 'saved', title: 'Saved', project_id: 99 }])
+    vi.spyOn(chatbotApi, 'messages').mockResolvedValue([answered('turn', 'Question', 'Answer.')])
+    await render()
+    await click(button('Conversations'))
+    const drawer = container.querySelector('dialog')
+    expect(drawer.open).toBe(true)
+    await click([...drawer.querySelectorAll('button')].find(item => item.textContent.startsWith('Saved')))
+    expect(drawer.open).toBe(false)
+    expect(text()).toContain('Answer.')
+    await click([...container.querySelectorAll('.opsmind-toolbar button')].at(-1))
+    expect(text()).toContain('What are you working on?')
+    await click(button('Conversations'))
+    await click(drawer.querySelector('[aria-label="Close dialog"]'))
+    expect(drawer.open).toBe(false)
+  })
+
+  it('counts down the last characters and keeps an unknown linked file visible', async () => {
+    await render('/app/opsmind?project=14&file=99')
+    expect([...container.querySelectorAll('option')].map(item => item.textContent)).toEqual(expect.arrayContaining(['Blog', 'File 99']))
+    await type('a'.repeat(1900))
+    expect(text()).toContain('100 characters left.')
+  })
+
+  it('offers a retry when the page or its lists cannot be loaded', async () => {
+    chatbotApi.capabilities.mockRejectedValueOnce(new Error('Unavailable'))
+    await render()
+    expect(text()).toContain('Could not open OpsMind.')
+    chatbotApi.list.mockRejectedValueOnce(new Error('Unavailable'))
+    await click(button('Retry'))
+    expect(text()).toContain('What are you working on?')
+    expect(text()).toContain('Could not open OpsMind.')
+    await click(button('Retry'))
+    expect(text()).not.toContain('Could not open OpsMind.')
+  })
+
+  it('keeps a question that could not start a conversation until it is retried or dropped', async () => {
+    create.mockRejectedValueOnce(new Error('Offline')).mockRejectedValueOnce(new Error('Offline'))
+    await render()
+    await type('First question')
+    await press()
+    expect(text()).toContain('First questionCould not get an answer.')
+    await click(button('Try again'))
+    await click(button('New conversation'))
+    expect(text()).not.toContain('First question')
+    expect(send).not.toHaveBeenCalled()
+  })
+})

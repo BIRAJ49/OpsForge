@@ -1,3 +1,7 @@
+/* What the shell does not cover, such as the scroll bar and the area past the end
+   of the page, is dark as well. */
+:root:has(.workspace-shell, .public-shell--auth) { color-scheme: dark; background: #090303; }
+
 /* Match the restored landing page without changing public homepage styles.
    The tokens apply only to the signed-in workspace and authentication routes. */
 .workspace-shell, .public-shell--auth {

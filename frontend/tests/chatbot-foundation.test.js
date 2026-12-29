@@ -26,6 +26,11 @@ describe('independent OpsMind', () => {
     vi.unstubAllGlobals()
   })
 
+  function field(label) {
+    return [...container.querySelectorAll('.opsmind-choice')]
+      .find(choice => choice.querySelector('span').textContent === label)?.querySelector('select')
+  }
+
   async function render(path = '/app/opsmind') {
     await act(async () => root.render(createElement(MemoryRouter, { initialEntries: [path] },
       createElement(ChatbotPage))))
@@ -35,7 +40,7 @@ describe('independent OpsMind', () => {
     vi.spyOn(chatbotApi, 'capabilities').mockResolvedValue({ enabled: false })
     const get = vi.spyOn(api, 'get')
     await render()
-    expect(container.textContent).toContain('OpsMind is disabled')
+    expect(container.textContent).toContain('OpsMind is turned off')
     expect(get).not.toHaveBeenCalled()
     expect(container.querySelector('textarea')).toBeNull()
   })
@@ -59,26 +64,30 @@ describe('independent OpsMind', () => {
       ], repair_suggestions: [{ title: 'Review probe', guidance: 'Compare port and health path.', evidence_ids: ['knowledge-probe'] }], validation_status: 'not_run' },
     })
     await render('/app/opsmind?project=12&file=33')
-    expect(container.querySelectorAll('select')[0].value).toBe('12')
-    expect(container.querySelectorAll('select')[1].value).toBe('33')
+    expect(field('Project').value).toBe('12')
+    expect(field('File').value).toBe('33')
     const prompt = Array.from(container.querySelectorAll('button')).find(
       button => button.textContent === 'Explain this configuration.')
     await act(async () => prompt.click())
     await act(async () => container.querySelector('form').dispatchEvent(
       new Event('submit', { bubbles: true, cancelable: true })))
-    expect(create).toHaveBeenCalledWith({ project_id: 12, file_id: 33, title: 'File #33' })
+    expect(create).toHaveBeenCalledWith({ project_id: 12, file_id: 33, title: 'Explain this configuration.' })
     expect(send).toHaveBeenCalledWith('conversation-1', expect.objectContaining({
       message: 'Explain this configuration.', client_message_id: expect.any(String),
     }))
     expect(container.textContent).toContain('Example explanation.')
-    expect(container.textContent).toContain('Proposed repairs · not executed or validated')
+    expect(container.textContent).toContain('Suggested fixesNot tested or applied.')
     expect(container.textContent).toContain('Review probe')
     expect(container.textContent).toContain('repo://opsforge/docs/probe.md')
     expect(container.textContent).toContain('knowledge-v1')
     expect(container.textContent).toContain('LicenseRef-Operator-Owned')
-    expect(container.textContent).toContain('Approved reference guidance')
-    expect(container.textContent).toContain('not validated')
-    expect(container.querySelectorAll('select')[0].disabled).toBe(true)
+    expect(container.textContent).toContain('Based on Probe guidance')
+    expect(container.textContent).toContain('Approved reference guide')
+    expect(container.textContent).toContain('OpsMind can be wrong. Don’t paste passwords or keys.')
+    // The project and file belong to the conversation, so they can no longer be changed.
+    expect(field('Project')).toBeUndefined()
+    expect(field('File')).toBeUndefined()
+    expect(container.querySelector('.opsmind-fixed').textContent).toContain('Sample (dev)Dockerfile')
   })
 
   function mockEnabled(saved = []) {
@@ -127,26 +136,26 @@ describe('independent OpsMind', () => {
     const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
     vi.stubGlobal('confirm', confirm)
     await render()
-    expect(container.textContent).toContain('inference is not configured')
+    expect(container.textContent).toContain('No model is connected')
     await click(buttonWithText('Saved project'))
     expect(history).toHaveBeenCalledWith('saved-project')
-    expect(container.textContent).toContain('Limited response')
-    expect(container.textContent).toContain('Missing evidence: Runtime')
-    expect(container.textContent).toContain('sensitive file')
+    expect(container.textContent).toContain('OpsMind could not answer this question.')
+    expect(container.textContent).toContain('Could not look at: Runtime')
+    expect(container.textContent).toContain('Sensitive file')
     expect(container.querySelector('time').dateTime).toBe('2026-01-01T00:00:00Z')
-    expect(container.textContent).toContain('Answer pending')
-    expect(container.textContent).toContain('This turn was interrupted')
-    const deleteFirst = () => container.querySelector('[aria-label="Delete conversation"]')
+    expect(container.textContent).toContain('OpsMind is still working on this question.')
+    expect(container.textContent).toContain('This question was interrupted before an answer was ready.')
+    const deleteFirst = () => container.querySelector('[aria-label="Delete Saved project"]')
     await click(deleteFirst())
     expect(remove).not.toHaveBeenCalled()
     await click(deleteFirst())
     expect(confirm).toHaveBeenCalledTimes(2)
     expect(remove).toHaveBeenCalledWith('saved-project')
     expect(container.textContent).not.toContain('Saved project')
-    expect(container.querySelectorAll('select')[0].disabled).toBe(false)
+    expect(field('Project').disabled).toBe(false)
     await click(buttonWithText('Saved general'))
     await click(buttonWithText('New conversation'))
-    expect(container.querySelectorAll('select')[0].value).toBe('')
+    expect(field('Project').value).toBe('')
     expect(container.textContent).toContain('What are you working on?')
   })
 
@@ -157,19 +166,19 @@ describe('independent OpsMind', () => {
       .mockRejectedValueOnce(new Error('Network unavailable'))
       .mockResolvedValueOnce({ id: 'turn', question: 'What should I check before deploying?', status: 'running' })
     await render()
-    await change(container.querySelectorAll('select')[0], '12')
-    await change(container.querySelectorAll('select')[1], '33')
+    await change(field('Project'), '12')
+    await change(field('File'), '33')
     expect(container.textContent).toContain('Dockerfile')
-    await change(container.querySelectorAll('select')[1], '')
+    await change(field('File'), '')
     await click(buttonWithText('What should I check before deploying?'))
     await submit()
-    expect(container.textContent).toContain('Could not send the message')
-    await submit()
+    expect(container.textContent).toContain('What should I check before deploying?Could not get an answer.')
+    await click(buttonWithText('Try again'))
     expect(create).toHaveBeenCalledTimes(1)
-    expect(create).toHaveBeenCalledWith({ project_id: 12, file_id: null, title: 'Project #12' })
+    expect(create).toHaveBeenCalledWith({ project_id: 12, file_id: null, title: 'What should I check before deploying?' })
     expect(send).toHaveBeenCalledTimes(2)
     expect(send.mock.calls[0][1].client_message_id).toBe(send.mock.calls[1][1].client_message_id)
-    expect(container.textContent).toContain('This turn is still running')
+    expect(container.textContent).toContain('OpsMind is still working on this question.')
     expect(container.querySelector('textarea').value).toBe('')
   })
 
@@ -183,11 +192,11 @@ describe('independent OpsMind', () => {
       throw new Error('File list failed')
     })
     await render()
-    await change(container.querySelectorAll('select')[0], '12')
-    expect(container.textContent).toContain('Could not load project files')
+    await change(field('Project'), '12')
+    expect(container.textContent).toContain('Could not load the project files')
     await click(buttonWithText('Saved conversation'))
     expect(container.textContent).toContain('Could not load the conversation')
-    await click(container.querySelector('[aria-label="Delete conversation"]'))
+    await click(container.querySelector('[aria-label="Delete Saved conversation"]'))
     expect(container.textContent).toContain('Could not delete the conversation')
     expect(container.textContent).toContain('Saved conversation')
   })
@@ -231,27 +240,22 @@ describe('independent OpsMind', () => {
     }))
     vi.spyOn(chatbotApi, 'create').mockResolvedValue({ id: 'conversation-monitor', project_id: 42, title: 'Project #42' })
     const send = vi.spyOn(chatbotApi, 'send').mockResolvedValue({
-      id: 'turn-monitor', question: 'What should I check before deploying?', status: 'degraded',
+      id: 'turn-monitor', question: 'What needs attention here?', status: 'degraded',
       response: { answer: 'Live telemetry unavailable.', evidence: [
         { id: 'monitoring', status: 'unavailable', origin: 'live', name: 'Monitoring', reason: 'Ownership not verified' },
       ] },
     })
     await render('/app/opsmind?source=monitoring')
-    const selects = container.querySelectorAll('select')
-    expect(selects[0].value).toBe('')
-    expect(selects[2].value).toBe('monitoring')
-    expect(container.textContent).toContain('Select a project to request evidence.')
-    await act(async () => {
-      selects[0].value = '42'
-      selects[0].dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    await act(async () => {
-      selects[3].value = '60'
-      selects[3].dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    const prompt = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'What should I check before deploying?')
-    await act(async () => prompt.click())
-    await act(async () => container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(field('Project').value).toBe('')
+    expect(field('Look at').value).toBe('monitoring')
+    expect(container.textContent).toContain('Choose a project first.')
+    await click(buttonWithText('What needs attention here?'))
+    await submit()
+    expect(send).not.toHaveBeenCalled()
+    await change(field('Project'), '42')
+    expect(container.textContent).toContain('Live data only works for projects whose ownership OpsForge has verified.')
+    await change(field('From the last'), '60')
+    await submit()
     expect(send).toHaveBeenCalledWith('conversation-monitor', expect.objectContaining({
       context: { source: 'monitoring', record_id: null, lookback_minutes: 60 },
     }))
@@ -273,18 +277,18 @@ describe('independent OpsMind', () => {
       },
     })
     await render('/app/opsmind?project=12&source=diagnosis&record=83')
-    expect(container.querySelectorAll('select')[2].value).toBe('diagnosis')
-    expect(container.textContent).toContain('Evidence may be sent to the configured OpsMind model')
-    expect(container.textContent).toContain('Record #83')
-    await change(container.querySelectorAll('select')[3], '15')
+    expect(field('Look at').value).toBe('diagnosis')
+    expect(container.textContent).toContain('Record 83')
+    await change(field('From the last'), '15')
     await click(buttonWithText('Diagnose this deployment'))
     await submit()
     expect(send).toHaveBeenCalledWith('diagnosis', expect.objectContaining({
       context: { source: 'diagnosis', record_id: 83, lookback_minutes: 15 },
     }))
-    expect(container.textContent).toContain('Self-reported · ok')
-    expect(container.textContent).toContain('Self-reported · partial')
-    expect(container.textContent).toContain('Verified live snapshot')
+    expect(container.textContent).toContain('Looked at 3 sources')
+    expect(container.textContent).toContain('External metricsReported by your app, not verified')
+    expect(container.textContent).toContain('Reported by your app, not verified, partial')
+    expect(container.textContent).toContain('Live data')
     expect(container.textContent).toContain('Last retained sample is stale')
   })
 

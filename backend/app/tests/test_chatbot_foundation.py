@@ -294,7 +294,7 @@ def test_model_adapter_contract_no_network(monkeypatch):
     answer = inference.get_answer("Explain it", context, [])
     assert answer.answer == "Available project context."
     assert requests[0]["model"] == "test-model"
-    assert requests[0]["response_format"]["type"] == "json_object"
+    assert requests[0]["response_format"]["type"] == "json_schema"
     response_content["evidence_ids"] = ["invented"]
     assert inference.get_answer("Explain it", context, []) is None
     response_content["evidence_ids"] = ["project"]
