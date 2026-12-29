@@ -6,7 +6,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChatbotPage from '../src/features/chatbot/ChatbotPage'
 import { chatbotApi } from '../src/features/chatbot/chatbotApi'
+import { clearQueue } from '../src/features/chatbot/chatbotQueue'
 import { api } from '../src/services/api'
+import { clearSession } from '../src/utils/session'
 
 const answered = (id, question, answer, more = {}) => ({
   id, question, status: 'completed', response: { answer, evidence: [] }, created_at: new Date().toISOString(), ...more,
@@ -34,6 +36,7 @@ describe('OpsMind chat', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount())
+    clearQueue()
     container.remove()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -227,6 +230,127 @@ describe('OpsMind chat', () => {
       await askFor('Other topic')
       expect(box().value).toBe('Other topic')
       expect(text()).toContain('The question could not be queued. Check your connection, then try again.')
+    })
+
+    describe('outside the page', () => {
+      const COPY = 'opsforge_opsmind_queue'
+      const saved = { id: 'new', title: 'One' }
+      const copied = () => (JSON.parse(sessionStorage.getItem(COPY)) ?? []).map(message => message.text)
+      const running = () => ({ id: 'turn-One', question: 'One', status: 'running', client_message_id: send.mock.calls[0][1].client_message_id })
+      const leave = () => act(async () => root.render(null))
+
+      /** The page is gone with everything in memory. Only the copy of the tab is left. */
+      async function reload(conversations = [saved]) {
+        const copy = sessionStorage.getItem(COPY)
+        await leave()
+        clearQueue()
+        sessionStorage.setItem(COPY, copy)
+        chatbotApi.list.mockResolvedValue(conversations)
+        send.mockClear()
+        await render()
+      }
+
+      beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+      afterEach(() => vi.useRealTimers())
+
+      it('goes on after leaving, and is shown again on the way back', async () => {
+        await askFor('Two')
+        await askFor('Three')
+        await leave()
+        await answer()
+        expect(sent()).toEqual(['new: One', 'new: Two'])
+        chatbotApi.list.mockResolvedValue([saved])
+        vi.spyOn(chatbotApi, 'messages').mockResolvedValue([answered('turn-One', 'One', 'Answer to One.')])
+        await render()
+        expect(text()).toContain('Writing an answer')
+        await click(button('One'))
+        expect(text()).toContain('Answer to One.')
+        expect(queued()).toEqual(['Three'])
+        await answer()
+        await answer()
+        expect(text()).toContain('Answer to Three.')
+        expect(copied()).toEqual([])
+      })
+
+      it('waits after a reload until the running answer is there', async () => {
+        await askFor('Two')
+        expect(copied()).toEqual(['One', 'Two'])
+        const first = running()
+        vi.spyOn(chatbotApi, 'messages').mockResolvedValue([first])
+        const check = vi.spyOn(chatbotApi, 'check').mockResolvedValue([first])
+        await reload()
+        expect(copied()).toEqual(['Two'])
+        expect(text()).toContain('Writing an answer')
+        await click(button('One'))
+        expect(queued()).toEqual(['Two'])
+        expect(send).not.toHaveBeenCalled()
+        check.mockResolvedValue([{ ...first, ...answered('turn-One', 'One', 'Answer to One.') }])
+        await act(async () => vi.advanceTimersByTimeAsync(5000))
+        expect(text()).toContain('Answer to One.')
+        expect(sent()).toEqual(['new: Two'])
+      })
+
+      it('sends everything again that did not reach the server', async () => {
+        await askFor('Two')
+        await fail()
+        vi.spyOn(chatbotApi, 'check').mockRejectedValue(new Error('Offline'))
+        await reload()
+        expect(sent()).toEqual(['new: One'])
+        expect(copied()).toEqual(['One', 'Two'])
+      })
+
+      it('leaves out what belongs to no conversation of this account', async () => {
+        await askFor('Two')
+        await reload([{ id: 'other', title: 'Other' }])
+        expect(send).not.toHaveBeenCalled()
+        expect(text()).not.toContain('Question queued')
+      })
+
+      it('ignores a copy that cannot be read', async () => {
+        await leave()
+        clearQueue()
+        sessionStorage.setItem(COPY, '{"key":')
+        await render()
+        expect(text()).toContain('What are you working on?')
+      })
+
+      it('works without storage', async () => {
+        vi.stubGlobal('sessionStorage', { setItem() { throw new Error('Blocked') }, removeItem() { throw new Error('Blocked') } })
+        await askFor('Two')
+        await answer()
+        expect(sent()).toEqual(['new: One', 'new: Two'])
+      })
+
+      it('ends with the login', async () => {
+        await askFor('Two')
+        vi.stubGlobal('localStorage', { removeItem() {} })
+        await act(async () => clearSession())
+        await answer()
+        expect(sent()).toEqual(['new: One'])
+        expect(sessionStorage.getItem(COPY)).toBeNull()
+      })
+
+      it.each(['begin', 'check', 'fail'])('does not go on after the login ended during: %s', async step => {
+        const { promise, resolve } = Promise.withResolvers()
+        vi.stubGlobal('localStorage', { removeItem() {} })
+        if (step === 'begin') {
+          await answer()
+          create.mockReturnValue(promise)
+          await click(button('New conversation'))
+          await askFor('Late')
+        }
+        if (step === 'check') {
+          vi.spyOn(chatbotApi, 'check').mockReturnValue(promise)
+          await reload()
+        }
+        send.mockClear()
+        await act(async () => clearSession())
+        if (step === 'fail') await fail()
+        await act(async () => resolve(step === 'check' ? [] : { id: 'late', title: 'Late', updated_at: new Date().toISOString() }))
+        expect(send).not.toHaveBeenCalled()
+        expect(text()).not.toContain('No answer arrived')
+        expect(sessionStorage.getItem(COPY)).toBeNull()
+      })
     })
   })
 
