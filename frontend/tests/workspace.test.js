@@ -6,7 +6,8 @@ import { AppNav } from '../src/components/layout/AppNav'
 import { WorkspaceLayout } from '../src/components/layout/Sidebar'
 import { canAccess, isInSection, navigationPath } from '../src/config/navigation'
 import { initials } from '../src/utils/people'
-import { setUpPage } from './page'
+import { api } from '../src/services/api'
+import { setUpPage, stubStorage } from './page'
 
 const member = { role: 'USER', name: 'Test Operator', email: 'operator@example.com' }
 const admin = { ...member, role: 'ADMIN' }
@@ -198,6 +199,29 @@ describe('workspace frame', () => {
       await send('end')
       await send('start')
       expect(busy()).toBe(true)
+    })
+
+    it.each([
+      ['get', {}, true],
+      ['get', { quiet: true }, false],
+      ['post', {}, false],
+      ['put', {}, false],
+      ['patch', {}, false],
+      ['delete', {}, false],
+    ])('follows loading only: %s %o', async (method, options, shown) => {
+      stubStorage()
+      await page.show(createElement(ActivityBar))
+      for (const succeeds of [true, false]) {
+        let answer
+        const adapter = (config) => new Promise((resolve, reject) => {
+          answer = () => (succeeds ? resolve({ data: {}, config }) : reject(Object.assign(new Error('Network Error'), { config })))
+        })
+        let request
+        await act(async () => { request = api.request({ url: '/example', method, adapter, ...options }).catch(() => {}) })
+        expect(busy()).toBe(shown)
+        await act(async () => { answer(); await request })
+        expect(busy()).toBe(false)
+      }
     })
 
     it('starts from the left again only after a pause', async () => {

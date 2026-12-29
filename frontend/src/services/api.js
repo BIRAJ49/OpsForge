@@ -9,22 +9,29 @@ export const api = axios.create({
   },
 })
 
+/** Reports loading to the line at the top of the window. An action like sending or saving shows its own progress
+ * where it was started, and a request with `quiet` refreshes data that is already on the page. */
+function report(event, config) {
+  const method = config?.method ?? 'get'
+  if (method === 'get' && !config?.quiet) window.dispatchEvent(new CustomEvent(event))
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('opsforge_access_token')
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
-  window.dispatchEvent(new CustomEvent('opsforge:api-start'))
+  report('opsforge:api-start', config)
   return config
 })
 
 api.interceptors.response.use(
   (response) => {
-    window.dispatchEvent(new CustomEvent('opsforge:api-end'))
+    report('opsforge:api-end', response.config)
     return response
   },
   (error) => {
-    window.dispatchEvent(new CustomEvent('opsforge:api-end'))
+    report('opsforge:api-end', error.config)
     // Refused although a login is stored: it has ended.
     if (error.response?.status === 401 && localStorage.getItem('opsforge_access_token')) {
       window.dispatchEvent(new CustomEvent('opsforge:session-ended'))
