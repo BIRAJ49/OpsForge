@@ -1,0 +1,184 @@
+import { useEffect, useState } from 'react'
+import { api, apiErrorMessage, unwrap } from '../../services/api'
+import { chatbotApi } from './chatbotApi'
+import { NO_CONTEXT, contextOf, contextRequest, conversationTitle } from './chatbotContext'
+
+const NO_TURNS = []
+
+function useOpening() {
+  const [round, setRound] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [failure, setFailure] = useState('')
+  const [caps, setCaps] = useState(null)
+  const [projects, setProjects] = useState([])
+  const [conversations, setConversations] = useState([])
+
+  useEffect(() => {
+    let live = true
+    async function load() {
+      try {
+        const capabilities = await chatbotApi.capabilities()
+        if (!live) return
+        setCaps(capabilities)
+        if (!capabilities.enabled) return
+        const [available, saved] = await Promise.all([api.get('/projects').then(unwrap), chatbotApi.list()])
+        if (!live) return
+        setProjects(available)
+        setConversations(saved)
+      } catch (error) {
+        if (live) setFailure(apiErrorMessage(error, 'Could not open OpsMind.'))
+      } finally {
+        if (live) setLoading(false)
+      }
+    }
+    void load()
+    return () => { live = false }
+  }, [round])
+
+  function reload() {
+    setFailure('')
+    setLoading(true)
+    setRound(count => count + 1)
+  }
+
+  return { loading, failure, caps, projects, conversations, setConversations, reload }
+}
+
+function useProjectFiles(enabled, projectId, onFailure) {
+  const [files, setFiles] = useState([])
+
+  useEffect(() => {
+    let live = true
+    async function load() {
+      if (!enabled || !projectId) return
+      try {
+        const loaded = unwrap(await api.get(`/projects/${projectId}/generated-files`))
+        if (live) setFiles(loaded)
+      } catch (error) {
+        if (live) onFailure(apiErrorMessage(error, 'Could not load the project files.'))
+      }
+    }
+    void load()
+    return () => { live = false }
+  }, [enabled, projectId, onFailure])
+
+  return files.filter(file => String(file.project_id) === projectId)
+}
+
+/** Everything the OpsMind page knows and can do. Turns and the unanswered
+    question belong to their conversation, so an answer never lands in another. */
+export function useOpsMind(linkedContext) {
+  const { setConversations, ...opening } = useOpening()
+  const [active, setActive] = useState(null)
+  const [turnsByConversation, setTurnsByConversation] = useState({})
+  const [context, setContext] = useState(linkedContext)
+  const [question, setQuestion] = useState('')
+  const [attempt, setAttempt] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const files = useProjectFiles(opening.caps?.enabled, context.projectId, setError)
+
+  const turns = turnsByConversation[active?.id] ?? NO_TURNS
+  const waiting = Boolean(attempt && !attempt.failure)
+  const attemptIsHere = attempt?.conversation?.id === active?.id
+    && !turns.some(turn => turn.client_message_id === attempt?.key)
+
+  function startOver() {
+    setActive(null)
+    setContext(NO_CONTEXT)
+    setQuestion('')
+    setError('')
+    setAttempt(current => (current?.failure ? null : current))
+  }
+
+  async function open(conversation) {
+    setBusy(true)
+    setError('')
+    try {
+      const history = await chatbotApi.messages(conversation.id)
+      setTurnsByConversation(saved => ({ ...saved, [conversation.id]: history }))
+      setContext(contextOf(conversation, history))
+      setActive(conversation)
+      // Checking for a late answer keeps what was typed in the meantime.
+      if (conversation.id !== active?.id) setQuestion('')
+    } catch (failure) {
+      setError(apiErrorMessage(failure, 'Could not load the conversation.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove(conversation) {
+    if (!window.confirm(`Delete “${conversation.title}” and its messages?`)) return
+    setBusy(true)
+    setError('')
+    try {
+      await chatbotApi.remove(conversation.id)
+      setConversations(items => items.filter(item => item.id !== conversation.id))
+      if (active?.id === conversation.id) startOver()
+    } catch (failure) {
+      setError(apiErrorMessage(failure, 'Could not delete the conversation.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function begin(message) {
+    setBusy(true)
+    try {
+      const conversation = await chatbotApi.create({ ...message.scope, title: conversationTitle(message.text) })
+      setActive(conversation)
+      setConversations(items => [conversation, ...items])
+      return conversation
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // A retry sends the same message with the same key, so the server never answers it twice.
+  async function deliver(message) {
+    let sent = { ...message, failure: '' }
+    setError('')
+    setAttempt(sent)
+    try {
+      sent = { ...sent, conversation: message.conversation ?? await begin(message) }
+      setAttempt(sent)
+      const { conversation } = sent
+      const turn = await chatbotApi.send(conversation.id, {
+        message: message.text, client_message_id: message.key, context: message.context,
+      })
+      setTurnsByConversation(saved => ({
+        ...saved,
+        [conversation.id]: [...(saved[conversation.id] ?? NO_TURNS).filter(item => item.id !== turn.id), turn],
+      }))
+      setConversations(items => [
+        { ...conversation, updated_at: turn.created_at },
+        ...items.filter(item => item.id !== conversation.id),
+      ])
+      setAttempt(null)
+    } catch (failure) {
+      setAttempt({ ...sent, failure: apiErrorMessage(failure, 'Could not get an answer.') })
+    }
+  }
+
+  function ask(text) {
+    return deliver({
+      conversation: active,
+      scope: { project_id: Number(context.projectId) || null, file_id: Number(context.fileId) || null },
+      text: text.trim(),
+      key: crypto.randomUUID(),
+      context: contextRequest(context),
+    })
+  }
+
+  return {
+    ...opening,
+    active, turns, files, busy, error, waiting,
+    context, setContext, question, setQuestion,
+    pending: attempt && attemptIsHere ? attempt : null,
+    waitingFor: waiting ? attempt.conversation?.id : undefined,
+    open, remove, startOver, ask,
+    retry: () => deliver(attempt),
+    refresh: () => open(active),
+  }
+}
