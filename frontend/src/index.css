@@ -1,19 +1,16 @@
 @import "tailwindcss";
 
 /*
-  OpsForge — "tempered steel".
-  One hue family (navy → steel → mist, around 210°). Brand heat red is reserved
-  for the wordmark period and destructive states. Emerald, amber and rose stay
-  as semantic status colours only.
+  OpsForge: one dark palette for every page.
+  Near-black surfaces, ice blue for links, focus and selection, red for the main
+  action. Green, amber and rose are status colours only.
 
-  The pages were first written against a dark palette, so the Tailwind scales
-  below are inverted on purpose: slate-950 is the page background, slate-900 a
-  surface, slate-100 near-ink text, cyan-400 the steel action colour. Every
-  utility class in the app inherits the light theme from here.
+  The Tailwind scales are inverted on purpose: slate-950 is a sunken surface,
+  slate-900 a card, slate-100 near-white text, cyan-300 the ice blue.
 */
 @theme {
-  --font-sans: 'Archivo Variable', 'Archivo', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: var(--font-sans);
+  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk Variable", "Inter Variable", system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   --text-xs: .8125rem;
@@ -25,99 +22,112 @@
   --radius-xl: 10px;
   --radius-2xl: 12px;
 
-  --color-white: #0d2338;
-  --color-black: #03203d;
+  --color-white: #f8fafc;
+  --color-black: #090303;
 
-  --color-slate-50: #071a2c;
-  --color-slate-100: #0d2338;
-  --color-slate-200: #1b3249;
-  --color-slate-300: #2e455c;
-  --color-slate-400: #4b5f73;
-  --color-slate-500: #52667a;
-  --color-slate-600: #a9b8c7;
-  --color-slate-700: #7a8ea3;
-  --color-slate-800: #d6dfe8;
-  --color-slate-900: #ffffff;
-  --color-slate-950: #eef2f6;
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #e8edf4;
+  --color-slate-200: #d6dce5;
+  --color-slate-300: #c5c9d2;
+  --color-slate-400: #b9bbc6;
+  --color-slate-500: #a3a7b2;
+  --color-slate-600: #8f93a0;
+  --color-slate-700: #565761;
+  --color-slate-800: #343439;
+  --color-slate-900: #19191e;
+  --color-slate-950: #111216;
 
-  --color-cyan-50: #0a3049;
-  --color-cyan-100: #0f3a59;
-  --color-cyan-200: #134566;
-  --color-cyan-300: #174d73;
-  --color-cyan-400: #1f5f8b;
-  --color-cyan-500: #2a6d9b;
-  --color-cyan-600: #3d7fab;
-  --color-cyan-700: #8fb2cc;
-  --color-cyan-800: #c4d7e6;
-  --color-cyan-900: #dde9f3;
-  --color-cyan-950: #e9f1f8;
+  --color-cyan-50: #eff9fd;
+  --color-cyan-100: #e2f1f8;
+  --color-cyan-200: #d0e9f4;
+  --color-cyan-300: #b9e2f4;
+  --color-cyan-400: #9bc8de;
+  --color-cyan-500: #82b6cf;
+  --color-cyan-600: #679db7;
+  --color-cyan-700: #51788d;
+  --color-cyan-800: #364e5d;
+  --color-cyan-900: #293944;
+  --color-cyan-950: #202933;
 
-  /* Blue, sky and purple collapse into steel: one accent family. */
-  --color-blue-100: #0f3a59;
-  --color-blue-200: #134566;
-  --color-blue-300: #174d73;
-  --color-blue-400: #1f5f8b;
-  --color-blue-500: #2a6d9b;
-  --color-purple-100: #0f3a59;
-  --color-purple-200: #134566;
-  --color-purple-300: #174d73;
-  --color-purple-400: #1f5f8b;
-  --color-purple-500: #2a6d9b;
+  /* Blue and purple collapse into the same ice blue: one accent family. */
+  --color-blue-100: #e2f1f8;
+  --color-blue-200: #d0e9f4;
+  --color-blue-300: #b9e2f4;
+  --color-blue-400: #9bc8de;
+  --color-blue-500: #82b6cf;
+  --color-purple-100: #e2f1f8;
+  --color-purple-200: #d0e9f4;
+  --color-purple-300: #b9e2f4;
+  --color-purple-400: #9bc8de;
+  --color-purple-500: #82b6cf;
 
-  --color-emerald-100: #11492f;
-  --color-emerald-200: #145538;
-  --color-emerald-300: #186343;
-  --color-emerald-400: #1d7a52;
-  --color-emerald-500: #2a8a60;
+  --color-emerald-100: #d3f6e4;
+  --color-emerald-200: #a9ebc9;
+  --color-emerald-300: #8ce0b8;
+  --color-emerald-400: #6dcba0;
+  --color-emerald-500: #4eb087;
 
-  --color-amber-100: #5a3600;
-  --color-amber-200: #6b4100;
-  --color-amber-300: #7f4c00;
-  --color-amber-400: #9a5b00;
-  --color-amber-500: #b86e0a;
-  --color-amber-950: #fbf2e2;
+  --color-amber-100: #fff0ca;
+  --color-amber-200: #f9dfa6;
+  --color-amber-300: #f4cd82;
+  --color-amber-400: #dbaf65;
+  --color-amber-500: #bf914a;
+  --color-amber-950: #332719;
 
-  --color-rose-100: #6e1519;
-  --color-rose-200: #7f1a1f;
-  --color-rose-300: #962126;
-  --color-rose-400: #b42a2f;
-  --color-rose-500: #c3393e;
+  --color-rose-100: #ffe4e9;
+  --color-rose-200: #ffc1cb;
+  --color-rose-300: #ffa0ad;
+  --color-rose-400: #ff8194;
+  --color-rose-500: #e35d76;
 }
 
 :root {
-  color-scheme: light;
-  --forge-navy: #03203d;
-  --forge-bg: #eef2f6;
-  --forge-sidebar: #f7f9fb;
-  --forge-surface: #ffffff;
-  --forge-surface-raised: #e8eef4;
-  --forge-rule: #d6dfe8;
-  --forge-strong-rule: #93a5b7;
-  --forge-field-border: #7a8ea3;
-  --forge-text: #0d2338;
-  --forge-muted: #4b5f73;
-  --forge-primary: #1f5f8b;
-  --forge-primary-hover: #184d73;
-  --forge-accent: #174d73;
-  --forge-accent-hover: #184d73;
-  --forge-selected: #e3edf6;
-  --forge-highlight: #1f5f8b;
-  --forge-heat: #d0292d;
-  --forge-danger: #b42a2f;
-  --forge-ink: #ffffff;
-  --forge-focus: #1f5f8b;
-  --metric-green: #1d7a52;
-  --metric-amber: #9a5b00;
-  --forge-radius: 8px;
-  --forge-control-radius: 6px;
+  color-scheme: dark;
+  --forge-navy: #111216;
+  --forge-bg: #090303;
+  --forge-sidebar: #120d10;
+  --forge-surface: #19191e;
+  --forge-surface-raised: #24252b;
+  --forge-rule: #343439;
+  --forge-strong-rule: #565761;
+  --forge-field-border: #73747f;
+  --forge-text: #f8fafc;
+  --forge-muted: #b9bbc6;
+  --forge-primary: #b9e2f4;
+  --forge-accent: #b9e2f4;
+  --forge-accent-hover: #e2f1f8;
+  --forge-selected: #27333e;
+  --forge-highlight: #b9e2f4;
+  --forge-heat: #d00022;
+  --forge-action: #c90022;
+  --forge-action-hover: #e0002b;
+  --forge-action-pressed: #b5001d;
+  --forge-action-text: #ffffff;
+  --forge-brand-dot: #ff6e7c;
+  --forge-danger: #ffa0ad;
+  --forge-focus: #b9e2f4;
+  --forge-ink: #090303;
+  --metric-green: #8ce0b8;
+  --metric-amber: #f4cd82;
+  --forge-radius: 12px;
+  --forge-control-radius: 8px;
+  --forge-hover-surface: #24252b;
+  --forge-control-hover: #303239;
+  --forge-backdrop: rgb(9 3 3 / .74);
+  --forge-shadow-sm: 0 1px 2px rgb(9 3 3 / .3);
+  --forge-shadow: 0 2px 5px rgb(9 3 3 / .45), 0 10px 24px -14px rgb(0 0 0 / .65);
+  --forge-shadow-lg: 0 20px 48px -12px rgb(0 0 0 / .7);
   --forge-topbar-height: 64px;
-  --forge-shadow-sm: 0 1px 2px rgb(3 32 61 / .07);
-  --forge-shadow: 0 1px 2px rgb(3 32 61 / .06), 0 6px 16px -6px rgb(3 32 61 / .12);
-  --forge-shadow-lg: 0 2px 4px rgb(3 32 61 / .06), 0 24px 48px -12px rgb(3 32 61 / .28);
+  /* Chart series */
+  --series-1: #b9e2f4;
+  --series-2: #f4cd82;
+  --series-3: #8ce0b8;
+  --series-other: #9a9fae;
   --ease-out: cubic-bezier(.22, .8, .3, 1);
 }
 
 html {
+  background: var(--forge-bg);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   hanging-punctuation: first allow-end last;
@@ -132,9 +142,9 @@ body {
   color: var(--forge-text);
   font-family: var(--font-sans);
   font-size: 1rem;
-  font-size-adjust: from-font;
-  font-weight: 430;
+  font-weight: 400;
   line-height: 1.5;
+  overflow-wrap: break-word;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -145,7 +155,7 @@ p, li, dd, figcaption, blockquote { text-wrap: pretty; }
 code, kbd, samp, pre, .font-mono { font-family: var(--font-mono); font-variant-numeric: slashed-zero; font-feature-settings: "zero" 1; }
 
 #root { min-height: 100svh; }
-::selection { background: #c4d7e6; color: var(--forge-navy); }
+::selection { background: var(--forge-primary); color: var(--forge-ink); }
 
 :focus-visible { outline: 2px solid var(--forge-focus); outline-offset: 2px; }
 :where(input, select, textarea):focus-visible { outline-offset: 0; }
@@ -154,7 +164,7 @@ main[tabindex="-1"]:focus { outline: none; }
   :focus-visible { outline-color: Highlight; }
 }
 
-a, button, summary { -webkit-tap-highlight-color: rgb(31 95 139 / .16); }
+a, button, summary { touch-action: manipulation; -webkit-tap-highlight-color: rgb(185 226 244 / .16); }
 button:not(:disabled), summary { cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 
@@ -167,13 +177,15 @@ summary::-webkit-details-marker { display: none; }
   inset: 10px auto auto 10px;
   padding: .65rem 1rem;
   border-radius: var(--forge-control-radius);
-  background: var(--forge-navy);
-  color: #fff;
+  background: var(--forge-primary);
+  color: var(--forge-ink);
   font-weight: 600;
   transform: translateY(-150%);
 }
 .skip-link:focus { transform: none; }
-.skip-link:focus-visible { outline-color: #9cc6e4; }
+
+/* A grid without columns of its own is one column, never wider than its place. */
+.grid { grid-auto-columns: minmax(0, 1fr); }
 
 /* Monospace data, aligned figures. */
 .tabular { font-variant-numeric: tabular-nums slashed-zero; }
@@ -185,6 +197,7 @@ summary::-webkit-details-marker { display: none; }
     --button-text: var(--forge-text);
     --button-border: transparent;
     --button-hover-border: var(--button-border);
+    --button-pressed: color-mix(in srgb, var(--button-hover), #000 16%);
     display: inline-flex;
     min-width: 0;
     align-items: center;
@@ -201,49 +214,52 @@ summary::-webkit-details-marker { display: none; }
     text-align: center;
     text-decoration: none;
     white-space: nowrap;
-    transition: background-color 140ms, border-color 140ms, color 140ms, box-shadow 140ms;
+    transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), scale 150ms var(--ease-out);
   }
 
-  .forge-button:not(:disabled):hover { background-color: var(--button-hover); border-color: var(--button-hover-border); }
+  @media (hover: hover) {
+    .forge-button:not(:disabled, [aria-busy="true"]):hover { background-color: var(--button-hover); border-color: var(--button-hover-border); }
+    .forge-button--ghost:not(:disabled, [aria-busy="true"]):hover { color: var(--forge-text); }
+  }
+  .forge-button:not(:disabled, [aria-busy="true"]):active { background-color: var(--button-pressed); border-color: var(--button-hover-border); scale: .97; }
   .forge-button:disabled { cursor: not-allowed; opacity: .55; }
+  .forge-button[aria-busy="true"] { cursor: progress; opacity: .85; }
   .forge-button--sm { min-height: 2.25rem; padding-inline: .75rem; }
   .forge-button--md { min-height: 2.5rem; }
   .forge-button--lg { min-height: 3rem; padding-inline: 1.25rem; font-size: .9375rem; }
   .forge-button--icon { width: 2.5rem; height: 2.5rem; padding: 0; }
   .forge-button--primary {
-    --button-bg: var(--forge-primary);
-    --button-hover: var(--forge-primary-hover);
-    --button-text: #fff;
-    --button-border: var(--forge-primary);
-    --button-hover-border: var(--forge-primary-hover);
-    box-shadow: var(--forge-shadow-sm);
+    --button-bg: var(--forge-action);
+    --button-hover: var(--forge-action-hover);
+    --button-pressed: var(--forge-action-pressed);
+    --button-text: var(--forge-action-text);
+    --button-border: #ffffff24;
+    --button-hover-border: #ffffff40;
+    box-shadow: inset 0 1px #ffffff32, 0 2px 5px #0004;
   }
   .forge-button--secondary {
     --button-bg: var(--forge-surface);
-    --button-hover: #f2f6f9;
     --button-border: var(--forge-field-border);
-    --button-hover-border: var(--forge-text);
+    --button-hover-border: var(--forge-accent);
   }
   .forge-button--ghost { --button-text: var(--forge-muted); }
-  .forge-button--ghost:not(:disabled):hover { color: var(--forge-text); }
   .forge-button--danger {
-    --button-bg: #fff;
-    --button-hover: #fdf0f0;
+    --button-bg: #39202a;
+    --button-hover: #49252f;
     --button-text: var(--forge-danger);
-    --button-border: color-mix(in srgb, var(--forge-danger) 55%, #fff);
+    --button-border: #845360;
     --button-hover-border: var(--forge-danger);
   }
   .forge-button--warning {
-    --button-bg: #fff;
-    --button-hover: #fbf2e2;
+    --button-bg: #332719;
+    --button-hover: #483625;
     --button-text: var(--metric-amber);
-    --button-border: color-mix(in srgb, var(--metric-amber) 50%, #fff);
+    --button-border: #806c46;
     --button-hover-border: var(--metric-amber);
   }
 
-  .forge-button:not(:disabled):active { transform: translateY(1px); }
   @media (prefers-reduced-motion: reduce) {
-    .forge-button:not(:disabled):active { transform: none; }
+    .forge-button:not(:disabled, [aria-busy="true"]):active { scale: none; }
   }
 
   .forge-button-icon, .forge-button-spinner { width: 1rem; height: 1rem; flex: none; }
@@ -253,40 +269,6 @@ summary::-webkit-details-marker { display: none; }
     border-radius: 50%;
     animation: spin .8s linear infinite;
     @media (prefers-reduced-motion: reduce) { animation-duration: 2.4s; }
-  }
-
-  .file-action {
-    min-height: 2.75rem;
-    padding: .5rem .625rem;
-  }
-
-  .file-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    min-width: 0;
-    gap: .5rem;
-  }
-
-  .file-actions-wide { grid-column: 1 / -1; }
-
-  @media (min-width: 40rem) {
-    .file-actions:not(.file-card-actions) { display: flex; flex-wrap: wrap; }
-  }
-
-  .file-card { container: file-card / inline-size; }
-
-  @container file-card (width < 16rem) {
-    .file-card-actions .file-action { padding-inline: .25rem; font-size: .8125rem; }
-    .file-card-actions .forge-button-icon { display: none; }
-  }
-
-  @container file-card (width >= 29rem) {
-    .file-card-actions { display: flex; flex-wrap: wrap; }
-  }
-
-  @container file-card (width >= 43rem) {
-    .file-card-header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-    .file-card-actions { justify-content: end; }
   }
 
   .forge-card {
@@ -309,16 +291,17 @@ summary::-webkit-details-marker { display: none; }
     border-bottom: 1px solid var(--forge-rule);
   }
   .forge-card-header:last-child { border-bottom: 0; }
+  .forge-card-header { border-start-start-radius: inherit; border-start-end-radius: inherit; }
 
-  .forge-card-header h2 { color: var(--forge-text); font-size: 1rem; font-weight: 650; line-height: 1.35; }
+  .forge-card-header :is(h2, h3) { color: var(--forge-text); font-size: 1rem; font-weight: 650; line-height: 1.35; }
   .forge-card-header p { margin-top: .25rem; color: var(--forge-muted); font-size: .875rem; line-height: 1.5; }
   .forge-card-content { padding: 1.25rem; }
 
   .forge-table { overflow: hidden; border: 1px solid var(--forge-rule); border-radius: var(--forge-radius); background: var(--forge-surface); }
-  .forge-table thead { background: #f5f8fa; color: var(--forge-muted); font-size: .8125rem; }
+  .forge-table thead { background: var(--forge-surface-raised); color: var(--forge-muted); font-size: .8125rem; }
   .forge-table th { font-weight: 600; text-wrap: balance; }
   .forge-table tbody tr { transition: background-color 120ms; }
-  .forge-table tbody tr:hover { background: #f7f9fb; }
+  .forge-table tbody tr:hover { background: var(--forge-hover-surface); }
   .forge-badge { min-height: 1.5rem; padding-block: .0625rem; padding-inline: .45rem; border-radius: 4px; font-size: .75rem; font-weight: 600; line-height: 1.35; white-space: nowrap; }
   .forge-dialog { border: 1px solid var(--forge-rule); border-radius: var(--forge-radius); box-shadow: var(--forge-shadow-lg); }
 
@@ -332,31 +315,86 @@ summary::-webkit-details-marker { display: none; }
     color: var(--forge-text);
     font-size: .9375rem;
   }
-  .forge-field::placeholder { color: #6b7d90; }
   .forge-label { display: block; color: var(--forge-text); font-size: .875rem; font-weight: 600; }
 }
+
+/* The page behind a dialog stays where it is. */
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 
 .forge-dialog { position: fixed; overflow: hidden; background: var(--forge-surface); color: var(--forge-text); }
 .forge-dialog-centered { inset: 0; width: min(calc(100% - 2rem), 42rem); max-height: calc(100dvh - 2rem); margin: auto; }
 .forge-dialog-drawer { inset: 0 0 0 auto; width: min(100%, 56rem); height: 100dvh; max-height: none; margin: 0; border-radius: 0; }
 .forge-dialog-layout { display: flex; flex-direction: column; max-height: calc(100dvh - 2rem); }
 .forge-dialog-drawer .forge-dialog-layout { height: 100%; max-height: none; }
-.forge-dialog::backdrop { background: rgb(3 32 61 / .45); }
+.forge-dialog::backdrop { background: var(--forge-backdrop); }
+.confirm-dialog { width: min(calc(100% - 2rem), 27rem); padding: 1.25rem; }
+.confirm-dialog-text { margin-top: .5rem; color: var(--forge-muted); font-size: .9375rem; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
+.confirm-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: 1.25rem; }
 @media (prefers-reduced-motion: no-preference) {
   .forge-dialog[open] { animation: dialog-enter 180ms var(--ease-out) both; }
+  dialog[open]:not([data-instant])::backdrop { animation: fade-in 180ms var(--ease-out); }
 }
 @keyframes dialog-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* A new page fades in; the frame around it stays. */
+@media (prefers-reduced-motion: no-preference) {
+  .page { animation: fade-in 180ms var(--ease-out); }
+}
+
+/* The line at the top while data or a page is on its way. It waits a moment, so
+   quick answers show nothing, and it runs to the end when the last one is in. */
+.activity-bar { position: fixed; z-index: 100; inset: 0 0 auto; height: 2px; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity 200ms 320ms; }
+.activity-bar[data-busy] { opacity: 1; transition: opacity 120ms 180ms; }
+.activity-bar > span { display: block; height: 100%; background: var(--forge-accent); }
+@media (forced-colors: active) {
+  .activity-bar > span { background: Highlight; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity-bar > span { transform-origin: left; transition: transform 200ms var(--ease-out) 120ms; }
+  .activity-bar[data-busy] > span { transform: scaleX(.86); transition: transform 9s cubic-bezier(.08, .75, .2, 1) 180ms; }
+  @starting-style {
+    .activity-bar[data-busy] > span { transform: scaleX(0); }
+  }
+}
+
+/* One highlight per group. It is tied to the chosen item and slides to the next one;
+   where the browser cannot do that, the item carries the highlight itself. */
+.choice-group { position: relative; isolation: isolate; anchor-scope: --chosen; }
+.choice-group::before {
+  position: absolute;
+  z-index: -1;
+  inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+  position-anchor: --chosen;
+  border: 1px solid var(--choice-border, transparent);
+  border-radius: var(--choice-radius, var(--forge-control-radius));
+  background: var(--forge-selected);
+  pointer-events: none;
+  content: '';
+}
+.choice-group :is([aria-current="page"], [aria-pressed="true"]) { anchor-name: --chosen; }
+@media (prefers-reduced-motion: no-preference) {
+  .choice-group::before, .choice-group::after { transition: inset 200ms var(--ease-out); }
+}
+@media (forced-colors: active) {
+  .choice-group :is([aria-current="page"], [aria-pressed="true"]) { outline: 2px solid CanvasText; outline-offset: -2px; }
+}
+@supports not (anchor-scope: --chosen) {
+  .choice-group::before { content: none; }
+  .choice-group :is([aria-current="page"], [aria-pressed="true"]) { background: var(--forge-selected); }
+}
 
 /* Native fields get the same quiet treatment wherever they appear. */
 :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea) {
   accent-color: var(--forge-primary);
   border-color: var(--forge-field-border);
 }
-:where(input, select, textarea)::placeholder { color: #6b7d90; opacity: 1; }
+:where(input, select, textarea)::placeholder { color: var(--forge-muted); opacity: 1; }
 :where(select:not([multiple])) {
   appearance: none;
   padding-right: 2.25rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234b5f73' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23b9bbc6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-position: right .75rem center;
   background-repeat: no-repeat;
   background-size: 12px 12px;
@@ -365,13 +403,4 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--forge-primary)
 
 @media (prefers-reduced-motion: reduce) {
   html:focus-within { scroll-behavior: auto; }
-  .animate-pulse { animation-duration: 4s; }
-}
-
-/* Chart series, validated for lightness, chroma, CVD separation and 3:1 contrast on white. */
-:root {
-  --series-1: #2a72b5;
-  --series-2: #e07a2f;
-  --series-3: #00a383;
-  --series-other: #8a99a8;
 }

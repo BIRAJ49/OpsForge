@@ -1,62 +1,63 @@
 import { TerminalSquare } from 'lucide-react'
+import { absoluteTime, counted, lineTime } from '../../utils/format'
+import { PanelLoading, SkeletonText } from '../ui/PanelState'
+import './log-terminal.css'
 
-const sourceLabels = {
-  loki: 'Loki connected',
-  kubernetes: 'Kubernetes pod tail',
-  disabled: 'Disabled',
-  idle: 'Select a pod and load logs',
-  unavailable: 'Unavailable',
-  loading: 'Loading',
-  not_connected: 'Not connected',
+function LogContext({ timestamp, severity, service, pod }) {
+  const level = severity?.toLowerCase()
+  return (
+    <div className="log-line-context">
+      <time dateTime={timestamp} title={absoluteTime(timestamp)}>{lineTime(timestamp)}</time>
+      {level && <span className="log-line-level" data-level={level}>{level.toUpperCase()}</span>}
+      {service && <span className="log-line-service">{service}{pod && <span>{pod}</span>}</span>}
+    </div>
+  )
 }
 
 function LogLine({ log }) {
-  const level = log.severity?.toLowerCase()
-  return <li className="logs-terminal-line">
-    <div className="logs-terminal-context">
-      <time dateTime={log.timestamp}>{log.timestamp}</time>
-      {level && <span className="logs-terminal-level" data-level={level}>[{level.toUpperCase()}]</span>}
-      <span className="logs-terminal-service">
-        {log.service}
-        {log.pod && <span className="logs-terminal-pod">{log.pod}</span>}
-      </span>
-    </div>
-    <pre className="logs-terminal-message">{log.message}</pre>
-  </li>
+  const { timestamp, message } = log
+  return (
+    <li className="log-line">
+      {timestamp && <LogContext {...log} />}
+      <pre className="log-line-message">{message}</pre>
+    </li>
+  )
 }
 
+/* The same line can appear more than once, so its place among its copies is part of the key. */
 function keyedLines(rows) {
-  const occurrences = new Map()
-  return rows.map(log => {
-    const signature = JSON.stringify([log.timestamp, log.service, log.pod, log.container, log.message])
-    const occurrence = (occurrences.get(signature) || 0) + 1
-    occurrences.set(signature, occurrence)
-    return { log, key: `${signature}:${occurrence}` }
+  const copies = new Map()
+  return rows.map((log) => {
+    const line = JSON.stringify([log.timestamp, log.service, log.pod, log.container, log.message])
+    copies.set(line, (copies.get(line) || 0) + 1)
+    return { log, key: `${line}:${copies.get(line)}` }
   })
 }
 
-function LogOutput({ loading, rows, emptyMessage }) {
-  if (loading) return <output className="logs-terminal-state">Loading logs…</output>
-  if (!rows.length) return <output className="logs-terminal-state">{emptyMessage}</output>
-  return <ul className="logs-terminal-lines">
-    {keyedLines(rows).map(({ log, key }) => <LogLine key={key} log={log} />)}
-  </ul>
+function LoadingLines() {
+  return (
+    <PanelLoading label="Loading logs…">
+      <div className="grid gap-3 py-2">
+        {['58%', '42%', '66%', '50%', '37%'].map((width) => <SkeletonText key={width} width={width} />)}
+      </div>
+    </PanelLoading>
+  )
 }
 
-export default function LogTerminal({ namespace, mode, rows, loading, emptyMessage }) {
-  return <section className="logs-terminal" aria-label="Project log terminal">
-    <div className="logs-terminal-header">
-      <div className="logs-terminal-namespace">
-        <TerminalSquare size={18} aria-hidden="true" />
-        <span>{namespace || 'No isolated project'}</span>
+/** Log lines. `title` says what they are from, `note` how they were chosen, `empty` why there are none. */
+export default function LogTerminal({ title, note, rows, loading = false, empty }) {
+  return (
+    <section className="log-terminal" aria-label="Log lines">
+      <div className="log-terminal-header">
+        <p><TerminalSquare size={17} aria-hidden="true" /><strong>{title}</strong></p>
+        {note && <p>{note}</p>}
+        {rows.length > 0 && <output>{counted(rows.length, 'line')}</output>}
       </div>
-      <div className="logs-terminal-status">
-        <span className="logs-terminal-source" data-mode={mode}>{sourceLabels[mode] || mode}</span>
-        <span>{rows.length} {rows.length === 1 ? 'line' : 'lines'} loaded</span>
-      </div>
-    </div>
-    <div className="logs-terminal-viewport" role="region" aria-label="Log output" aria-busy={loading}>
-      <LogOutput loading={loading} rows={rows} emptyMessage={emptyMessage} />
-    </div>
-  </section>
+      <section className="log-terminal-lines" aria-label="Log output" aria-busy={loading || undefined} tabIndex={0}>
+        {loading && !rows.length && <LoadingLines />}
+        {!loading && !rows.length && <output className="log-terminal-empty">{empty}</output>}
+        {rows.length > 0 && <ul>{keyedLines(rows).map(({ log, key }) => <LogLine key={key} log={log} />)}</ul>}
+      </section>
+    </section>
+  )
 }

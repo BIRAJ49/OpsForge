@@ -1,0 +1,272 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { Route, Routes } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import ProjectAnalysis from '../src/pages/ProjectAnalysis'
+import UploadProject from '../src/pages/UploadProject'
+import { api } from '../src/services/api'
+import { refused, response, setUpPage, unreachable } from './page'
+
+describe('pages for a repository', () => {
+  const page = setUpPage()
+  const base = '/projects/7/analysis'
+  let answers, get, post
+
+  beforeEach(() => {
+    answers = { '/users/me/settings': { preferences: { default_environment: 'staging' } } }
+    get = vi.spyOn(api, 'get').mockImplementation(async (path) => {
+      if (answers[path] instanceof Error) throw answers[path]
+      return response(answers[path])
+    })
+    post = vi.spyOn(api, 'post')
+  })
+
+  const open = (path) => page.show(createElement(Routes, null,
+    createElement(Route, { path: '/app/upload-project', element: createElement(UploadProject) }),
+    createElement(Route, { path: '/app/project-analysis', element: createElement(ProjectAnalysis) }),
+    createElement(Route, { path: '/app/projects/:projectId/analysis', element: createElement(ProjectAnalysis) }),
+    createElement(Route, { path: '*', element: null }),
+  ), path)
+
+  describe('upload', () => {
+    const start = () => open('/app/upload-project')
+    const starting = (text) => page.all('button').find((node) => node.textContent.startsWith(text))
+    const choose = (file) => act(async () => {
+      const input = page.find('input[type="file"]')
+      const files = new DataTransfer()
+      if (file) files.items.add(file)
+      input.files = files.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    it('names the project after the file until somebody types a name', async () => {
+      await start()
+      const name = () => page.find('[name="project_name"]').value
+      await choose(new File(['x'], 'shop-main.zip'))
+      expect(name()).toBe('shop')
+      await page.type('[name="project_name"]', 'my-shop')
+      await choose(new File(['x'], 'other.zip'))
+      expect(name()).toBe('my-shop')
+      await page.type('[name="project_name"]', '')
+      await page.click(starting('Import from GitHub'))
+      await page.type('[name="github_repo_url"]', 'https://github.com/me/blog.git')
+      expect(name()).toBe('blog')
+    })
+
+    it('sends the ZIP, shows the progress and opens the analysis', async () => {
+      let finish
+      post.mockReturnValue(new Promise((done) => { finish = done }))
+      await start()
+      await choose(new File(['x'], 'shop.zip'))
+      expect(page.find('[name="environment"]').value).toBe('staging')
+      await page.submit()
+      await page.submit()
+      expect(post).toHaveBeenCalledOnce()
+      const [path, payload, { onUploadProgress }] = post.mock.calls[0]
+      expect(path).toBe('/projects/upload')
+      expect(Object.fromEntries(payload)).toMatchObject({
+        project_name: 'shop', description: '', environment: 'staging', deployment_type: 'gitops', monitoring_enabled: 'true', security_scan_enabled: 'true', upload_type: 'zip',
+      })
+      expect(payload.get('file').name).toBe('shop.zip')
+      await act(async () => onUploadProgress({ progress: 0.426 }))
+      expect(page.find('.form-footer output').textContent).toBe('Uploading, 42%')
+      await act(async () => onUploadProgress({ progress: 1 }))
+      expect(page.find('.form-footer output').textContent).toBe('Reading your files. This can take up to a minute.')
+      Object.assign(answers, { '/projects/7': { id: 7, name: 'shop' }, [base]: refused('NOT_FOUND', 404) })
+      await act(async () => finish(response({ project: { id: 7 } })))
+      expect(page.address()).toBe('/app/projects/7/analysis')
+    })
+
+    it('imports from GitHub', async () => {
+      post.mockRejectedValue(refused('GITHUB_IMPORT_FAILED'))
+      await start()
+      await page.click(starting('Import from GitHub'))
+      await page.type('[name="github_repo_url"]', ' https://github.com/me/shop ')
+      page.find('[name="description"]').value = ' A shop '
+      page.find('[name="monitoring_enabled"]').checked = false
+      await page.submit()
+      expect(post).toHaveBeenCalledWith('/projects/import-from-github', expect.objectContaining({
+        project_name: 'shop', description: 'A shop', github_repo_url: 'https://github.com/me/shop', branch_name: null, monitoring_enabled: false,
+      }))
+      expect(page.find('[role="alert"]').textContent).toBe('The repository could not be imported. Check its address and branch. For a private repository, connect GitHub first.')
+      expect(page.find('.form-footer output').textContent).toBe('')
+      await page.press('Connect GitHub')
+      expect(page.address()).toBe('/app/connect-github')
+    })
+
+    it('refuses a ZIP that is too large before sending it', async () => {
+      answers['/users/me/settings'] = unreachable()
+      await start()
+      expect(page.find('[name="environment"]').value).toBe('dev')
+      const large = new File(['x'], 'large.zip')
+      Object.defineProperty(large, 'size', { value: 51 * 1024 * 1024 })
+      vi.spyOn(FormData.prototype, 'get').mockImplementation(() => large)
+      await page.submit()
+      expect(page.find('[role="alert"]').textContent).toBe('This ZIP is larger than 50 MB. Leave out folders such as node_modules, .venv or build output.')
+      expect(post).not.toHaveBeenCalled()
+      await choose(null)
+      expect(page.find('[role="alert"]')).toBeNull()
+    })
+  })
+
+  describe('list of analyses', () => {
+    it('leaves out projects that were not made from a repository', async () => {
+      answers['/projects'] = [
+        { id: 7, name: 'shop', deployment_type: 'gitops', environment: 'dev', has_analysis: true, github_repo_url: 'https://github.com/me/shop', updated_at: new Date().toISOString() },
+        { id: 8, name: 'idea', deployment_type: 'docker', environment: 'dev', has_analysis: false },
+      ]
+      await open('/app/project-analysis')
+      expect(page.texts('.row-link')).toEqual(['shopGitOpsDevelopmentme/shopChanged just now'])
+      expect(page.find('.row-link').getAttribute('href')).toBe('/app/projects/7/analysis')
+    })
+
+    it('explains when there is none, or when it cannot be loaded', async () => {
+      answers['/projects'] = []
+      await open('/app/project-analysis')
+      expect(page.text()).toContain('No repository analyzed yet. Upload a ZIP or import one from GitHub to start.')
+      answers['/projects'] = unreachable()
+      await open('/app/project-analysis?again')
+      expect(page.find('[role="alert"]').textContent).toBe('Your projects could not be loaded. Check your connection, then try again.')
+    })
+  })
+
+  describe('analysis', () => {
+    const profile = {
+      confidence: 'high', ai_assisted: false,
+      frontend: { enabled: true, framework: 'React', root: 'web', package_manager: 'npm', build_command: 'npm run build', port: 80 },
+      backend: { enabled: true, framework: 'FastAPI', root: 'api', package_manager: 'pip', port: 8000 },
+      databases: ['PostgreSQL'], cache: [], environment_variables: ['DATABASE_URL'], notes: ['Two Dockerfiles were found.'],
+    }
+    const options = [
+      { file_path: 'web/Dockerfile', file_type: 'docker' }, { file_path: 'api/Dockerfile', file_type: 'docker' },
+      { file_path: '.github/workflows/ci-cd.yml', file_type: 'github_actions' },
+    ]
+    const box = (path) => page.all('.analysis-group label').find((node) => node.textContent.includes(path)).querySelector('input')
+    const checked = () => page.all('.analysis-group label:not(.analysis-group-head) input').map((node) => node.checked)
+
+    beforeEach(() => Object.assign(answers, {
+      '/projects/7': { id: 7, name: 'shop' },
+      [base]: {
+        detected_project_type: 'fullstack', detected_stack: ['React', 'FastAPI'], risk_score: 31, recommended_deployment_strategy: 'Rolling update',
+        security_warnings: ['A secret is in .env'], existing_devops_files: [], missing_devops_files: ['Dockerfile'],
+        analysis_json: { project_profile: profile, file_count: 1240, existing_paths: ['.github/workflows/ci-cd.yml'], recommended_next_steps: ['Add tests'] },
+      },
+      [`${base}/files`]: [{ id: 1, file_path: 'api/main.py', language: 'Python', summary: 'Starts the server' }],
+      [`${base}/generate/options`]: options,
+    }))
+    const start = () => open('/app/projects/7/analysis')
+
+    it('tells what was found', async () => {
+      await start()
+      expect(page.find('.page-description').textContent).toBe('OpsForge read 1,240 files and worked out how to build and run this project.')
+      expect(page.texts('.stat-strip .dashboard-metric-value')).toEqual(['Full stack', 'npm and pip', 'High confidence', '31'])
+      expect(page.texts('.analysis-parts dd')).toEqual(['React', 'web', 'npm run build', '80', 'FastAPI', 'api', '8000'])
+      expect(page.text()).toContain('Two Dockerfiles were found.')
+      expect(page.text()).toContain('Recommended rolloutRolling update')
+      expect(page.texts('.analysis-list li')).toEqual(['A secret is in .env', 'Add tests', 'Dockerfile'])
+      expect(page.text()).toContain('No deployment files found.')
+      expect(page.find('tbody').textContent).toBe('api/main.pyPythonStarts the server')
+    })
+
+    it('selects everything except the workflow, which would replace one of theirs', async () => {
+      await start()
+      expect(checked()).toEqual([true, true, false])
+      expect(page.text()).toContain('Optional. Replaces the workflow your repository already has at this path once you push it.')
+      expect(page.control('Generate 2 files')).toBeDefined()
+      await page.click(box('ci-cd.yml'))
+      expect(page.control('Generate 3 files')).toBeDefined()
+      await page.click(box('web/Dockerfile'))
+      expect(page.find('.analysis-group-head input').indeterminate).toBe(true)
+      await page.click(page.find('.analysis-group-head input'))
+      expect(checked()).toEqual([true, true, true])
+      await page.click(page.find('.analysis-group-head input'))
+      expect(checked()).toEqual([false, false, true])
+      await page.press('None')
+      expect(page.control('Generate files').disabled).toBe(true)
+      await page.press('All')
+      expect(checked()).toEqual([true, true, true])
+      await page.press('Recommended')
+      expect(checked()).toEqual([true, true, false])
+    })
+
+    it('writes the chosen files and opens them', async () => {
+      post.mockRejectedValueOnce(unreachable()).mockResolvedValue(response([]))
+      await start()
+      await page.press('Generate 2 files')
+      expect(page.find('.notice-floating').textContent).toBe('The files could not be generated. Try again in a moment.')
+      await page.press('Dismiss')
+      expect(page.find('.notice-floating')).toBeNull()
+      await page.press('Generate 2 files')
+      expect(post).toHaveBeenLastCalledWith('/projects/7/generate-from-analysis', { selected_file_paths: ['web/Dockerfile', 'api/Dockerfile'], project_profile: profile })
+      expect(page.address()).toBe('/app/generated-files?project=7')
+    })
+
+    it('lets people correct the setup, and nothing else changes', async () => {
+      const put = vi.spyOn(api, 'put').mockRejectedValueOnce(unreachable()).mockImplementation(async (_, { project_profile: next }) => response({ analysis_json: { project_profile: next } }))
+      await start()
+      await page.press('Edit setup')
+      await page.type('[name="backend.port"]', '9000')
+      await page.type('[name="frontend.framework"]', '')
+      await page.type('[name="databases"]', 'PostgreSQL, , Redis ')
+      await page.press('Generate 2 files')
+      expect(page.find('.notice-floating').textContent).toBe('Save or cancel your changes to the setup first.')
+      expect(post).not.toHaveBeenCalled()
+      await page.submit()
+      expect(page.find('form [role="alert"]').textContent).toBe('The setup could not be saved. Try again in a moment.')
+      answers[`${base}/generate/options`] = options.slice(0, 1)
+      await page.submit()
+      expect(put).toHaveBeenLastCalledWith(`${base}/profile`, { project_profile: {
+        ...profile, frontend: { ...profile.frontend, framework: '' }, backend: { ...profile.backend, port: 9000 }, databases: ['PostgreSQL', 'Redis'],
+      } })
+      expect(page.find('.notice-floating').textContent).toBe('Setup saved. The files to generate are up to date with it.')
+      expect(page.find('form')).toBeNull()
+      expect(page.control('Generate 1 file')).toBeDefined()
+    })
+
+    it('can leave out a part of the project', async () => {
+      const put = vi.spyOn(api, 'put').mockResolvedValue(response({ analysis_json: {} }))
+      await start()
+      await page.press('Edit setup')
+      await page.press('Cancel')
+      expect(page.find('form')).toBeNull()
+      await page.press('Edit setup')
+      await page.click(page.find('[name="frontend.enabled"]'))
+      expect(page.find('[name="frontend.port"]')).toBeNull()
+      await page.submit()
+      expect(put.mock.calls[0][1].project_profile.frontend).toEqual({ ...profile.frontend, enabled: false })
+    })
+
+    it('stays useful when little was found', async () => {
+      Object.assign(answers, {
+        [base]: { package_manager: 'poetry', analysis_json: { project_profile: { ai_assisted: true, frontend: { enabled: false } } } },
+        [`${base}/files`]: [], [`${base}/generate/options`]: [],
+      })
+      await start()
+      expect(page.texts('.stat-strip .dashboard-metric-value')).toEqual(['Project', 'poetry', 'Not rated', '—'])
+      expect(page.text()).toContain('Rules, checked by AI')
+      expect(page.text()).toContain('Not part of this project.')
+      expect(page.text()).toContain('OpsForge has no files to suggest for this project. Check the detected setup above.')
+      expect(page.text()).toContain('Nothing to warn about.')
+      await page.press('Edit setup')
+      expect(page.find('[name="backend.enabled"]').checked).toBe(false)
+    })
+
+    it('says so when a project has none', async () => {
+      answers[base] = refused('NOT_FOUND', 404)
+      await start()
+      expect(page.text()).toContain('This project was generated from a description, so there is no repository to analyze.')
+      expect(page.control('Open project').getAttribute('href')).toBe('/result/backend-7')
+      expect(get).not.toHaveBeenCalledWith(`${base}/files`)
+    })
+
+    it('offers another try after a failure', async () => {
+      const analysis = answers[base]
+      answers[base] = unreachable()
+      await start()
+      expect(page.find('[role="alert"]').textContent).toBe('The analysis could not be loaded. Check your connection, then try again.')
+      answers[base] = analysis
+      await page.press('Retry')
+      expect(page.find('h1').textContent).toBe('shop')
+    })
+  })
+})

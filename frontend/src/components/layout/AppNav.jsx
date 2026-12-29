@@ -1,39 +1,29 @@
 import { Layers3 } from 'lucide-react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { ButtonLink } from '../ui/Button'
-import { navigationPath } from '../../config/navigation'
+import { navigationPath, needsAccount } from '../../config/navigation'
 
-export function BrandMark({ className = 'brand-mark' }) {
+export function Brand() {
   return (
-    <svg className={className} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect x=".5" y=".5" width="31" height="31" rx="7" fill="#03203d" stroke="#03203d" />
-      <rect x="8" y="8.5" width="16" height="3.5" rx="1" fill="#eef3f8" />
-      <rect x="8" y="14.25" width="11" height="3.5" rx="1" fill="#9cc6e4" />
-      <rect x="8" y="20" width="6" height="3.5" rx="1" fill="#eef3f8" />
-      <rect x="16.5" y="20" width="3.5" height="3.5" rx=".75" fill="#ff5a5e" />
-    </svg>
-  )
-}
-
-export function Brand({ className = '', landing = false }) {
-  return (
-    <Link to="/" className={`brand ${className}`} aria-label="OpsForge home">
-      {landing ? <span className="brand-mark"><Layers3 size={20} strokeWidth={2.3} aria-hidden="true" /></span> : <BrandMark />}
+    <Link to="/" className="brand" aria-label="OpsForge home">
+      <span className="brand-mark"><Layers3 size={20} strokeWidth={2.3} aria-hidden="true" /></span>
       <span>OpsForge<span className="brand-period">.</span></span>
     </Link>
   )
 }
 
 export function AppNav({ user, onLogout }) {
-  const pathname = navigationPath(useLocation().pathname)
+  const { pathname: address, search, state } = useLocation()
+  const pathname = navigationPath(address)
+  // After logging in, people go on with the page they were on, or the one they had asked for before.
+  const from = needsAccount(pathname) || pathname === '/generate' ? address + search : state?.from
   const dashboard = user?.role === 'ADMIN' ? '/admin/dashboard' : '/dashboard'
   const onLanding = pathname === '/'
-  const onAuth = ['/login', '/signup', '/forgot-password', '/reset-password'].includes(pathname)
 
   return (
-    <header className={(onLanding || onAuth) ? "public-nav" : "public-nav surface-navy"}>
+    <header className="public-nav">
       <div className="public-nav-inner">
-        <Brand landing={onLanding || onAuth} />
+        <Brand />
         <nav className="public-nav-links" aria-label="Main navigation">
           {onLanding ? <a href="#capabilities">Platform</a> : <NavLink to="/" end>Home</NavLink>}
           {onLanding && <a href="#workflow">Workflow</a>}
@@ -47,8 +37,8 @@ export function AppNav({ user, onLogout }) {
             </>
           ) : (
             <>
-              <Link className="public-nav-login" to="/login">Log in</Link>
-              <ButtonLink to="/signup" size="sm">Get started</ButtonLink>
+              <Link className="public-nav-login" to="/login" state={{ from }}>Log in</Link>
+              <ButtonLink to="/signup" state={{ from }} size="sm">Get started</ButtonLink>
             </>
           )}
         </div>

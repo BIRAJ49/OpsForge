@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { confirmAction } from '../../components/ui/confirm'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { chatbotApi } from './chatbotApi'
 import { NO_CONTEXT, contextOf, contextRequest, conversationTitle } from './chatbotContext'
@@ -26,7 +27,7 @@ function useOpening() {
         setProjects(available)
         setConversations(saved)
       } catch (error) {
-        if (live) setFailure(apiErrorMessage(error, 'Could not open OpsMind.'))
+        if (live) setFailure(apiErrorMessage(error, 'OpsMind could not be opened. Check your connection, then try again.'))
       } finally {
         if (live) setLoading(false)
       }
@@ -55,7 +56,7 @@ function useProjectFiles(enabled, projectId, onFailure) {
         const loaded = unwrap(await api.get(`/projects/${projectId}/generated-files`))
         if (live) setFiles(loaded)
       } catch (error) {
-        if (live) onFailure(apiErrorMessage(error, 'Could not load the project files.'))
+        if (live) onFailure(apiErrorMessage(error, 'The files of this project could not be loaded. Choose the project again.'))
       }
     }
     void load()
@@ -102,14 +103,15 @@ export function useOpsMind(linkedContext) {
       // Checking for a late answer keeps what was typed in the meantime.
       if (conversation.id !== active?.id) setQuestion('')
     } catch (failure) {
-      setError(apiErrorMessage(failure, 'Could not load the conversation.'))
+      setError(apiErrorMessage(failure, 'The conversation could not be loaded. Try again in a moment.'))
     } finally {
       setBusy(false)
     }
   }
 
   async function remove(conversation) {
-    if (!window.confirm(`Delete “${conversation.title}” and its messages?`)) return
+    const agreed = await confirmAction({ title: 'Delete this conversation?', text: `“${conversation.title}” and all its messages are deleted for good.`, action: 'Delete conversation', danger: true })
+    if (!agreed) return
     setBusy(true)
     setError('')
     try {
@@ -117,7 +119,7 @@ export function useOpsMind(linkedContext) {
       setConversations(items => items.filter(item => item.id !== conversation.id))
       if (active?.id === conversation.id) startOver()
     } catch (failure) {
-      setError(apiErrorMessage(failure, 'Could not delete the conversation.'))
+      setError(apiErrorMessage(failure, 'The conversation could not be deleted. Try again in a moment.'))
     } finally {
       setBusy(false)
     }
@@ -157,7 +159,7 @@ export function useOpsMind(linkedContext) {
       ])
       setAttempt(null)
     } catch (failure) {
-      setAttempt({ ...sent, failure: apiErrorMessage(failure, 'Could not get an answer.') })
+      setAttempt({ ...sent, failure: apiErrorMessage(failure, 'No answer arrived. Check your connection, then try again.') })
     }
   }
 
@@ -174,6 +176,7 @@ export function useOpsMind(linkedContext) {
   return {
     ...opening,
     active, turns, files, busy, error, waiting,
+    dismissError: () => setError(''),
     context, setContext, question, setQuestion,
     pending: attempt && attemptIsHere ? attempt : null,
     waitingFor: waiting ? attempt.conversation?.id : undefined,

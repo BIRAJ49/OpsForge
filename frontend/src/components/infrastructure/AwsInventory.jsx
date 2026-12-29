@@ -1,99 +1,149 @@
-import { useEffect, useState } from 'react'
+import { CloudCog, Unplug } from 'lucide-react'
+import { useId, useState } from 'react'
+import { api, apiErrorMessage, isUnreachable, unwrap } from '../../services/api'
+import { AWS_CONNECTION } from '../../utils/infrastructure'
+import { awsRegions } from '../../utils/workspacePreferences'
 import { Button } from '../ui/Button'
 import { Card, CardContent, CardHeader } from '../ui/Card'
-import { api, apiErrorMessage, unwrap } from '../../services/api'
-import { regions } from '../../utils/terraformPlan'
+import { FactGrid } from '../ui/FactGrid'
+import { Field } from '../ui/Field'
+import { Notice } from '../ui/Notice'
+import { PanelError, PanelLoading } from '../ui/PanelState'
+import { Snippet } from '../ui/Snippet'
+import { StatusBadge } from '../ui/StatusBadge'
+import { Table } from '../ui/Table'
+import { Time } from '../ui/Time'
+import { confirmAction } from '../ui/confirm'
 import AwsEstimate from './AwsEstimate'
 
-const CONNECTION = '/infrastructure/aws-connection'
+const ROLE_REFUSED = 'AWS did not accept the role. Check its ARN, the external ID in its trust policy and its read permissions.'
+const kinds = { EC2: 'EC2 instances', EBS: 'EBS volumes', VPC: 'VPCs', Subnet: 'Subnets' }
+const columns = [
+  { key: 'id', header: 'ID', render: ({ id }) => <span className="font-mono text-slate-200">{id}</span> },
+  { key: 'state', header: 'State', render: ({ state }) => <StatusBadge status={state} /> },
+  { key: 'detail', header: 'Details' },
+]
 
-function InventoryRows({ snapshot }) {
-  if (!snapshot) return <p className="text-sm text-slate-400">No AWS inventory fetched.</p>
-  return <div className="space-y-3">
-    <p className="text-sm text-slate-400">Account {snapshot.account} · {snapshot.region} · {new Date(snapshot.observed_at).toLocaleString()}</p>
-    {snapshot.groups.map(group => <section key={group.kind} className="space-y-2">
-      <h3 className="text-sm font-semibold">{group.kind} · {group.status === 'unavailable' ? 'Unavailable' : group.items.length}</h3>
-      {group.status === 'partial' && <p className="text-xs text-amber-200">Partial inventory — more resources exist.</p>}
-      {group.status === 'ok' && group.items.length === 0 && <p className="text-sm text-slate-400">No resources returned.</p>}
-      {group.items.length > 0 && <div className="overflow-auto"><table className="w-full text-left text-sm">
-        <thead><tr><th className="p-2">Resource ID</th><th>State</th><th>Details</th></tr></thead>
-        <tbody>{group.items.map(row => <tr className="border-t border-slate-800" key={row.id}>
-          <td className="p-2 font-mono">{row.id}</td><td>{row.state}</td><td>{row.detail}</td>
-        </tr>)}</tbody>
-      </table></div>}
-    </section>)}
-  </div>
+function explainGroup({ status, items }) {
+  if (status === 'unavailable') return 'AWS did not return these. Check the read permissions of the role.'
+  if (status === 'partial') return `Only the first ${items.length} are listed.`
+  return items.length ? '' : 'None in this region.'
 }
 
-export default function AwsInventory() {
-  const [data, setData] = useState(null)
-  const [role, setRole] = useState('')
-  const [region, setRegion] = useState('us-east-1')
-  const [snapshot, setSnapshot] = useState(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [reload, setReload] = useState(0)
+function ResourceGroup({ group }) {
+  const { kind, items } = group
+  const note = explainGroup(group)
+  return (
+    <section className="grid gap-2">
+      <h3 className="text-sm font-semibold text-slate-100">{kinds[kind] || kind}</h3>
+      {note && <p className="text-sm text-slate-400">{note}</p>}
+      {items.length > 0 && <Table label={kinds[kind] || kind} columns={columns} data={items} />}
+    </section>
+  )
+}
 
-  function apply(value) {
-    setData(value)
-    setRole(value.connection?.role_arn || '')
-    setRegion(value.connection?.region || value.default_region)
-    setSnapshot(null)
-  }
+function Resources({ snapshot }) {
+  return (
+    <CardContent className="grid gap-5 border-t border-slate-800">
+      <FactGrid items={[['Account', snapshot.account], ['Region', snapshot.region], ['Read', <Time key="read" value={snapshot.observed_at} />]]} />
+      {snapshot.groups.map((group) => <ResourceGroup key={group.kind} group={group} />)}
+    </CardContent>
+  )
+}
 
-  useEffect(() => {
-    let active = true
-    api.get(CONNECTION).then(unwrap).then(value => { if (active) apply(value) })
-      .catch(failure => { if (active) setError(apiErrorMessage(failure, 'Could not load AWS connection.')) })
-    return () => { active = false }
-  }, [reload])
+function RoleForm({ data, onSave, onProblem }) {
+  const id = useId()
+  const { connection, default_region: defaultRegion, external_id: externalId } = data
 
-  async function run(operation, message) {
-    setBusy(true)
-    setError('')
-    try { await operation() }
-    catch (failure) { setError(apiErrorMessage(failure, message)) }
-    finally { setBusy(false) }
-  }
-
-  function save(event) {
+  function submit(event) {
     event.preventDefault()
-    return run(async () => apply(unwrap(await api.put(CONNECTION, { role_arn: role, region }))), 'Could not save the AWS role.')
+    const form = new FormData(event.currentTarget)
+    return onSave({ role_arn: form.get('role_arn').trim(), region: form.get('region') })
   }
 
-  function disconnect() {
-    if (!window.confirm('Remove this account’s saved role connection? Revoke access in AWS separately if needed.')) return
-    return run(async () => apply(unwrap(await api.delete(CONNECTION))), 'Could not remove the AWS role.')
+  return (
+    <form id="aws-role" className="grid gap-5" onSubmit={(event) => { void submit(event) }}>
+      <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
+        <Field id={`${id}-role`} label="Role ARN">
+          <input id={`${id}-role`} name="role_arn" className="forge-field" placeholder="arn:aws:iam::123456789012:role/OpsForgeReadOnly" required defaultValue={connection?.role_arn} />
+        </Field>
+        <Field id={`${id}-region`} label="Region">
+          <select id={`${id}-region`} name="region" className="forge-field" defaultValue={connection?.region || defaultRegion}>
+            {awsRegions.map((region) => <option key={region}>{region}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div className="grid gap-2">
+        <Snippet label="External ID" text={externalId} onProblem={onProblem} />
+        <p className="max-w-prose text-sm text-slate-400">Require this ID in the trust policy of the role, so that it only answers to your OpsForge account. Your OpsForge admin can tell you which AWS account the policy has to trust.</p>
+      </div>
+    </form>
+  )
+}
+
+/** Takes the result of useLoad for the connection. */
+export default function AwsInventory({ data, loading, problem, retry, update }) {
+  const [snapshot, setSnapshot] = useState(null)
+  const [notice, setNotice] = useState(null)
+  const [busy, setBusy] = useState('')
+  const connection = data?.connection
+  const fail = (text) => setNotice({ tone: 'error', text })
+
+  async function run(name, operation, message) {
+    setBusy(name)
+    setNotice(null)
+    try {
+      await operation()
+    } catch (failure) {
+      fail(isUnreachable(failure) ? message : apiErrorMessage(failure, message))
+    } finally {
+      setBusy('')
+    }
   }
 
-  function refresh() {
+  function replace(view, text) {
+    update(() => view)
     setSnapshot(null)
-    return run(async () => setSnapshot(unwrap(await api.get('/infrastructure/aws-inventory', { timeout: 45000 }))), 'Could not fetch AWS inventory. Verify the role, trust and read permissions.')
+    setNotice({ tone: 'success', text })
   }
 
-  const connected = data?.connection
-  return <>
-    <Card>
-      <CardHeader title="AWS read-only inventory" description="Connect a role in your own AWS account. OpsForge does not request access keys or change cloud resources." />
-      <CardContent className="space-y-4">
-        {error && <p role="alert" className="text-amber-200">{error}</p>}
-        {data ? <>
-          {!data.enabled && <p role="status" className="text-amber-200">Live AWS access is disabled by the platform operator. You may save the role, but inventory and pricing require activation.</p>}
-          <form className="grid gap-3" onSubmit={save}>
-            <label className="grid gap-1">Read-only role ARN<input className="forge-field" placeholder="arn:aws:iam::123456789012:role/OpsForgeReadOnly" required value={role} onChange={event => setRole(event.target.value)} /></label>
-            <label className="grid gap-1">Region<select className="forge-field" value={region} onChange={event => setRegion(event.target.value)}>{regions.map(item => <option key={item}>{item}</option>)}</select></label>
-            <p className="text-xs text-slate-400">The role trust must require this workspace’s external ID and trust only the operator-approved OpsForge AWS principal.</p>
-            <code className="block break-all text-sm" aria-label="Role external ID">{data.external_id}</code>
-            <div className="page-actions justify-start">
-              <Button type="submit" loading={busy}>Save read-only role</Button>
-              {connected && <Button type="button" variant="secondary" disabled={busy} onClick={disconnect}>Disconnect AWS</Button>}
-              <Button type="button" variant="secondary" disabled={busy || !connected || !data.enabled} onClick={refresh}>Fetch inventory</Button>
+  const save = (values) => run('save', async () => {
+    replace(unwrap(await api.put(AWS_CONNECTION, values)), 'Role saved.')
+  }, 'The role could not be saved. Check the ARN, then try again.')
+
+  const list = () => run('list', async () => {
+    setSnapshot(null)
+    setSnapshot(unwrap(await api.get('/infrastructure/aws-inventory', { timeout: 45000 })))
+  }, ROLE_REFUSED)
+
+  async function disconnect() {
+    const agreed = await confirmAction({
+      title: 'Disconnect AWS?', text: 'OpsForge forgets the role. The role itself stays in your AWS account until you delete it there.', action: 'Disconnect', danger: true,
+    })
+    if (agreed) await run('disconnect', async () => replace(unwrap(await api.delete(AWS_CONNECTION)), 'AWS disconnected.'), 'AWS could not be disconnected. Try again in a moment.')
+  }
+
+  return (
+    <>
+      <Card>
+        <CardHeader title="AWS resources" description="Connect a read-only role to list your instances, volumes and networks. OpsForge never asks for access keys and changes nothing in AWS." />
+        <CardContent className="grid gap-5">
+          {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+          {loading && <PanelLoading label="Loading the AWS connection…" />}
+          {data?.enabled === false && <Notice tone="warning">AWS access is switched off on this server. You can save a role now, but resources and prices only load after an admin switches it on.</Notice>}
+          {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+          {data && <RoleForm key={connection?.role_arn} data={data} onSave={save} onProblem={fail} />}
+          {data && (
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" form="aws-role" loading={busy === 'save'} disabled={Boolean(busy)}>Save role</Button>
+              {connection && data.enabled && <Button variant="secondary" icon={CloudCog} loading={busy === 'list'} disabled={Boolean(busy)} onClick={list}>List resources</Button>}
+              {connection && <Button variant="ghost" icon={Unplug} loading={busy === 'disconnect'} disabled={Boolean(busy)} onClick={disconnect}>Disconnect</Button>}
             </div>
-          </form>
-          <InventoryRows snapshot={snapshot} />
-        </> : error ? <Button variant="secondary" onClick={() => { setError(''); setReload(value => value + 1) }}>Retry connection status</Button> : <p role="status">Loading connection…</p>}
-      </CardContent>
-    </Card>
-    <AwsEstimate key={connected ? `${connected.role_arn}:${connected.region}` : 'disconnected'} connection={connected} enabled={data?.enabled} />
-  </>
+          )}
+        </CardContent>
+        {snapshot && <Resources snapshot={snapshot} />}
+      </Card>
+      {data?.enabled && <AwsEstimate key={connection ? `${connection.role_arn}:${connection.region}` : 'disconnected'} connected={Boolean(connection)} />}
+    </>
+  )
 }

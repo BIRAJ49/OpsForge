@@ -90,7 +90,7 @@ def _volumes(page):
             "id": item["VolumeId"],
             "kind": "EBS",
             "state": item["State"],
-            "detail": f"{item['VolumeType']} · {item['Size']} GiB",
+            "detail": f"{item['VolumeType']}, {item['Size']} GiB",
         }
         for item in page["Volumes"]
     ]

@@ -1,382 +1,246 @@
+import { RefreshCw, RotateCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bot, GitCommitHorizontal, Plus, RefreshCw, RotateCw } from 'lucide-react'
-import { DashboardMetric, DataSource, StatStrip } from '../components/ui/DashboardPanels'
-import { Button, ButtonLink } from '../components/ui/Button'
-import { Card, CardHeader, CardContent } from '../components/ui/Card'
+import { AskOpsMind } from '../components/AskOpsMind'
+import { githubProblem } from '../components/githubProblem'
+import { Registration } from '../components/gitops/Registration'
+import { SyncHistory } from '../components/gitops/SyncHistory'
+import { ProjectMissing, ProjectSelect } from '../components/ProjectSelect'
+import { Button } from '../components/ui/Button'
+import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import { Commit } from '../components/ui/Commit'
+import { confirmAction } from '../components/ui/confirm'
+import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
+import { FactGrid } from '../components/ui/FactGrid'
+import { Notice } from '../components/ui/Notice'
+import { PanelError } from '../components/ui/PanelState'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table } from '../components/ui/Table'
-import { api, apiErrorMessage, unwrap } from '../services/api'
-import { isPullRequestUrl } from '../utils/links'
+import { Time } from '../components/ui/Time'
+import { useLoad } from '../hooks/useLoad'
+import { useProjectChoice } from '../hooks/useProjectChoice'
+import { api, apiErrorMessage, clusterErrorMessage, unwrap } from '../services/api'
+import { repositoryName } from '../utils/format'
+import { deploymentFolder } from '../utils/gitops'
+import { isPullRequestUrl, pullRequestNumber } from '../utils/links'
+import { loadProjects } from '../utils/projects'
+import { statusLabel, statusTone } from '../utils/status'
 import ProposeChange from './ProposeChange'
 
-function syncTone(syncStatus) {
-  if (syncStatus === 'Synced') return 'green'
-  if (syncStatus === 'not_connected') return 'amber'
-  return 'cyan'
+const requestLabels = {
+  registration: 'Register application',
+  sync: 'Sync',
+  retry: 'Retry sync',
+  'rollback proposal': 'Roll back',
+  'image proposal': 'Change the image',
+  'scale proposal': 'Change the replicas',
 }
 
-function gitOpsMetrics(status) {
-  if (!status?.registered) {
-    return [
-      ['Argo CD sync status', 'Not available', 'amber'],
-      ['Health status', 'Unknown', 'amber'],
-      ['GitOps app', 'Not selected'],
-      ['Last successful sync', 'Not available'],
-    ]
-  }
-  return [
-    ['Argo CD sync status', status.sync_status, syncTone(status.sync_status)],
-    ['Health status', status.health_status, status.health_status === 'Healthy' ? 'green' : 'amber'],
-    ['GitOps app', status.app_name, 'cyan'],
-    ['Last successful sync', status.last_synced_revision ? status.last_synced_revision.slice(0, 12) : 'Not reported', 'purple'],
+function Metrics({ status = {}, loading }) {
+  return (
+    <StatStrip label="GitOps status" loading={loading}>
+      <DashboardMetric label="Sync with Git" loading={loading} value={statusLabel(status.sync_status)} tone={statusTone(status.sync_status)} />
+      <DashboardMetric label="Health" loading={loading} value={statusLabel(status.health_status)} tone={statusTone(status.health_status)} />
+      <DashboardMetric label="Last sync" loading={loading} value={status.operation_phase ? statusLabel(status.operation_phase) : 'None yet'} tone={statusTone(status.operation_phase)} detail={status.last_sync_time && <Time value={status.last_sync_time} />} />
+      <DashboardMetric label="Last synced commit" loading={loading} value={status.last_synced_revision?.slice(0, 12) || 'None yet'} />
+    </StatStrip>
+  )
+}
+
+function Source({ status, onSync, onCompare, onRetry }) {
+  const readOnly = status.scope_type === 'legacy'
+  const failed = ['Failed', 'Error'].includes(status.operation_phase)
+  const { repo_url: repository, operation_active: active } = status
+  return (
+    <Card>
+      <CardHeader
+        title="Source and destination"
+        description="Argo CD compares this folder with the cluster and deploys the difference."
+        action={!readOnly && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" icon={RotateCw} onClick={onCompare}>Compare with Git</Button>
+            {failed && <Button variant="secondary" disabled={active} onClick={onRetry}>Retry sync</Button>}
+            <Button icon={RefreshCw} loading={active} onClick={onSync}>Sync now</Button>
+          </div>
+        )}
+      />
+      <CardContent>
+        <FactGrid items={[
+          ['Repository', repository ? <a key="repository" className="text-link" href={repository} target="_blank" rel="noreferrer">{repositoryName(repository)}</a> : 'Not set'],
+          ['Branch', status.target_revision || 'Not set'],
+          ['Folder', status.path || 'Not set'],
+          ['Commit in Git', <Commit key="commit" sha={status.current_revision} repository={repository} missing="Not read yet" />],
+          ['Namespace', status.destination_namespace || status.namespace || 'Not set'],
+          ['Application in Argo CD', status.app_name],
+          ['Automatic sync', status.auto_sync ? 'On' : 'Off'],
+        ]} />
+        {readOnly && <p className="mt-4 text-sm text-slate-400">This project is older than the separate namespaces that every deployment needs now. You can look at it here, but not change it.</p>}
+      </CardContent>
+    </Card>
+  )
+}
+
+function Requests({ data = [], loading, problem, retry, repository }) {
+  const columns = [
+    { key: 'kind', header: 'Request', render: (row) => requestLabels[row.kind] || statusLabel(row.kind) },
+    { key: 'status', header: 'Answer', render: (row) => <StatusBadge status={row.status} /> },
+    { key: 'revision', header: 'Commit', render: (row) => <Commit sha={row.revision} repository={repository} missing="—" /> },
+    { key: 'created_at', header: 'When', render: (row) => <Time value={row.created_at} /> },
+    { key: 'pull_request_url', header: 'Pull request', render: (row) => (isPullRequestUrl(row.pull_request_url) ? <a href={row.pull_request_url} target="_blank" rel="noreferrer" className="text-link">#{pullRequestNumber(row.pull_request_url)}</a> : '—') },
   ]
+  return (
+    <Card>
+      <CardHeader title="Your requests" description="What was asked for in OpsForge and how it was answered. The result of a sync is in the history above." />
+      <CardContent>
+        {problem ? <PanelError onRetry={retry}>{problem}</PanelError> : <Table label="Your requests" columns={columns} data={data} loading={loading} emptyMessage="Nothing has been requested yet." />}
+      </CardContent>
+    </Card>
+  )
 }
 
-function registrationMessage(legacy, provisioningDisabled, repoUrl) {
-  if (legacy) return 'This legacy project requires migration to a dedicated namespace.'
-  if (provisioningDisabled) return 'Project namespace provisioning is awaiting platform approval.'
-  if (repoUrl) return 'No registered Argo CD application. Register the linked repository to enable GitOps reconciliation.'
-  return 'Link a GitHub repository and push your generated manifests before registering.'
+const applicationColumns = [
+  { key: 'app_name', header: 'Application', render: (row) => <Link className="text-link" to={`/app/gitops?project=${row.project_id}`}>{row.app_name}</Link> },
+  { key: 'sync_status', header: 'Sync', render: (row) => <StatusBadge status={row.sync_status} /> },
+  { key: 'health_status', header: 'Health', render: (row) => <StatusBadge status={row.health_status} /> },
+  { key: 'repo_url', header: 'Repository', render: (row) => (row.repo_url ? `${repositoryName(row.repo_url)}, folder ${row.path}` : 'Not set') },
+]
+
+async function loadApplications() {
+  return unwrap(await api.get('/gitops/applications')).items || []
 }
 
-function ProposedChange({ children, url, number }) {
-  return <output className="mt-3 block text-sm text-cyan-100">{children} <a className="underline" href={url} target="_blank" rel="noreferrer">Review pull request #{number} on GitHub</a>. No deployment has been performed. After you merge it, follow the rollout on the <Link className="underline" to="/app/deployments">Deployments page</Link>.</output>
+function OtherApplications({ projectId }) {
+  const { data = [] } = useLoad(loadApplications, '')
+  const others = data.filter((application) => String(application.project_id) !== String(projectId))
+  if (!others.length) return null
+  return (
+    <Card>
+      <CardHeader title="Your other applications" description="Everything else of yours that Argo CD deploys." />
+      <CardContent><Table label="Your other applications" columns={applicationColumns} data={others.map((application) => ({ ...application, id: application.app_name }))} /></CardContent>
+    </Card>
+  )
 }
 
-function RollbackReview({ message, preview, result, busy, onPropose, onCancel }) {
-  return <>
-    {message && <p role="alert" className="mt-3 text-sm text-amber-100">{message}</p>}
-    {preview && <section className="mt-4 space-y-3 border border-slate-700 rounded-md p-4" aria-label="Rollback preview">
-      <h3 className="font-semibold">Review rollback changes</h3>
-      <p className="text-sm text-slate-300">Restore {preview.path}/ from {preview.revision.slice(0, 12)} onto {preview.repository} / {preview.branch} at {preview.head.slice(0, 12)}. Files outside this directory are unchanged. Review application compatibility, image availability, and repository CI before merging.</p>
-      <Table columns={[{ key: 'path', header: 'File' }, { key: 'change', header: 'Change' }]} data={preview.changes || []} />
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={onPropose}>Create rollback PR</Button>
-        <Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
-      </div>
-    </section>}
-    {result?.pull_request_url && <ProposedChange url={result.pull_request_url} number={result.pull_request_number}>Rollback proposed.</ProposedChange>}
-  </>
+/* A request is answered at once, but Argo CD needs a while. So the page looks again every few seconds. */
+const lookAgain = 5000
+const looks = 12
+
+function PullRequestNotice({ url, children }) {
+  const link = isPullRequestUrl(url) && <><a className="text-link" href={url} target="_blank" rel="noreferrer">Review pull request #{pullRequestNumber(url)} on GitHub</a>. </>
+  return <>{children} {link}Nothing changes in the cluster before you merge it. After that, follow it on the <Link className="text-link" to="/app/deployments">Deployments page</Link>.</>
 }
 
-export default function GitOps() {
-  const [projects, setProjects] = useState([])
-  const [project, setProject] = useState(null)
-  const [status, setStatus] = useState(null)
-  const [applications, setApplications] = useState([])
-  const [mode, setMode] = useState('loading')
-  const [history, setHistory] = useState([])
-  const [operations, setOperations] = useState([])
-  const [operationsAvailable, setOperationsAvailable] = useState(true)
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [actionBusy, setActionBusy] = useState(false)
-  const [rollbackPreview, setRollbackPreview] = useState(null)
-  const [rollbackMessage, setRollbackMessage] = useState('')
-  const [rollbackResult, setRollbackResult] = useState(null)
-  const [rollbackBusy, setRollbackBusy] = useState(false)
-  const [proposalUrl, setProposalUrl] = useState(null)
-
-  const loadGitOps = useCallback(async (selectedProjectId) => {
-    setLoading(true)
-    setMessage('')
-    setStatus(null)
-    setHistory([])
-    setOperations([])
-    setOperationsAvailable(true)
-    setProposalUrl(null)
-    setRollbackPreview(null)
-    setRollbackResult(null)
-    setRollbackMessage('')
-    setApplications([])
-    try {
-      const [projectResponse, appResponse] = await Promise.all([
-        api.get('/projects'),
-        api.get('/gitops/applications'),
-      ])
-      const loadedProjects = unwrap(projectResponse)
-      const appPayload = unwrap(appResponse)
-      const selected = selectedProjectId ? loadedProjects.find(item => String(item.id) === String(selectedProjectId)) : loadedProjects[0]
-      setProjects(loadedProjects)
-      setProject(selected || null)
-      setApplications(appPayload.items || [])
-      setMode(appPayload.mode || 'unknown')
-      if (!selected) {
-        if (selectedProjectId) setMessage('Requested project is not available.')
-        return
-      }
-      const loadedStatus = unwrap(await api.get(`/projects/${selected.id}/gitops/status`))
-      const loadedHistory = unwrap(await api.get(`/projects/${selected.id}/gitops/history`))
-      setStatus(loadedStatus)
-      setHistory(loadedHistory.map((item) => ({
-        revision: item.revision,
-        commit: item.revision || 'Not reported',
-        status: item.status || 'Unknown',
-        time: item.deployed_at || 'Not reported',
-        rollbackCandidate: item.rollback_candidate === true,
-      })))
-      try {
-        setOperations(unwrap(await api.get(`/projects/${selected.id}/gitops/operations`)))
-      } catch {
-        setOperationsAvailable(false)
-      }
-      if (appPayload.error) setMessage('Showing fallback GitOps data.')
-    } catch (error) {
-      setMode('unavailable')
-      setMessage(apiErrorMessage(error, 'Could not load GitOps status'))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+function ProjectGitOps({ project, projects }) {
+  const request = useCallback(async () => {
+    const [status, history] = await Promise.all(['status', 'history'].map((part) => api.get(`/projects/${project.id}/gitops/${part}`)))
+    return { status: unwrap(status), history: unwrap(history) }
+  }, [project.id])
+  const { data, loading, problem, retry, refresh } = useLoad(request, 'The GitOps status could not be loaded. Check your connection, then try again.', clusterErrorMessage)
+  const loadRequests = useCallback(async () => unwrap(await api.get(`/projects/${project.id}/gitops/operations`)), [project.id])
+  const requests = useLoad(loadRequests, 'Your earlier requests could not be loaded.')
+  const [notice, setNotice] = useState(null)
+  const [following, setFollowing] = useState(0)
+  const { status, history = [] } = data || {}
+  const { registered, operation_active: active } = status || {}
 
   useEffect(() => {
+    if (!data || !(following || active)) return undefined
     const timer = window.setTimeout(() => {
-      void loadGitOps(new URLSearchParams(window.location.search).get('project'))
-    }, 0)
+      setFollowing((left) => Math.max(0, left - 1))
+      refresh()
+    }, lookAgain)
     return () => window.clearTimeout(timer)
-  }, [loadGitOps])
+  }, [data, following, active, refresh])
 
-  async function syncApp() {
-    if (!project || !status?.registered || actionBusy || status.operation_active) return
-    setActionBusy(true)
+  async function send(path, { params, done, failed, describe = clusterErrorMessage }) {
+    setNotice(null)
     try {
-      const result = unwrap(await api.post(`/projects/${project.id}/gitops/sync`))
-      await loadGitOps(project.id)
-      setMessage(result.status === 'pending' ? 'Sync requested. Check the operation status for the result.' : 'Sync unavailable')
+      await api.post(`/projects/${project.id}/gitops/${path}`, null, { params })
+      setNotice({ tone: 'success', text: done })
+      setFollowing(looks)
     } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not sync GitOps app'))
-    } finally {
-      setActionBusy(false)
+      setNotice({ tone: 'error', text: githubProblem(error, failed, describe) })
     }
+    refresh()
+    requests.refresh()
   }
 
-  async function refreshApp() {
-    if (!project || !status?.registered || actionBusy) return
-    setActionBusy(true)
-    try {
-      const result = unwrap(await api.post(`/projects/${project.id}/gitops/refresh`))
-      await loadGitOps(project.id)
-      setMessage(result.status === 'pending' ? 'Refresh requested. Reload after Argo CD finishes reconciliation.' : 'Refresh unavailable')
-    } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not refresh GitOps app'))
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  async function registerApp() {
-    if (!project?.github_repo_url || status?.registered || actionBusy || status?.scope_type === 'legacy' || status?.provisioning_enabled === false) return
-    const path = project.deployment_type === 'helm' ? 'helm' : 'k8s'
-    if (!confirm(`Register ${project.name} from ${project.github_repo_url}/${path}? Argo CD may automatically deploy the Git state.`)) return
-    setActionBusy(true)
-    try {
-      const result = unwrap(await api.post(`/projects/${project.id}/gitops/application`, null, { params: { path } }))
-      await loadGitOps(project.id)
-      setMessage(`Application ${result.status}. GitOps sync and health will update when Argo CD reconciles it.`)
-    } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not register the GitOps app'))
-    } finally {
-      setActionBusy(false)
-    }
-  }
+  const sync = () => send('sync', { done: 'Sync requested. The result appears here as soon as Argo CD is done.', failed: 'The sync could not be started. Try again in a moment.' })
+  const compare = () => send('refresh', { done: 'Argo CD is comparing the cluster with Git again. The result appears here in a moment.', failed: 'The comparison could not be started. Try again in a moment.' })
 
   async function retrySync() {
-    if (actionBusy || status?.operation_active || !confirm('Retry synchronization of the latest desired Git state?')) return
-    setActionBusy(true)
-    try {
-      await api.post(`/projects/${project.id}/gitops/retry`, null, { params: { confirmed: true } })
-      await loadGitOps(project.id)
-      setMessage('Retry requested. Check the operation status for the result.')
-    } catch (error) {
-      setMessage(apiErrorMessage(error, 'Could not request retry'))
-    } finally {
-      setActionBusy(false)
+    const confirmed = await confirmAction({ title: 'Retry the sync?', text: `Argo CD then tries again to deploy the latest commit of the branch ${status.target_revision}.`, action: 'Retry sync' })
+    if (confirmed) await send('retry', { params: { confirmed: true }, done: 'Retry requested. The result appears here as soon as Argo CD is done.', failed: 'The retry could not be started. Try again in a moment.' })
+  }
+
+  async function register() {
+    const path = deploymentFolder(project)
+    const repository = repositoryName(project.github_repo_url)
+    const confirmed = await confirmAction({ title: `Register ${project.name}?`, text: `Argo CD may deploy the folder ${path} of ${repository} to the cluster right away.`, action: 'Register application' })
+    if (!confirmed) return
+    const describe = (error, fallback) => (error.response?.data?.error_code === 'CONFLICT'
+      ? `Argo CD cannot use ${repository}. The repository has to be public, and its branch ${status.target_revision} needs the folder ${path} with the generated files.`
+      : clusterErrorMessage(error, fallback))
+    await send('application', { params: { path }, done: 'Registered. Argo CD now reads the repository, and the result appears here in a moment.', failed: 'The application could not be registered. Try again in a moment.', describe })
+  }
+
+  function proposed(text) {
+    return ({ pull_request_url: url }) => {
+      setNotice({ tone: 'success', text: <PullRequestNotice url={url}>{text}</PullRequestNotice> })
+      requests.refresh()
     }
   }
-
-  async function previewRollback(row) {
-    setRollbackBusy(true)
-    setRollbackPreview(null)
-    setRollbackResult(null)
-    setRollbackMessage('')
-    try {
-      setRollbackPreview(unwrap(await api.get(`/projects/${project.id}/gitops/rollback-preview`, { params: { revision: row.revision } })))
-    } catch (error) {
-      setRollbackMessage(apiErrorMessage(error, 'Could not preview rollback'))
-    } finally {
-      setRollbackBusy(false)
-    }
-  }
-
-  async function reloadOperations() {
-    try {
-      setOperations(unwrap(await api.get(`/projects/${project.id}/gitops/operations`)))
-      setOperationsAvailable(true)
-    } catch {
-      setOperationsAvailable(false)
-    }
-  }
-
-  async function changeProposed(deployment) {
-    setProposalUrl(deployment.pull_request_url)
-    setActionBusy(true)
-    await reloadOperations()
-    setActionBusy(false)
-  }
-
-  async function proposeRollback() {
-    if (!rollbackPreview || rollbackBusy || !confirm('Create a GitHub pull request restoring these deployment files? Review and merge manually; this does not immediately deploy.')) return
-    setRollbackBusy(true)
-    setRollbackMessage('')
-    try {
-      const result = unwrap(await api.post(`/projects/${project.id}/gitops/rollback`, {
-        revision: rollbackPreview.revision, expected_head: rollbackPreview.head,
-        expected_path: rollbackPreview.path, expected_repo: rollbackPreview.repository,
-        expected_branch: rollbackPreview.branch, confirmed: true,
-      }))
-      setRollbackPreview(null)
-      setRollbackResult(result)
-      await reloadOperations()
-    } catch (error) {
-      setRollbackMessage(apiErrorMessage(error, 'Could not create rollback pull request'))
-    } finally {
-      setRollbackBusy(false)
-    }
-  }
-
-  const registered = status?.registered === true
-  const legacy = status?.scope_type === 'legacy'
-  const provisioningDisabled = status?.provisioning_enabled === false
-  const busy = loading || actionBusy || rollbackBusy
-  const activeOperation = status?.operation_active === true
-  const rollbackEnabled = status?.rollback_enabled === true && registered && !legacy
-  const cards = gitOpsMetrics(status)
 
   return (
-    <div className="space-y-6">
-      <header className="page-intro">
+    <>
+      {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
+      {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+      {status?.failure_reason && <Notice tone="warning">{status.failure_reason}. The files in Git and the logs of the project show why.</Notice>}
+      {(loading || registered) && <Metrics status={status} loading={loading} />}
+      {status && !registered && <Registration project={project} status={status} onRegister={register} />}
+      {registered && (
+        <>
+          <Source status={status} onSync={sync} onCompare={compare} onRetry={retrySync} />
+          <Card>
+            <CardHeader
+              title="Change an image or the replicas"
+              description={`This opens a pull request in your repository. ${status.auto_sync ? 'Argo CD deploys it after you merge it.' : 'After you merge it, choose “Sync now” to deploy it.'}`}
+              action={<ProposeChange projects={projects} projectId={project.id} disabled={status.scope_type === 'legacy' || active} onCreated={proposed('Change proposed.')} />}
+            />
+          </Card>
+          <SyncHistory projectId={project.id} status={status} history={history} loading={loading} onProposed={proposed('Rollback proposed.')} />
+        </>
+      )}
+      {(registered || requests.data?.length > 0) && <Requests {...requests} repository={status?.repo_url} />}
+    </>
+  )
+}
+
+const description = 'How your projects get to the cluster: Argo CD deploys what is in your repository and keeps both the same.'
+
+export default function GitOps() {
+  const projects = useLoad(loadProjects, 'The projects could not be loaded. Check your connection, then try again.', apiErrorMessage)
+  const [project, choose] = useProjectChoice(projects.data)
+  const [revision, setRevision] = useState(0)
+
+  return (
+    <div className="dashboard">
+      <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">GitOps</h1>
-          <p className="page-description">Register a project's desired Git state and review Argo CD sync, health, and revision.</p>
+          <p className="page-description">{description}</p>
         </div>
-        <div className="page-actions">
-          <DataSource source={mode} />
-          {project && <ButtonLink to={`/app/opsmind?project=${project.id}&source=gitops`} variant="secondary" icon={Bot}>Ask OpsMind</ButtonLink>}
-          <select
-            aria-label="Select project"
-            value={project?.id || ''}
-            onChange={(event) => loadGitOps(event.target.value)}
-            disabled={busy}
-            className="h-10 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm text-slate-100 outline-none focus:border-cyan-400"
-          >
-            {projects.length ? projects.map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            )) : <option value="">No projects</option>}
-          </select>
-          <Button variant="secondary" icon={RefreshCw} loading={loading} disabled={busy} onClick={() => loadGitOps(project?.id)}>Reload</Button>
-        </div>
+        <AskOpsMind projectId={project?.id} source="gitops" loading={projects.loading} />
       </header>
-
-      <StatStrip label="GitOps status" loading={loading || mode === 'loading'}>
-        {cards.map(([label, value, tone]) => <DashboardMetric key={label} label={label} value={value || 'Not available'} tone={tone} loading={loading || mode === 'loading'} />)}
-      </StatStrip>
-      <Card>
-        <CardHeader
-          title="Desired state and live state"
-          description={'Argo CD desired/live state for the selected project.'}
-          action={
-            <div className="flex gap-2">
-              <Button variant="secondary" icon={RotateCw} disabled={legacy || !registered || busy} onClick={refreshApp}>Refresh app</Button>
-              <Button icon={RefreshCw} disabled={legacy || !registered || busy || activeOperation} onClick={syncApp}>Sync</Button>
-              {['Failed', 'Error'].includes(status?.operation_phase) && <Button variant="secondary" disabled={legacy || !registered || busy || activeOperation} onClick={retrySync}>Retry sync</Button>}
-            </div>
-          }
-        />
-        <CardContent>
-          {message ? <div className="mb-4 rounded-md border border-cyan-400/30 bg-cyan-400/10 p-3 text-sm text-cyan-100">{message}</div> : null}
-          {project && !registered && !loading && mode !== 'unavailable' && status ? (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-800 p-3 text-sm">
-              <span>{registrationMessage(legacy, provisioningDisabled, project.github_repo_url)}</span>
-              <Button icon={Plus} disabled={legacy || provisioningDisabled || !project.github_repo_url || actionBusy} onClick={registerApp}>Register application</Button>
-            </div>
-          ) : null}
-          {status?.failure_reason && <p className="mb-4 rounded-md border border-amber-500/30 p-3 text-sm text-amber-100" role="alert">{status.failure_reason}</p>}
-          {legacy && registered ? <p className="mb-4 text-sm text-amber-200">Legacy deployment is read-only until migrated to a dedicated namespace.</p> : null}
-          <div className="grid gap-4 md:grid-cols-2">
-            <pre className="overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm text-cyan-100 custom-scrollbar">{`desired:
-  app: ${status?.app_name || 'not available'}
-  targetRevision: ${status?.target_revision || 'not available'}
-  repo: ${status?.repo_url || 'not configured'}
-  path: ${status?.path || 'not configured'}
-  namespace: ${status?.destination_namespace || status?.namespace || 'not available'}`}</pre>
-            <pre className="overflow-auto rounded-lg border border-amber-500/30 bg-amber-950/20 p-4 text-sm text-amber-100 custom-scrollbar">{`live:
-  sync: ${status?.sync_status || 'unknown'}
-  health: ${status?.health_status || 'unknown'}
-  comparedRevision: ${status?.current_revision || 'not reported'}
-  lastSyncedRevision: ${status?.last_synced_revision || 'not reported'}
-  operation: ${status?.operation_phase || 'none'}`}</pre>
-          </div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader
-          title="Change an image or replicas"
-          description="Opens a pull request in the project’s repository. Argo CD deploys the change after you merge it."
-          action={<ProposeChange projects={projects} projectId={project?.id} disabled={legacy || busy || activeOperation} onCreated={changeProposed} />}
-        />
-        {isPullRequestUrl(proposalUrl) && <CardContent><ProposedChange url={proposalUrl} number={proposalUrl.split('/').at(-1)}>Change proposed.</ProposedChange></CardContent>}
-      </Card>
-      <Card>
-        <CardHeader title="Argo CD Applications" description="Registered applications visible to your account." />
-        <CardContent>
-          <Table
-            columns={[
-              { key: 'app_name', header: 'Application', render: (row) => <span className="font-medium text-slate-100">{row.app_name}</span> },
-              { key: 'sync_status', header: 'Sync', render: (row) => <StatusBadge status={row.sync_status} /> },
-              { key: 'health_status', header: 'Health', render: (row) => <StatusBadge status={row.health_status} /> },
-              { key: 'destination_namespace', header: 'Namespace' },
-              { key: 'repo_url', header: 'Repository' },
-              { key: 'path', header: 'Path' },
-            ]}
-            data={applications}
-            loading={loading || mode === 'loading'}
-            loadingLabel="Loading applications…"
-            emptyMessage={mode === 'unavailable' ? 'Applications unavailable.' : 'No applications recorded.'}
-          />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader title="Deployment history" description="Recorded successful syncs and the most recent failed or running operation. Sync success does not establish workload health." />
-        <CardContent>
-          <Table
-            columns={[
-              { key: 'commit', header: 'Commit', render: (row) => <span className="inline-flex items-center gap-2 font-mono text-cyan-200"><GitCommitHorizontal className="h-4 w-4" />{row.commit}</span> },
-              { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
-              { key: 'time', header: 'Time' },
-              { key: 'rollback', header: 'Rollback', render: row => row.rollbackCandidate ? <Button variant="secondary" disabled={!rollbackEnabled || busy || activeOperation} onClick={() => previewRollback(row)}>Preview rollback</Button> : '—' },
-            ]}
-            data={history}
-            loading={loading || mode === 'loading'}
-            loadingLabel="Loading reconciliation history…"
-            emptyMessage={mode === 'unavailable' ? 'History unavailable.' : 'No reconciliation history recorded.'}
-          />
-          {registered && !rollbackEnabled && <p className="mt-3 text-xs text-slate-400">Rollback proposals require a supported isolated application and platform approval.</p>}
-          <RollbackReview message={rollbackMessage} preview={rollbackPreview} result={rollbackResult} busy={rollbackBusy} onPropose={proposeRollback} onCancel={() => setRollbackPreview(null)} />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader title="GitOps action history" description="Requests made in OpsForge. An accepted action or pull request is not a successful deployment." />
-        <CardContent>
-          <Table columns={[
-            { key: 'kind', header: 'Action' },
-            { key: 'status', header: 'Request state', render: row => <StatusBadge status={row.status} /> },
-            { key: 'revision', header: 'Revision', render: row => row.revision?.slice(0, 12) || '—' },
-            { key: 'created_at', header: 'Requested', render: row => row.created_at ? new Date(row.created_at).toLocaleString() : '—' },
-            { key: 'pull_request_url', header: 'Pull request', render: row => row.pull_request_url ? <a href={row.pull_request_url} target="_blank" rel="noreferrer" className="text-cyan-200 underline">Review on GitHub</a> : '—' },
-          ]} data={operations} loading={loading} emptyMessage={operationsAvailable ? 'No GitOps action requests recorded.' : 'Action history unavailable.'} />
-        </CardContent>
-      </Card>
+      {projects.data?.length !== 0 && (
+        <div className="page-actions">
+          <ProjectSelect {...projects} project={project} onChoose={choose} />
+          <Button variant="secondary" icon={RefreshCw} disabled={!project} onClick={() => setRevision(revision + 1)}>Reload</Button>
+        </div>
+      )}
+      <ProjectMissing {...projects} project={project} />
+      {project && <ProjectGitOps key={`${project.id}:${revision}`} project={project} projects={projects.data} />}
+      {project && <OtherApplications projectId={project.id} />}
     </div>
   )
 }

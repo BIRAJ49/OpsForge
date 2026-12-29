@@ -1,40 +1,88 @@
-import { useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
-import { Activity, Box, Boxes, Braces, Check, CircleDot, Cloud, FileCode2, GitBranch, GitFork, Radio, ScanLine, ShieldCheck, Terminal, Wrench } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { Activity, Box, Boxes, Braces, Check, FileCode2, GitBranch, GitFork, LayoutTemplate, RotateCcw, ScanLine, ShieldCheck, Terminal, Wrench } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import Lenis from 'lenis'
 import 'lenis/dist/lenis.css'
-import '@fontsource-variable/inter'
-import '@fontsource-variable/space-grotesk'
 import { Brand } from '../../components/layout/AppNav'
 import { ButtonLink } from '../../components/ui/Button'
+import { ToolLogo } from './ToolLogo'
 import './landing.css'
 
+/* The same order as in the workflow OpsForge generates. Times in milliseconds. */
 const delivery = [
-  { icon: GitFork, title: 'Source', service: 'GitHub', state: 'Commit detected' },
-  { icon: Box, title: 'Build', service: 'GitHub Actions', state: 'Image published' },
-  { icon: ShieldCheck, title: 'Scan', service: 'Trivy', state: 'Checks passed' },
-  { icon: Boxes, title: 'Deploy', service: 'Argo CD', state: 'Sync complete' },
+  { icon: GitFork, title: 'Source', service: 'GitHub', tool: 'git', result: 'new commit on main', start: 300, end: 700 },
+  { icon: ShieldCheck, title: 'Scan', service: 'Trivy', tool: 'trivy', result: 'no critical findings', start: 700, end: 1500 },
+  { icon: Box, title: 'Build', service: 'GitHub Actions', tool: 'actions', result: 'image pushed to GHCR', start: 1500, end: 2500 },
+  { icon: Boxes, title: 'Deploy', service: 'Argo CD', tool: 'argocd', result: 'synced, all pods ready', start: 2500, end: 3300 },
 ]
+
+const tools = ['GitHub', 'Docker', 'Kubernetes', 'Argo CD', 'Prometheus', 'Trivy']
 
 const capabilities = [
-  { icon: ScanLine, title: 'Understand your codebase', text: 'Upload a project or import a GitHub repository. Review the detected stack, ports, services, missing DevOps files, and recommended next steps.', layout: 'analysis', detail: [['Frontend', 'React'], ['Backend', 'FastAPI'], ['Database', 'PostgreSQL']] },
-  { icon: FileCode2, title: 'Generate deployment files', text: 'Start with a description or a template. Preview Dockerfiles, CI/CD workflows, Kubernetes manifests, Helm charts, and Terraform configurations.', layout: 'generate', detail: ['Dockerfile', 'deploy/helm/', '.github/workflows/'] },
-  { icon: GitBranch, title: 'Ship with GitOps', text: 'Push files to GitHub, build and publish images to GHCR, and follow Argo CD sync and deployment history.', layout: 'ship' },
-  { icon: Activity, title: 'See what’s running', text: 'Inspect pods, services, ingress, configuration and secret metadata, autoscalers, and events. Follow request rates, latency, errors, restarts, service health, and logs.', layout: 'observe' },
-  { icon: Wrench, title: 'Investigate and recover', text: 'Review Trivy vulnerabilities, misconfigurations, secret and policy findings. Analyze incidents with optional AI assistance and request restarts, scaling, rollbacks, log collection, or resolution.', layout: 'recover' },
+  { icon: ScanLine, title: 'Understand your codebase', text: 'Import a GitHub repository or upload a ZIP. OpsForge tells you which stack, ports and services it found, and which deployment files are missing.', layout: 'analysis', detail: [['Frontend', 'React'], ['Backend', 'FastAPI'], ['Database', 'PostgreSQL']] },
+  { icon: FileCode2, title: 'Generate the deployment files', text: 'Dockerfiles, CI/CD workflows, Kubernetes manifests, Helm charts and Terraform, written for your stack. You read every file before it goes anywhere.', layout: 'generate', detail: ['Dockerfile', 'k8s/deployment.yaml', '.github/workflows/ci-cd.yml'] },
+  { icon: GitBranch, title: 'Ship with GitOps', text: 'Push the files to a branch of your repository. GitHub Actions publishes the image and Argo CD rolls it out from Git.', layout: 'ship' },
+  { icon: Activity, title: 'See what’s running', text: 'Pods, services and events of your cluster, next to request rates, latency, errors and logs.', layout: 'observe' },
+  { icon: Wrench, title: 'Investigate and recover', text: 'Scan with Trivy, work through incidents with AI help, and request a restart, more replicas or a rollback.', layout: 'recover' },
 ]
+
+const brief = 'A React and FastAPI dashboard with login, PostgreSQL and Redis, deployed to Kubernetes through GitHub Actions.'
 
 const workflow = [
-  { icon: Braces, title: 'Describe the project', text: 'Enter requirements or pick a template for Docker, Kubernetes, CI/CD, Terraform, AWS, monitoring, or self-healing.', file: 'project brief', lines: ['stack: React + FastAPI', 'target: Kubernetes', 'database: PostgreSQL'] },
-  { icon: Cloud, title: 'Pick a difficulty', text: 'Choose beginner, intermediate, or advanced to tailor the project plan and implementation steps.', file: 'generation settings', lines: ['template: kubernetes', 'difficulty: intermediate', 'environment: staging'] },
-  { icon: FileCode2, title: 'Review the output', text: 'Inspect generated architecture notes, implementation steps, README content, and starter files.', file: 'generated files', lines: ['Dockerfile', 'deploy/helm/Chart.yaml', '.github/workflows/build.yml'] },
-  { icon: Box, title: 'Export your project', text: 'Download the project as a ZIP archive or export the plan as a PDF.', file: 'export options', lines: ['Source bundle  .zip', 'Project guide  .pdf'] },
+  { icon: Braces, title: 'Describe the project', text: 'Name the frameworks, the data stores and where it should run.', panel: 'What are you building?', content: <p className="workflow-brief">{brief}</p> },
+  { icon: LayoutTemplate, title: 'Or start from a template', text: 'Seven templates, from Docker to self-healing, each in three depths.', panel: 'Template and depth', content: <WorkflowChoices /> },
+  { icon: FileCode2, title: 'Review the output', text: 'Read the architecture, the steps and every starter file.', panel: 'Generated files', content: <WorkflowFiles names={['README.md', 'Dockerfile', 'docker-compose.yml', 'deployment.yaml', 'service.yaml', 'ingress.yaml', '.github/workflows/deploy.yml']} /> },
+  { icon: Box, title: 'Export your project', text: 'Download the files as a ZIP, or the plan as a PDF.', panel: 'Downloads', content: <WorkflowFiles names={['kubernetes-project.zip', 'kubernetes-project.pdf']} /> },
 ]
 
-function DeliveryPreview() {
+function WorkflowChoices() {
   return (
-    <div className="delivery-preview">
+    <dl className="workflow-choices">
+      {[['Template', ['Docker', 'Kubernetes', 'CI/CD', 'Terraform'], 'Kubernetes'], ['Depth', ['Beginner', 'Intermediate', 'Advanced'], 'Intermediate']].map(([name, choices, chosen]) => (
+        <div key={name}><dt>{name}</dt>{choices.map((choice) => <dd key={choice} data-chosen={choice === chosen || undefined}>{choice}{choice === chosen && <span className="sr-only"> (chosen)</span>}</dd>)}</div>
+      ))}
+    </dl>
+  )
+}
+
+function WorkflowFiles({ names }) {
+  return <ul className="workflow-files">{names.map((name) => <li key={name}><FileCode2 size={15} aria-hidden="true" />{name}</li>)}</ul>
+}
+
+/* True from the moment half of the element has been on screen. */
+function useSeen(element) {
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      setSeen(true)
+      observer.disconnect()
+    }, { threshold: 0.5 })
+    observer.observe(element.current)
+    return () => observer.disconnect()
+  }, [element])
+  return seen
+}
+
+function DeliveryStage({ icon: Icon, title, service, start, end }) {
+  return (
+    <li className="delivery-stage" style={{ '--start': `${start}ms`, '--end': `${end}ms`, '--duration': `${end - start}ms` }}>
+      <div><Icon size={19} aria-hidden="true" /><span className="delivery-mark"><i aria-hidden="true" /><Check size={14} aria-label="Complete" /></span></div>
+      <strong>{title}</strong>
+      <span>{service}</span>
+    </li>
+  )
+}
+
+/* One delivery from commit to cluster. It plays once when it comes into view; without
+   motion it simply shows the finished state. */
+function DeliveryPreview() {
+  const preview = useRef(null)
+  const seen = useSeen(preview)
+  const [run, setRun] = useState(0)
+
+  return (
+    <div className="delivery-preview" ref={preview} data-playing={seen || undefined}>
       <div className="delivery-orbit" aria-hidden="true" />
       <div className="delivery-window">
         <div className="delivery-chrome">
@@ -42,27 +90,26 @@ function DeliveryPreview() {
           <span><Terminal size={13} aria-hidden="true" /> Delivery pipeline</span>
           <span className="delivery-demo">Example</span>
         </div>
-        <div className="delivery-body">
-          <div className="delivery-heading">
-            <span className="delivery-repo-icon"><Boxes size={22} aria-hidden="true" /></span>
-            <div><strong>example-api</strong><span><GitBranch size={12} aria-hidden="true" /> main</span></div>
-            <span className="delivery-status"><Check size={13} aria-hidden="true" /> Synced</span>
+        <Fragment key={run}>
+          <div className="delivery-body">
+            <div className="delivery-heading">
+              <span className="delivery-repo-icon"><Boxes size={22} aria-hidden="true" /></span>
+              <div><strong>example-api</strong><span><GitBranch size={12} aria-hidden="true" /> main</span></div>
+              <span className="delivery-status"><span aria-hidden="true"><i /> Running</span><span><Check size={13} aria-hidden="true" /> Synced</span></span>
+            </div>
+            <ol className="delivery-stages">
+              {delivery.map((stage) => <DeliveryStage key={stage.title} {...stage} />)}
+            </ol>
+            <ul className="delivery-terminal">
+              {delivery.map(({ tool, result, end }) => <li key={tool} style={{ '--end': `${end}ms` }}><span>{tool}</span>{result}</li>)}
+            </ul>
           </div>
-          <div className="delivery-stages">
-            {delivery.map(({ icon: Icon, title, service, state }) => (
-              <div className="delivery-stage" key={title}>
-                <div><Icon size={19} aria-hidden="true" /><Check size={13} aria-label="Complete" /></div>
-                <strong>{title}</strong>
-                <span title={state}>{service}</span>
-              </div>
-            ))}
-          </div>
-          <div className="delivery-terminal">
-            <p><span className="delivery-terminal-mark" aria-hidden="true">›</span> github-actions <span>image published to GHCR</span></p>
-            <p><span className="delivery-terminal-mark" aria-hidden="true">›</span> argocd <span>application synced</span></p>
-          </div>
+          <div className="delivery-beam" aria-hidden="true" />
+        </Fragment>
+        <div className="delivery-window-footer">
+          <span>Environment <b>staging</b></span>
+          <button type="button" onClick={() => setRun(run + 1)}><RotateCcw size={13} aria-hidden="true" /> Replay</button>
         </div>
-        <div className="delivery-window-footer"><Radio size={13} aria-hidden="true" /> GitOps deployment <span>staging</span></div>
       </div>
     </div>
   )
@@ -74,31 +121,23 @@ function WorkflowPreview() {
 
   return (
     <div className="workflow-demo">
-      <div className="workflow-options" role="group" aria-label="Generator steps">
+      <fieldset className="workflow-options choice-group" aria-label="Generator steps">
         {workflow.map(({ icon: Icon, title, text }, index) => (
           <button key={title} type="button" onClick={() => setActiveIndex(index)} aria-pressed={activeIndex === index}>
-            {activeIndex === index && <motion.span className="workflow-selection" layoutId="workflow-step" transition={{ type: 'spring', stiffness: 420, damping: 38 }} />}
             <Icon size={21} aria-hidden="true" />
             <span><strong>{title}</strong><small>{text}</small></span>
           </button>
         ))}
-      </div>
+      </fieldset>
       <div className="workflow-output" aria-live="polite">
-        <div className="workflow-output-header"><Terminal size={16} aria-hidden="true" /><span>{active.file}</span><span>Example</span></div>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={active.file} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.16 }} className="workflow-output-body">
-            {active.lines.map((line) => <p key={line}><span aria-hidden="true">›</span>{line}</p>)}
-          </motion.div>
-        </AnimatePresence>
+        <div className="workflow-output-header"><span>{active.panel}</span><span>Example</span></div>
+        <div className="workflow-output-body" key={active.title}>{active.content}</div>
       </div>
     </div>
   )
 }
 
-export default function LandingPage({ user }) {
-  const dashboardPath = user?.role === 'ADMIN' ? '/admin/dashboard' : '/dashboard'
-  const startPath = user ? dashboardPath : '/login'
-
+function useSmoothScrolling() {
   useEffect(() => {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let lenis
@@ -113,49 +152,68 @@ export default function LandingPage({ user }) {
       lenis?.destroy()
     }
   }, [])
+}
+
+/* What the page offers a visitor, and what it offers someone who is signed in. */
+const visitorCopy = {
+  start: ['/signup', 'Get started'],
+  generate: 'Try without an account',
+  closing: 'Put your next repository on Kubernetes.',
+  closingText: 'Create an account to import repositories and push to GitHub. Your first three projects work without one.',
+  finish: ['/signup', 'Create an account'],
+}
+
+function memberCopy(user) {
+  const dashboard = [user.role === 'ADMIN' ? '/admin/dashboard' : '/dashboard', 'Open dashboard']
+  return {
+    start: dashboard,
+    generate: 'New project',
+    closing: 'Pick up where you left off.',
+    closingText: 'Your projects, generated files and deployments are in your workspace.',
+    finish: dashboard,
+  }
+}
+
+export default function LandingPage({ user }) {
+  const copy = user ? memberCopy(user) : visitorCopy
+  useSmoothScrolling()
 
   return (
     <div className="landing">
       <section className="landing-hero">
         <div className="landing-container landing-hero-grid">
-          <motion.div className="landing-hero-copy" initial={{ opacity: 0.76, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.48 }}>
-            <p className="landing-kicker"><CircleDot size={14} aria-hidden="true" /> The DevOps workspace</p>
+          <div className="landing-hero-copy">
             <h1>From code to <em>Kubernetes.</em></h1>
-            <p className="landing-hero-description">Analyze your app, generate deployment files, and operate your Kubernetes workloads in one workspace.</p>
+            <p className="landing-hero-description">Connect a repository. OpsForge detects the stack, writes the Dockerfile, the CI workflow and the Kubernetes manifests, and follows the rollout with Argo CD.</p>
             <div className="landing-actions">
-              <ButtonLink to={startPath} size="lg">{user ? 'Open dashboard' : 'Get started'}</ButtonLink>
-              <ButtonLink to="/generate" size="lg" variant="secondary">{user ? 'Generate project' : 'Generate as guest'}</ButtonLink>
+              <ButtonLink to={copy.start[0]} size="lg">{copy.start[1]}</ButtonLink>
+              <ButtonLink to="/generate" size="lg" variant="secondary">{copy.generate}</ButtonLink>
             </div>
-          </motion.div>
-          <motion.div className="min-w-0" initial={{ opacity: 0.72, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.56, delay: 0.08 }}>
-            <DeliveryPreview />
-          </motion.div>
+          </div>
+          <DeliveryPreview />
         </div>
       </section>
 
       <div className="landing-integrations">
-        <div className="landing-container">
-          {[[GitFork, 'GitHub'], [Box, 'Docker'], [Boxes, 'Kubernetes'], [GitBranch, 'Argo CD'], [Activity, 'Prometheus'], [ShieldCheck, 'Trivy']].map(([Icon, name]) => (
-            <span key={name}><Icon size={22} strokeWidth={1.65} aria-hidden="true" />{name}</span>
-          ))}
-        </div>
+        <ul className="landing-container" aria-label="Works with">
+          {tools.map((name) => <li key={name}><ToolLogo name={name} />{name}</li>)}
+        </ul>
       </div>
 
       <section id="capabilities" className="landing-container landing-section">
         <div className="landing-section-heading">
-          <p className="landing-kicker">Platform</p>
-          <h2>Build, ship, and operate.</h2>
-          <p>Go from a codebase or a project idea to deployment and day-to-day operations.</p>
+          <h2>One workspace,<br className="hidden sm:block" /> from commit to cluster.</h2>
+          <p>Bring a repository or just an idea. Every step after that happens in the same place.</p>
         </div>
         <div className="capability-grid">
           {capabilities.map(({ icon: Icon, title, text, layout, detail }) => (
-            <motion.article key={layout} className={`capability-card capability-card--${layout}`} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.34 }}>
+            <article key={layout} className={`capability-card capability-card--${layout}`}>
               <span className="capability-icon"><Icon size={23} strokeWidth={1.8} aria-hidden="true" /></span>
               <h3>{title}</h3>
               <p>{text}</p>
               {layout === 'analysis' && <dl className="capability-details">{detail.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>}
-              {layout === 'generate' && <ul className="capability-file-list">{detail.map((file) => <li key={file}><FileCode2 size={15} aria-hidden="true" />{file}</li>)}</ul>}
-            </motion.article>
+              {layout === 'generate' && <ul className="capability-details">{detail.map((file) => <li key={file}><FileCode2 size={15} aria-hidden="true" />{file}</li>)}</ul>}
+            </article>
           ))}
         </div>
       </section>
@@ -163,8 +221,8 @@ export default function LandingPage({ user }) {
       <section id="workflow" className="landing-workflow">
         <div className="landing-container landing-section">
           <div className="landing-section-heading">
-            <p className="landing-kicker">Project generator</p>
-            <h2>Go from requirements<br className="hidden sm:block" /> to starter files.</h2>
+            <h2>Describe the app.<br className="hidden sm:block" /> Get the files.</h2>
+            <p>The generator turns a few sentences into a deployment plan and starter files.</p>
           </div>
           <WorkflowPreview />
           <ButtonLink to="/generate" variant="secondary" className="mt-7">Open the generator</ButtonLink>
@@ -173,18 +231,18 @@ export default function LandingPage({ user }) {
 
       <section className="landing-container landing-cta">
         <div>
-          <h2>{user ? 'Open your workspace.' : 'Start your DevOps project.'}</h2>
-          <p>Generate a plan, import a repository, or pick up where you left off.</p>
+          <h2>{copy.closing}</h2>
+          <p>{copy.closingText}</p>
         </div>
         <div className="landing-actions">
-          <ButtonLink to={user ? dashboardPath : '/signup'} size="lg">{user ? 'Open dashboard' : 'Create an account'}</ButtonLink>
+          <ButtonLink to={copy.finish[0]} size="lg">{copy.finish[1]}</ButtonLink>
           {!user && <Link to="/login" className="landing-text-link">Log in</Link>}
         </div>
       </section>
 
       <footer className="landing-footer">
         <div className="landing-container">
-          <Brand landing />
+          <Brand />
           <nav aria-label="Footer navigation"><a href="#capabilities">Platform</a><a href="#workflow">Workflow</a><Link to="/generate">Generator</Link></nav>
         </div>
       </footer>

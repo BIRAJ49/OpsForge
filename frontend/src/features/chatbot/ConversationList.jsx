@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
+import { PanelLoading, SkeletonText } from '../../components/ui/PanelState'
 import { groupByDay } from './chatbotContext'
 
 function Conversation({ conversation, project, current, waiting, busy, onOpen, onDelete }) {
@@ -17,13 +18,26 @@ function Conversation({ conversation, project, current, waiting, busy, onOpen, o
   )
 }
 
-export function ConversationList({ conversations, projects, activeId, waitingFor, busy, onNew, onOpen, onDelete }) {
+function ConversationsLoading() {
+  return (
+    <PanelLoading label="Loading conversations…">
+      <ul>
+        {['11rem', '8rem', '10rem'].map(width => (
+          <li key={width} className="opsmind-conversation-loading"><SkeletonText width={width} /><small><SkeletonText width="4rem" /></small></li>
+        ))}
+      </ul>
+    </PanelLoading>
+  )
+}
+
+export function ConversationList({ loading, failed, conversations, projects, activeId, waitingFor, busy, onNew, onOpen, onDelete }) {
   const projectName = id => (id ? projects.find(project => project.id === id)?.name || 'Project' : 'No project')
 
   return (
     <>
       <Button variant="secondary" size="sm" icon={Plus} disabled={busy} onClick={onNew}>New conversation</Button>
-      {conversations.length === 0 && <p className="opsmind-quiet">No conversations yet.</p>}
+      {loading && <ConversationsLoading />}
+      {!loading && !failed && conversations.length === 0 && <p className="opsmind-quiet">No conversations yet.</p>}
       {groupByDay(conversations).map(([day, items]) => (
         <section key={day}>
           <h2>{day}</h2>

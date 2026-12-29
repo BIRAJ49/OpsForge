@@ -1,54 +1,52 @@
-import { Card, CardHeader, CardContent } from '../ui/Card'
-import { DataSource } from '../ui/DashboardPanels'
+import { Card, CardContent, CardHeader } from '../ui/Card'
+import { Notice } from '../ui/Notice'
 import { StatusBadge } from '../ui/StatusBadge'
 import { Table } from '../ui/Table'
 import { usePollingSnapshot } from './usePollingSnapshot'
 
 const podColumns = [
   { key: 'name', header: 'Pod' },
-  { key: 'state', header: 'State', render: row => <StatusBadge status={row.state} /> },
-  { key: 'ready', header: 'Readiness', render: row => row.ready ? 'Ready' : 'Not ready' },
-  { key: 'restarts', header: 'Restarts', render: row => row.restarts ?? '—' },
+  { key: 'state', header: 'State', render: (row) => <StatusBadge status={row.state} /> },
+  { key: 'ready', header: 'Ready', render: (row) => (row.ready ? 'Yes' : 'No') },
+  { key: 'restarts', header: 'Restarts', render: (row) => row.restarts ?? '—' },
 ]
 
 const controllerColumns = [
   { key: 'kind', header: 'Kind' },
-  { key: 'name', header: 'Workload' },
-  { key: 'state', header: 'State', render: row => <StatusBadge status={row.state} /> },
-  { key: 'desired', header: 'Desired' },
-  { key: 'ready', header: 'Ready', render: row => row.ready ?? '—' },
-  { key: 'available', header: 'Available', render: row => row.available ?? '—' },
+  { key: 'name', header: 'Name' },
+  { key: 'state', header: 'State', render: (row) => <StatusBadge status={row.state} /> },
+  { key: 'desired', header: 'Wanted' },
+  { key: 'ready', header: 'Ready', render: (row) => row.ready ?? '—' },
+  { key: 'available', header: 'Available', render: (row) => row.available ?? '—' },
 ]
 
-function emptyWorkloads(mode, noun) {
-  if (mode === 'disabled') return 'Monitoring is disabled for this project.'
-  if (mode === 'unavailable') return 'Live workload observations are unavailable.'
-  return `No ${noun} reported in this project namespace.`
-}
-
-export default function ProjectWorkloads({ projectId, reload }) {
+/** The replicas and pods of a project. With `optional` it only appears when Kubernetes reports them. */
+export default function ProjectWorkloads({ projectId, reload = 0, optional = false }) {
   const [snapshot] = usePollingSnapshot(`/monitoring/projects/${projectId}/workloads`, reload)
   const mode = snapshot?.mode || 'loading'
-  const pods = snapshot?.pods || []
-  const controllers = snapshot?.controllers || []
-  return <section aria-label="Project workload availability" className="space-y-4">
-    <header className="page-intro">
-      <div><h2 className="text-lg font-semibold">Workload availability</h2><p className="page-description">Kubernetes readiness and replica observations, independent of Git sync status.</p></div>
-      <DataSource source={mode} />
-    </header>
-    {snapshot?.truncated && <p role="alert" className="text-sm text-amber-200">The workload inventory is limited to the first 200 items per kind. Counts are not namespace totals.</p>}
-    <Card>
-      <CardHeader title="Deployment and StatefulSet replicas" />
-      <CardContent>
-        <Table label="Workload replicas" columns={controllerColumns} data={controllers} loading={mode === 'loading'} emptyMessage={emptyWorkloads(mode, 'deployments or StatefulSets')} />
-      </CardContent>
-    </Card>
-    <Card>
-      <CardHeader title="Pod health" />
-      <CardContent>
-        <Table label="Project pods" columns={podColumns} data={pods} loading={mode === 'loading'} emptyMessage={emptyWorkloads(mode, 'pods')} />
-      </CardContent>
-    </Card>
-    {snapshot?.observed_at && <p className="text-xs text-slate-400">Observed at {new Date(snapshot.observed_at).toLocaleString()}.</p>}
-  </section>
+  if (optional && mode !== 'live') return null
+  const { pods = [], controllers = [], truncated } = snapshot || {}
+  const empty = (kind) => (mode === 'unavailable' ? `The ${kind} cannot be read from the cluster right now.` : `Kubernetes reports no ${kind} for this project.`)
+
+  return (
+    <section aria-labelledby="workloads-title" className="grid gap-4">
+      <div>
+        <h2 id="workloads-title" className="page-section-title">Workloads</h2>
+        <p className="page-description">Replicas and pods as Kubernetes reports them, whatever Git says.</p>
+      </div>
+      {truncated && <Notice tone="warning">Only the first 200 of each kind are listed.</Notice>}
+      <Card>
+        <CardHeader heading="h3" title="Deployments and StatefulSets" />
+        <CardContent>
+          <Table label="Deployments and StatefulSets" columns={controllerColumns} data={controllers} loading={mode === 'loading'} emptyMessage={empty('deployments or StatefulSets')} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader heading="h3" title="Pods" />
+        <CardContent>
+          <Table label="Pods" columns={podColumns} data={pods} loading={mode === 'loading'} emptyMessage={empty('pods')} />
+        </CardContent>
+      </Card>
+    </section>
+  )
 }

@@ -1,0 +1,13 @@
+/* The file input covers the area, so dropping a file works without any code. */
+.drop-area { position: relative; display: grid; min-height: 9rem; place-items: center; align-content: center; gap: .35rem; padding: 1.25rem; border: 1px dashed var(--forge-field-border); border-radius: var(--forge-radius); background: var(--forge-surface); text-align: center; transition: border-color 160ms, background-color 160ms; }
+.drop-area input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.drop-area:has(input:disabled) { color: var(--forge-muted); }
+.drop-area input:disabled { cursor: progress; }
+.drop-area svg { color: var(--forge-accent); }
+.drop-area strong { color: var(--forge-text); font-weight: 600; overflow-wrap: anywhere; }
+.drop-area span { color: var(--forge-muted); font-size: .875rem; }
+.drop-area[data-over] { border-style: solid; border-color: var(--forge-primary); background: var(--forge-selected); }
+.drop-area:focus-within { outline: 2px solid var(--forge-focus); outline-offset: 2px; }
+@media (hover: hover) {
+  .drop-area:hover { border-color: var(--forge-primary); }
+}

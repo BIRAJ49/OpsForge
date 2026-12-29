@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, unwrap } from '../../services/api'
 
-export function usePollingSnapshot(path, revision) {
-  const [snapshot, setSnapshot] = useState(null)
+/** Asks for `path` now and every 30 seconds. After a failure the last answer stays, with the error beside it. */
+export function usePolling(path, revision) {
+  const [state, setState] = useState({ data: null, error: null })
   useEffect(() => {
     const controller = new AbortController()
     let running = false
@@ -10,14 +11,14 @@ export function usePollingSnapshot(path, revision) {
     async function load() {
       if (running) return
       running = true
+      let change
       try {
-        const result = unwrap(await api.get(path, { signal: controller.signal }))
-        if (!controller.signal.aborted) setSnapshot(result)
-      } catch {
-        if (!controller.signal.aborted) setSnapshot({ mode: 'unavailable' })
-      } finally {
-        running = false
+        change = { data: unwrap(await api.get(path, { signal: controller.signal })), error: null }
+      } catch (error) {
+        change = { error }
       }
+      running = false
+      if (!controller.signal.aborted) setState((now) => ({ ...now, ...change }))
     }
 
     void load()
@@ -27,5 +28,11 @@ export function usePollingSnapshot(path, revision) {
       window.clearInterval(timer)
     }
   }, [path, revision])
-  return [snapshot, setSnapshot]
+  return [state, setState]
+}
+
+/** The same for answers with a `mode`: a failure is the mode "unavailable". */
+export function usePollingSnapshot(path, revision) {
+  const [{ data, error }, setState] = usePolling(path, revision)
+  return [error ? { mode: 'unavailable' } : data, (next) => setState({ data: next, error: null })]
 }

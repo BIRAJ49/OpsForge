@@ -7,8 +7,20 @@ TEMPLATES = {
 }
 
 
+NAMES = {
+    "ec2": "EC2 instance",
+    "s3": "S3 bucket",
+    "iam": "IAM role",
+    "security-group": "Security group",
+    "k3s-on-ec2": "K3s on EC2",
+}
+
+
 def list_templates() -> list[dict]:
-    return [{"id": key, "name": key.replace("-", " ").title(), "content": value} for key, value in TEMPLATES.items()]
+    return [
+        {"id": key, "name": NAMES[key], "content": value}
+        for key, value in TEMPLATES.items()
+    ]
 
 
 def get_template(template_id: str) -> dict | None:

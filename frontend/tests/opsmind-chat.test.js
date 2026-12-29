@@ -61,6 +61,22 @@ describe('OpsMind chat', () => {
     return event
   }
 
+  it('is ready to type in while its lists are loading', async () => {
+    const { promise, resolve } = Promise.withResolvers()
+    chatbotApi.list.mockReturnValue(promise)
+    await render('/app/opsmind?project=12')
+    expect(text()).toContain('Loading conversations…')
+    expect(text()).not.toContain('No conversations yet.')
+    await type('What is a pod?')
+    await press()
+    expect(create).not.toHaveBeenCalled()
+    await act(async () => resolve([]))
+    expect(text()).toContain('No conversations yet.')
+    expect(box().value).toBe('What is a pod?')
+    await press()
+    expect(create).toHaveBeenCalledWith({ project_id: 12, file_id: null, title: 'What is a pod?' })
+  })
+
   it('sends with Enter, but not for a new line, an unfinished word or an empty message', async () => {
     await render()
     await press()
@@ -197,13 +213,14 @@ describe('OpsMind chat', () => {
   it('offers a retry when the page or its lists cannot be loaded', async () => {
     chatbotApi.capabilities.mockRejectedValueOnce(new Error('Unavailable'))
     await render()
-    expect(text()).toContain('Could not open OpsMind.')
+    expect(text()).toContain('OpsMind could not be opened.')
     chatbotApi.list.mockRejectedValueOnce(new Error('Unavailable'))
     await click(button('Retry'))
     expect(text()).toContain('What are you working on?')
-    expect(text()).toContain('Could not open OpsMind.')
+    expect(text()).toContain('OpsMind could not be opened.')
+    expect(text()).not.toContain('No conversations yet.')
     await click(button('Retry'))
-    expect(text()).not.toContain('Could not open OpsMind.')
+    expect(text()).not.toContain('OpsMind could not be opened.')
   })
 
   it('keeps a question that could not start a conversation until it is retried or dropped', async () => {
@@ -211,7 +228,7 @@ describe('OpsMind chat', () => {
     await render()
     await type('First question')
     await press()
-    expect(text()).toContain('First questionCould not get an answer.')
+    expect(text()).toContain('First questionNo answer arrived. Check your connection, then try again.')
     await click(button('Try again'))
     await click(button('New conversation'))
     expect(text()).not.toContain('First question')

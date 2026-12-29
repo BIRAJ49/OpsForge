@@ -1,73 +1,73 @@
-import { useEffect, useState } from 'react'
-import { Button } from '../../components/ui/Button'
+import { useState } from 'react'
 import { Badge } from '../../components/ui/Badge'
+import { Button } from '../../components/ui/Button'
+import { confirmAction } from '../../components/ui/confirm'
+import { Notice } from '../../components/ui/Notice'
+import { PanelError } from '../../components/ui/PanelState'
+import { Email } from '../../components/ui/Person'
 import { Table } from '../../components/ui/Table'
+import { Time } from '../../components/ui/Time'
+import { useLoad } from '../../hooks/useLoad'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
-import { absoluteTime } from '../../utils/format'
+import { loadUsers } from '../../utils/people'
 
-export default function UserManagement() {
-  const [users, setUsers] = useState([])
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(true)
-  const active = users.filter((user) => user.is_active).length
+function AccountAction({ account, own, onDisable }) {
+  if (own) return <span className="text-slate-400">You</span>
+  if (!account.is_active) return null
+  return <Button size="sm" variant="secondary" aria-label={`Disable ${account.name || account.email}`} onClick={() => onDisable(account)}>Disable</Button>
+}
 
-  async function loadUsers() {
-    setLoading(true)
+function userColumns(ownId, onDisable) {
+  return [
+    { key: 'name', header: 'Name', render: (account) => <span className="font-semibold text-white">{account.name}</span> },
+    { key: 'email', header: 'Email', render: (account) => <span className="wrap-anywhere"><Email>{account.email}</Email></span> },
+    { key: 'role', header: 'Role', render: (account) => (account.role === 'ADMIN' ? 'Admin' : 'User') },
+    { key: 'status', header: 'Status', render: (account) => <Badge tone={account.is_active ? 'green' : 'slate'}>{account.is_active ? 'Active' : 'Disabled'}</Badge> },
+    { key: 'created_at', header: 'Joined', render: (account) => <Time value={account.created_at} exact missing="Unknown" /> },
+    { key: 'action', header: <span className="sr-only">Actions</span>, headerClassName: 'text-right', className: 'text-right', render: (account) => <AccountAction account={account} own={account.id === ownId} onDisable={onDisable} /> },
+  ]
+}
+
+function summary(users) {
+  if (!users) return 'Everybody who has an account on this server.'
+  const active = users.filter((account) => account.is_active).length
+  return `${users.length} registered, ${active} active.`
+}
+
+export default function UserManagement({ user }) {
+  const { data: users, loading, problem, retry, update } = useLoad(loadUsers, 'The users could not be loaded. Check your connection, then try again.')
+  const [notice, setNotice] = useState(null)
+
+  async function disable(account) {
+    const agreed = await confirmAction({
+      title: `Disable ${account.name || account.email}?`,
+      text: `${account.email} is logged out at once and cannot log in again. The projects stay. OpsForge has no button to enable an account again.`,
+      action: 'Disable account',
+      danger: true,
+    })
+    if (!agreed) return
+    setNotice(null)
     try {
-      setUsers(unwrap(await api.get('/admin/users')) || [])
+      const changed = unwrap(await api.patch(`/admin/users/${account.id}/disable`))
+      update((now) => now.map((item) => (item.id === changed.id ? changed : item)))
+      setNotice({ tone: 'success', text: `${account.email} is disabled.` })
     } catch (error) {
-      setMessage(apiErrorMessage(error, 'Users could not be loaded. Check that the API is running, then reload.'))
-    } finally {
-      setLoading(false)
+      setNotice({ tone: 'error', text: apiErrorMessage(error, 'The account could not be disabled. Try again in a moment.') })
     }
   }
-
-  async function disableUser(userId) {
-    try {
-      await api.patch(`/admin/users/${userId}/disable`)
-      await loadUsers()
-    } catch (error) {
-      setMessage(apiErrorMessage(error, 'The account could not be disabled. Try again.'))
-    }
-  }
-
-  useEffect(() => {
-    void Promise.resolve().then(loadUsers)
-  }, [])
 
   return (
-    <div className="grid gap-6">
+    <div className="dashboard">
       <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">Users</h1>
-          <p className="page-description">
-            {users.length ? `${users.length} registered, ${active} active. ` : ''}Disabling an account signs the person out and blocks new logins.
-          </p>
+          <p className="page-description">{summary(users)}</p>
         </div>
       </header>
-      {message ? <p role="status" className="rounded-md border border-amber-400/40 bg-amber-400/8 p-3 text-sm text-amber-200">{message}</p> : null}
-      <Table
-        label="Users"
-        columns={[
-          { key: 'name', header: 'Name', render: (user) => <span className="font-semibold text-white">{user.name}</span> },
-          { key: 'email', header: 'Email' },
-          { key: 'role', header: 'Role', render: (user) => (user.role === 'ADMIN' ? 'Admin' : 'User') },
-          { key: 'status', header: 'Status', render: (user) => <Badge tone={user.is_active ? 'green' : 'rose'}>{user.is_active ? 'Active' : 'Disabled'}</Badge> },
-          { key: 'created_at', header: 'Joined', render: (user) => <span className="tabular">{absoluteTime(user.created_at) || 'Unknown'}</span> },
-          {
-            key: 'action', header: <span className="sr-only">Actions</span>, headerClassName: 'text-right', className: 'text-right',
-            render: (user) => (
-              <Button size="sm" variant="danger" disabled={user.is_active === false} onClick={() => disableUser(user.id)} aria-label={`Disable ${user.name || user.email}`}>
-                Disable
-              </Button>
-            ),
-          },
-        ]}
-        data={users}
-        loading={loading}
-        loadingLabel="Loading users…"
-        emptyMessage="No users yet. Accounts appear here once people sign up."
-      />
+      {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
+      {problem
+        ? <PanelError onRetry={retry}>{problem}</PanelError>
+        : <Table label="Users" tableClassName="even-rows" columns={userColumns(user.id, disable)} data={users} loading={loading} loadingLabel="Loading users…" />}
     </div>
   )
 }

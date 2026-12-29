@@ -21,3 +21,8 @@ export function chartState(source, hasData) {
   if (source === 'unavailable') return 'unavailable'
   return hasData ? 'ready' : 'empty'
 }
+
+// The same for data that useLoad brings.
+export function loadedChartState({ loading, problem }, hasData) {
+  return chartState((loading && 'loading') || (problem && 'unavailable'), hasData)
+}

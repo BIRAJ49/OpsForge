@@ -1,94 +1,78 @@
-import { ChevronRight } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import { motion, useReducedMotion } from 'framer-motion'
-import { absoluteTime, relativeTime } from '../../utils/format'
+import { absoluteTime, formatNumber, relativeTime } from '../../utils/format'
+import { SkeletonText } from './PanelState'
 
 export function StatStrip({ children, label, loading = false }) {
   return <dl className="stat-strip" aria-label={label} aria-busy={loading || undefined}>{children}</dl>
 }
 
 function MetricTrack({ percent }) {
-  const reduced = useReducedMotion()
-  return <motion.span className="dashboard-metric-meter" aria-hidden="true"><motion.span initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: percent / 100 }} transition={{ duration: reduced ? 0 : 0.55, ease: [0.22, 0.8, 0.3, 1] }} /></motion.span>
+  return <span className="dashboard-metric-meter" aria-hidden="true"><span style={{ '--share': percent / 100 }} /></span>
 }
 
-export function DashboardMetric({ label, value, detail, tone, icon: Icon, loading = false }) {
+function MetricValue({ value, unit }) {
+  if (value == null) return '—'
   const percentage = /^(\d+(?:\.\d+)?)%$/.exec(String(value))
-  const percent = percentage ? Math.min(100, Number(percentage[1])) : null
-  const figure = typeof value === 'number' || /^[\d,.]+(?:%|ms)?$/.test(String(value))
+  return (
+    <>
+      {typeof value === 'number' ? formatNumber(value) : value}
+      {unit?.startsWith(' ') && ' '}
+      {unit && <small>{unit.trim()}</small>}
+      {percentage && <MetricTrack percent={Math.min(100, Number(percentage[1]))} />}
+    </>
+  )
+}
+
+function FigureLoading() {
+  return <><span className="sr-only">Loading</span><SkeletonText width="4.5rem" /></>
+}
+
+/**
+ * One figure with its label. Without a value it shows a dash. A `unit` such as " cores" is set smaller.
+ * While loading, any `detail`, even an empty one, keeps the line below the figure free.
+ */
+export function DashboardMetric({ label, value, unit, detail, tone, icon: Icon, loading = false }) {
+  const caption = loading && detail != null ? <SkeletonText width="7rem" /> : detail
+  const figure = loading || value == null || typeof value === 'number' || /^[\d,./]+%?$/.test(value)
   return (
     <div className="dashboard-metric" data-tone={tone} data-kind={figure ? 'figure' : 'text'}>
       <dt>{label}{Icon && <Icon size={17} strokeWidth={1.8} aria-hidden="true" />}</dt>
-      <dd className="dashboard-metric-value">{loading ? <><span className="sr-only">Loading</span><span className="forge-skeleton forge-skeleton-metric" aria-hidden="true" /></> : <>{value}{percent !== null && <MetricTrack percent={percent} />}</>}</dd>
-      {loading ? <dd className="dashboard-metric-detail"><span className="forge-skeleton forge-skeleton-detail" aria-hidden="true" /></dd> : detail && <dd className="dashboard-metric-detail">{detail}</dd>}
+      <dd className="dashboard-metric-value">{loading ? <FigureLoading /> : <MetricValue value={value} unit={unit} />}</dd>
+      {caption && <dd className="dashboard-metric-detail">{caption}</dd>}
     </div>
   )
 }
 
 export function BarList({ items, label }) {
-  const reduced = useReducedMotion()
   const max = Math.max(1, ...items.map(([, value]) => value))
   return (
     <dl className="bar-list" aria-label={label}>
       {items.map(([name, value]) => (
         <div key={name}>
           <dt title={name}>{name}</dt>
-          <span className="bar-list-track" aria-hidden="true"><motion.span className="bar-list-fill" initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: Math.max(0, value) / max }} transition={{ duration: reduced ? 0 : 0.45, ease: [0.22, 0.8, 0.3, 1] }} /></span>
-          <dd>{value}</dd>
+          <span className="bar-list-track" aria-hidden="true"><span className="bar-list-fill" style={{ '--share': Math.max(0, value) / max }} /></span>
+          <dd>{formatNumber(value)}</dd>
         </div>
       ))}
     </dl>
   )
 }
 
-export function Breakdown({ items, label }) {
-  const reduced = useReducedMotion()
-  const total = items.reduce((sum, item) => sum + Math.max(0, item.value), 0)
+function BreakdownShare({ value, total }) {
+  return <>{formatNumber(value)}<small>{total ? Math.round(value / total * 100) : 0}%</small></>
+}
+
+/** Parts of a whole. While loading it needs only the labels of the items. */
+export function Breakdown({ items, label, loading = false }) {
+  const total = loading ? 0 : items.reduce((sum, item) => sum + Math.max(0, item.value), 0)
   return (
-    <section className="dashboard-breakdown" aria-label={label}>
+    <section className="dashboard-breakdown" aria-label={label} aria-busy={loading || undefined}>
       <div className="dashboard-breakdown-meter" aria-hidden="true">
-        {items.filter((item) => item.value > 0).map((item) => <motion.span key={item.label} data-tone={item.tone || 'primary'} style={{ flexGrow: item.value }} initial={reduced ? false : { opacity: 0.2 }} animate={{ opacity: 1 }} transition={{ duration: reduced ? 0 : 0.35 }} />)}
+        {total > 0 && items.filter((item) => item.value > 0).map((item) => <span key={item.label} data-tone={item.tone || 'primary'} style={{ flexGrow: item.value }} />)}
       </div>
       <dl className="dashboard-breakdown-legend">
-        {items.map((item) => <div key={item.label}><dt><i data-tone={item.tone || 'primary'} aria-hidden="true" />{item.label}</dt><dd>{item.value}<small>{total ? Math.round(item.value / total * 100) : 0}%</small></dd></div>)}
+        {items.map((item) => <div key={item.label}><dt><i data-tone={item.tone || 'primary'} aria-hidden="true" />{item.label}</dt><dd>{loading ? <FigureLoading /> : <BreakdownShare value={item.value} total={total} />}</dd></div>)}
       </dl>
     </section>
-  )
-}
-
-const connectedSources = {
-  live: 'Connected',
-  prometheus: 'Prometheus',
-  argocd: 'Argo CD',
-  argocd_api: 'Argo CD API',
-  kubernetes_crd: 'Argo CD via Kubernetes',
-  api: 'Connected',
-  connected: 'Connected',
-}
-
-function describeSource(source) {
-  const value = String(source || 'loading').toLowerCase()
-  if (Object.hasOwn(connectedSources, value)) return { kind: 'live', label: connectedSources[value] }
-  if (value === 'fallback') return { kind: 'sample', label: 'Fallback data' }
-  if (/mock|sample|fallback|demo/.test(value)) return { kind: 'sample', label: 'Sample data' }
-  if (value === 'unavailable') return { kind: 'other', label: 'Unavailable' }
-  if (value === 'not_connected') return { kind: 'other', label: 'Not connected' }
-  if (value === 'disabled') return { kind: 'other', label: 'Disabled' }
-  if (value === 'empty') return { kind: 'other', label: 'No data' }
-  if (value === 'loading') return { kind: 'other', label: 'Loading' }
-  return { kind: 'other', label: source }
-}
-
-export function DataSource({ source }) {
-  const { kind, label } = describeSource(source)
-  return <output className="dashboard-source" data-source={kind}><i aria-hidden="true" />{label}</output>
-}
-
-export function DashboardLinks({ links, label = 'Quick actions' }) {
-  return (
-    <nav className="dashboard-link-list" aria-label={label}>
-      {links.map(([text, to]) => <Link key={text} to={to}>{text}<ChevronRight size={16} aria-hidden="true" /></Link>)}
-    </nav>
   )
 }
 

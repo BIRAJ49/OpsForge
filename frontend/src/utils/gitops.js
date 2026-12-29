@@ -1,9 +1,14 @@
+/** The folder of the repository that Argo CD deploys. */
+export function deploymentFolder(project) {
+  return project.deployment_type === 'helm' ? 'helm' : 'k8s'
+}
+
 function missingWorkload({ workloads }) {
   return workloads.length ? '' : 'Argo CD does not report any deployments for this project yet.'
 }
 
 function missingVersion({ rollbackEnabled, versions }) {
-  if (!rollbackEnabled) return 'Rollback is not enabled on this platform yet.'
+  if (!rollbackEnabled) return 'Rolling back is switched off on this server.'
   return versions.length ? '' : 'Argo CD has not recorded an earlier version to restore.'
 }
 
