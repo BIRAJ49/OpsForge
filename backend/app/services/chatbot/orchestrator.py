@@ -113,8 +113,8 @@ def answer_question(
             "they are not proof of the reported incident or a verified repair."
         )
     observations.append(
-        "The OpsMind model is unavailable or returned an invalid response. "
-        "These are evidence summaries only; no fix, deployment or validation was executed."
+        "The model is unavailable or did not return a usable answer. "
+        "This is only what OpsForge found; nothing was run or changed."
     )
     return {
         "answer": "\n\n".join(observations),
