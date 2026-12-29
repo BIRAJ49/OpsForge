@@ -24,6 +24,7 @@ from app.services.generator_service import (
     generate_files,
 )
 from app.services.integration_service import get_user_config_value
+from app.services.pdf_service import Block, build_pdf
 
 router = APIRouter(tags=["generated-files"])
 
@@ -312,42 +313,33 @@ def download_project_zip(
     )
 
 
-def _pdf_escape(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+def _plan_for(project: Project, result: dict) -> list[Block]:
+    """Everything the result page tells about a project, and the names of its files."""
 
+    def paragraphs(value: str) -> list[Block]:
+        return [Block(line) for line in value.splitlines() if line.strip()]
 
-def _simple_pdf(title: str, lines: list[str]) -> bytes:
-    content_lines = ["BT", "/F1 12 Tf", "50 780 Td", f"({_pdf_escape(title)}) Tj"]
-    for line in lines[:52]:
-        content_lines.append("0 -14 Td")
-        content_lines.append(f"({_pdf_escape(line[:110])}) Tj")
-    content_lines.append("ET")
-    stream = "\n".join(content_lines).encode()
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        b"<< /Length "
-        + str(len(stream)).encode()
-        + b" >>\nstream\n"
-        + stream
-        + b"\nendstream",
+    chapters = {
+        "Features": [Block(feature, mark="•") for feature in result["features"]],
+        "Architecture": paragraphs(result["architecture"]),
+        "Tools": paragraphs(", ".join(result["tools"])),
+        "Steps": [
+            Block(step, mark=f"{number}.")
+            for number, step in enumerate(result["steps"], start=1)
+        ],
+        "Files": [Block(path, "code") for path in result["files"]],
+    }
+    blocks = [
+        Block(result["title"], "title"),
+        *paragraphs(result["requirement"]),
+        Block(f"Stack: {project.stack}"),
+        Block(f"Deployment: {project.deployment_type.value}"),
+        Block(f"Environment: {project.environment.value}"),
     ]
-    pdf = BytesIO()
-    pdf.write(b"%PDF-1.4\n")
-    offsets = []
-    for index, obj in enumerate(objects, start=1):
-        offsets.append(pdf.tell())
-        pdf.write(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
-    xref = pdf.tell()
-    pdf.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
-    for offset in offsets:
-        pdf.write(f"{offset:010d} 00000 n \n".encode())
-    pdf.write(
-        f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
-    )
-    return pdf.getvalue()
+    for heading, content in chapters.items():
+        if content:
+            blocks += [Block(heading, "heading"), *content]
+    return blocks
 
 
 @router.get("/projects/{project_id}/download/pdf")
@@ -359,15 +351,7 @@ def download_project_pdf(
 ):
     project = project_for_user(project_id, db, current_user)
     files = _project_files(db, project.id, current_user)
-    lines = [
-        project.description or "Generated DevOps project",
-        f"Stack: {project.stack}",
-        f"Deployment: {project.deployment_type.value}",
-        f"Environment: {project.environment.value}",
-        "",
-        "Generated files:",
-        *[f"- {file.file_path}" for file in files],
-    ]
+    result = _result_for(project, files)
     ip, ua = request_meta(request)
     _record_download(db, project, current_user, request, "pdf")
     record_audit(
@@ -381,7 +365,7 @@ def download_project_pdf(
     )
     db.commit()
     return Response(
-        content=_simple_pdf(project.name, lines),
+        content=build_pdf(result["title"], _plan_for(project, result)),
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{project.name}.pdf"'},
     )
