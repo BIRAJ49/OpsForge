@@ -132,6 +132,8 @@ class Settings(BaseSettings):
 
     TRIVY_ENABLED: bool = False
     TRIVY_PATH: str = "trivy"
+    # Address of a separate scanner (app/scanner.py). Then nothing is scanned in here.
+    SCANNER_URL: str = ""
 
     REDIS_URL: str = "redis://localhost:6379/0"
 
