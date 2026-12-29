@@ -250,9 +250,8 @@ function AppShell() {
       if (!localStorage.getItem('opsforge_access_token')) return
       try {
         const current = unwrap(await api.get('/auth/me'))
-        const details = JSON.stringify(current)
-        localStorage.setItem('opsforge_user', details)
-        setUser((known) => JSON.stringify(known) === details ? known : current)
+        // Kept in memory only: what is stored comes from logging in or from the settings.
+        setUser((known) => JSON.stringify(known) === JSON.stringify(current) ? known : current)
       } catch (error) {
         // A server that cannot be reached does not end the session.
         if (error.response?.status === 403) forgetUser()

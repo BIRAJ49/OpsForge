@@ -93,7 +93,7 @@ describe('app', () => {
       expect(requests('/auth/me')[0].headers.Authorization).toBe(`Bearer ${token}`)
       await act(async () => confirm({ status: 200, data: { data: { ...member, name: 'New Name' } } }))
       expect(container.querySelector('.workspace-account').textContent).toContain('New Name')
-      expect(JSON.parse(stored.get('opsforge_user')).name).toBe('New Name')
+      expect(JSON.parse(stored.get('opsforge_user')).name).toBe('Test Operator')
     })
 
     it.each([[401, 'has ended'], [403, 'is not allowed any more']])('asks to log in again when it %#', async (status) => {
