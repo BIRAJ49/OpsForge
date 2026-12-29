@@ -1,3 +1,5 @@
+import { counted } from './format'
+
 export const scanTypes = [
   { value: 'source', label: 'All code', help: 'Checks code for vulnerable dependencies, leaked secrets and unsafe settings. Terraform files are only checked for secrets.' },
   { value: 'dependencies', label: 'Dependencies', help: 'Finds known vulnerabilities in the packages your code uses.' },
@@ -34,7 +36,7 @@ export function latestScans(newestFirst) {
       latest.push(scan)
       // A scan of all code also replaces older scans of its dependencies and secrets.
       const replaced = type === 'source' ? codeTypes : [type]
-      replaced.forEach(name => covered.add(`${project} ${name}`))
+      for (const name of replaced) covered.add(`${project} ${name}`)
     }
   }
   return latest
@@ -52,5 +54,5 @@ export function findingTotal(scans) {
 
 export function findingCount(scan) {
   const total = findingTotal([scan])
-  return total === 1 ? '1 finding' : `${total || 'no'} findings`
+  return total ? counted(total, 'finding') : 'no findings'
 }

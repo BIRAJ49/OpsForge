@@ -1,65 +1,85 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button } from '../ui/Button'
-import { Card, CardHeader, CardContent } from '../ui/Card'
-import { Table } from '../ui/Table'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { incidentSourceLabel } from '../../utils/incidentSource'
+import { Button } from '../ui/Button'
+import { Card, CardContent, CardHeader } from '../ui/Card'
+import { FactGrid } from '../ui/FactGrid'
+import { Notice } from '../ui/Notice'
+import { StatusBadge } from '../ui/StatusBadge'
+import { Table } from '../ui/Table'
+import { Time } from '../ui/Time'
 
-function evidenceSummary(packet) {
-  if (packet.mode !== 'observed') return 'Live evidence could not be collected for this project.'
-  return 'These are contemporaneous observations, not a verified root cause. The log count is from a bounded recent sample.'
+const severity = { key: 'severity', header: 'Severity', render: (row) => <StatusBadge status={row.severity} /> }
+const service = { key: 'service', header: 'Service' }
+const alertColumns = [{ key: 'name', header: 'Alert' }, severity, service]
+const logColumns = [{ key: 'timestamp', header: 'Time', render: (row) => <Time value={row.timestamp} exact /> }, severity, service, { key: 'pod', header: 'Pod' }]
+const incidentColumns = [
+  { key: 'title', header: 'Incident' },
+  { key: 'source', header: 'Source', render: incidentSourceLabel },
+  { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
+  severity,
+]
+
+function known(value) {
+  return value ?? 'Not available'
 }
 
-function EvidenceResults({ packet }) {
-  const deployment = packet.deployment
-  return <div className="space-y-4">
-    <p className="text-sm text-slate-300">{evidenceSummary(packet)}</p>
-    <dl className="grid gap-3 text-sm sm:grid-cols-3">
-      <div><dt className="text-slate-400">Deployment health</dt><dd>{deployment.health_status || deployment.mode}</dd></div>
-      <div><dt className="text-slate-400">Latest operation</dt><dd>{deployment.operation_phase || 'Not reported'}</dd></div>
-      <div><dt className="text-slate-400">Last successful revision</dt><dd className="font-mono">{deployment.last_synced_revision?.slice(0, 12) || 'Not reported'}</dd></div>
-      <div><dt className="text-slate-400">Firing alerts observed</dt><dd>{packet.alerts.observed_count ?? 'Unavailable'}</dd></div>
-      <div><dt className="text-slate-400">Error/critical log lines in sample</dt><dd>{packet.logs.error_count ?? 'Unavailable'}</dd></div>
-      <div><dt className="text-slate-400">Log lines sampled</dt><dd>{packet.logs.observed_count ?? 'Unavailable'}</dd></div>
-    </dl>
-    {deployment.failure_reason && <p className="text-sm text-amber-200">{deployment.failure_reason}</p>}
-    <Table label="Firing alert evidence" columns={[{ key: 'name', header: 'Alert' }, { key: 'severity', header: 'Severity' }, { key: 'service', header: 'Service' }]} data={packet.alerts.items || []} emptyMessage={packet.alerts.mode === 'prometheus' ? 'No firing alerts observed.' : 'Alert evidence unavailable.'} />
-    <Table label="Log evidence metadata" columns={[{ key: 'timestamp', header: 'Timestamp' }, { key: 'severity', header: 'Severity' }, { key: 'service', header: 'Service' }, { key: 'pod', header: 'Pod' }]} data={packet.logs.items || []} emptyMessage={packet.logs.mode === 'loki' ? 'No error lines in the sampled logs.' : 'Log evidence unavailable.'} />
-    <Table label="Recent incident evidence" columns={[{ key: 'title', header: 'Recorded incident' }, { key: 'source', header: 'Source', render: incidentSourceLabel }, { key: 'status', header: 'Status' }, { key: 'severity', header: 'Severity' }]} data={packet.incidents || []} emptyMessage="No recent incident records." />
-    {packet.observed_at && <p className="text-xs text-slate-400">Collected at {new Date(packet.observed_at).toLocaleString()}. Raw log messages are not included.</p>}
-  </div>
+function Results({ packet: { mode, deployment, alerts, logs, incidents, observed_at: observedAt } }) {
+  return (
+    <div className="grid gap-4">
+      <p className="text-sm text-slate-300">
+        {mode === 'observed'
+          ? <>Collected <Time value={observedAt} />. All of it was seen at the same time, but it is not a verified root cause.</>
+          : 'The cluster gave no live evidence for this project.'}
+      </p>
+      <FactGrid items={[
+        ['Deployment health', known(deployment.health_status)],
+        ['Latest operation', known(deployment.operation_phase)],
+        ['Last synced commit', deployment.last_synced_revision ? <code>{deployment.last_synced_revision.slice(0, 12)}</code> : known()],
+        ['Firing alerts', known(alerts.observed_count)],
+        ['Log lines checked', known(logs.observed_count)],
+        ['Errors among them', known(logs.error_count)],
+      ]} />
+      {deployment.failure_reason && <Notice tone="warning">{deployment.failure_reason}</Notice>}
+      <Table label="Firing alerts" columns={alertColumns} data={alerts.items || []} emptyMessage={alerts.mode === 'prometheus' ? 'No alert is firing.' : 'Alerts cannot be read right now.'} />
+      <Table label="Error lines" columns={logColumns} data={logs.items || []} emptyMessage={logs.mode === 'loki' ? 'No errors in the checked log lines.' : 'Logs cannot be read right now.'} />
+      <Table label="Recent incidents" columns={incidentColumns} data={incidents || []} emptyMessage="No recent incidents." />
+    </div>
+  )
 }
 
-export default function ProjectEvidence({ projectId }) {
+/** `linked` adds the pages to go on with. Admins cannot open those. */
+export default function ProjectEvidence({ projectId, linked = true }) {
   const [packet, setPacket] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const scope = `?project=${encodeURIComponent(projectId)}`
+  const [problem, setProblem] = useState('')
+
   async function collect() {
-    setBusy(true)
     setPacket(null)
-    setError('')
+    setProblem('')
     try {
       setPacket(unwrap(await api.get(`/monitoring/projects/${projectId}/evidence`)))
-    } catch (requestError) {
-      setError(apiErrorMessage(requestError, 'Could not collect project investigation evidence.'))
-    } finally {
-      setBusy(false)
+    } catch (error) {
+      setProblem(apiErrorMessage(error, 'The evidence could not be collected. Try again in a moment.'))
     }
   }
 
-  return <Card>
-    <CardHeader title="Investigation evidence" description="Collect deployment status, firing alerts, log metadata and recorded incidents for this project." action={<Button variant="secondary" loading={busy} onClick={collect}>Collect evidence</Button>} />
-    <CardContent className="space-y-4">
-      {error && <p role="alert" className="text-sm text-amber-200">{error}</p>}
-      {packet && <EvidenceResults packet={packet} />}
-      <nav aria-label="Project investigation links" className="flex flex-wrap gap-4 text-sm">
-        <Link className="text-cyan-200 underline" to={`/app/gitops${scope}`}>GitOps</Link>
-        <Link className="text-cyan-200 underline" to={`/app/logs${scope}`}>Project logs</Link>
-        <Link className="text-cyan-200 underline" to={`/app/incidents${scope}`}>Project incidents</Link>
-        <Link className="text-cyan-200 underline" to={`/app/opsmind${scope}`}>Open OpsMind for this project</Link>
-      </nav>
-    </CardContent>
-  </Card>
+  return (
+    <Card>
+      <CardHeader title="Investigation evidence" description="Collects deployment status, firing alerts, recent errors and recorded incidents in one place." action={<Button variant="secondary" onClick={collect}>Collect evidence</Button>} />
+      {(problem || packet || linked) && (
+        <CardContent className="grid gap-4">
+          {problem && <Notice tone="error">{problem}</Notice>}
+          {packet && <Results packet={packet} />}
+          {linked && (
+            <nav aria-label="Go on with this project" className="-my-2.5 flex flex-wrap gap-x-5 text-sm">
+              {[['GitOps', 'gitops'], ['Logs', 'logs'], ['Incidents', 'incidents'], ['OpsMind', 'opsmind']].map(([name, page]) => (
+                <Link key={page} className="text-link py-2.5" to={`/app/${page}?project=${projectId}`}>{name}</Link>
+              ))}
+            </nav>
+          )}
+        </CardContent>
+      )}
+    </Card>
+  )
 }

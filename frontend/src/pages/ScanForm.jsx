@@ -3,7 +3,8 @@ import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ProjectSelect, RadioGroup } from '../components/WorkloadFields'
 import { Button } from '../components/ui/Button'
-import { Field } from '../components/ui/Field'
+import { FileDrop } from '../components/ui/FileDrop'
+import { Notice } from '../components/ui/Notice'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { readsCode, scanTypes } from '../utils/scans'
 
@@ -19,14 +20,15 @@ function startScan(projectId, scanType, archive) {
   return api.post(url, form, { headers: multipart })
 }
 
-function CodeSource({ id, linked, source, onChange }) {
+function CodeSource({ linked, source, onChange }) {
   return (
     <>
       {linked && <RadioGroup name="source" legend="Where is the code?" options={sources} value={source} onChange={onChange} />}
       {source === ZIP && (
-        <Field id={`${id}-archive`} label="ZIP of the code" hint={linked ? 'Deleted after the scan.' : 'This project has no linked repository. The ZIP is deleted after the scan.'}>
-          <input id={`${id}-archive`} aria-describedby={`${id}-archive-hint`} name="archive" className="forge-field file:mr-4 file:rounded-md file:border-0 file:bg-cyan-400 file:px-3 file:py-1 file:text-[var(--forge-ink)]" type="file" accept=".zip" required />
-        </Field>
+        <FileDrop
+          name="archive" accept=".zip" required label="ZIP of the code" prompt="Choose a ZIP file or drop it here"
+          hint={linked ? 'Deleted after the scan.' : 'This project has no linked repository. The ZIP is deleted after the scan.'}
+        />
       )}
     </>
   )
@@ -45,6 +47,7 @@ export default function ScanForm({ projects, onFinished }) {
 
   async function submit(event) {
     event.preventDefault()
+    if (busy) return
     const archive = new FormData(event.currentTarget).get('archive')
     setBusy(true)
     setError('')
@@ -65,11 +68,11 @@ export default function ScanForm({ projects, onFinished }) {
     <form className="grid gap-5" aria-label="Run a security scan" onSubmit={submit}>
       <ProjectSelect id={id} projects={projects} value={projectId} onChange={value => choose(setProjectId, value)} />
       <RadioGroup name="scan" legend="What should be scanned?" options={scanTypes} value={scanType} onChange={value => choose(setScanType, value)} />
-      {readsCode(scanType) && !switchedOff && <CodeSource id={id} linked={Boolean(project.github_repo_url)} source={source} onChange={setChosenSource} />}
-      {switchedOff && <output className="text-sm text-amber-200">Security scans are switched off for this project. Turn them on in its settings on the <Link className="underline" to="/app/projects">Projects page</Link>.</output>}
-      {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+      {readsCode(scanType) && !switchedOff && <CodeSource linked={Boolean(project.github_repo_url)} source={source} onChange={setChosenSource} />}
+      {switchedOff && <Notice tone="warning">Security scans are switched off for this project. Switch them on in its settings on the <Link className="text-link" to="/app/projects">Projects page</Link>.</Notice>}
+      {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-md text-xs text-slate-400">{busy ? 'This can take a few minutes. The result is saved even if you leave this page.' : scanTypes.find(type => type.value === scanType).help}</p>
+        <output className="max-w-md text-sm text-slate-400">{busy ? 'This can take a few minutes. The result is saved even if you leave this page.' : scanTypes.find(type => type.value === scanType).help}</output>
         <Button type="submit" icon={Play} loading={busy} disabled={switchedOff}>Run scan</Button>
       </div>
     </form>

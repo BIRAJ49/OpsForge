@@ -1,123 +1,165 @@
-import { GitBranch, UploadCloud } from 'lucide-react'
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { FileSearch } from 'lucide-react'
+import { useId, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
-import { Card, CardContent, CardHeader } from '../components/ui/Card'
-import { apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
+import { Field } from '../components/ui/Field'
+import { FileDrop } from '../components/ui/FileDrop'
+import { ModeChoice } from '../components/ui/ModeChoice'
+import { Notice } from '../components/ui/Notice'
+import { Toggle } from '../components/ui/Toggle'
+import { useLoad } from '../hooks/useLoad'
+import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
+import { environmentLabel, projectTypeLabel } from '../utils/format'
+
+const MAX_ZIP_MB = 50
+const MEGABYTE = 1024 * 1024
+const sources = [
+  ['zip', 'Upload a ZIP', 'Your source code in one file, without node_modules.'],
+  ['github', 'Import from GitHub', 'A public repository, or a private one after you connect GitHub.'],
+]
+
+/** shop-main.zip becomes shop, https://github.com/me/shop.git too. */
+function suggestedName(source) {
+  return source.split('/').pop().replace(/\.(zip|git)$/i, '').replace(/-(main|master)$/i, '')
+}
+
+function RepositoryFields({ id, onAddress }) {
+  return (
+    <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
+      <Field id={`${id}-repository`} label="Repository address" hint={<>Private repository? <Link to="/app/connect-github" state={{ from: '/app/upload-project' }} className="text-link">Connect GitHub</Link> first.</>}>
+        <input id={`${id}-repository`} name="github_repo_url" type="url" required className="forge-field" placeholder="https://github.com/owner/repo" aria-describedby={`${id}-repository-hint`} onChange={(event) => onAddress(event.target.value.trim())} />
+      </Field>
+      <Field id={`${id}-branch`} label="Branch (optional)" hint="Empty means the default branch.">
+        <input id={`${id}-branch`} name="branch_name" className="forge-field" placeholder="main" aria-describedby={`${id}-branch-hint`} />
+      </Field>
+    </div>
+  )
+}
+
+const loadSettings = () => api.get('/users/me/settings', { timeout: 5000 }).then(unwrap)
+
+function SelectField({ id, name, label, options, labelFor, value }) {
+  return (
+    <Field id={id} label={label}>
+      <select key={value} id={id} name={name} className="forge-field" defaultValue={value}>
+        {options.map((option) => <option key={option} value={option}>{labelFor(option)}</option>)}
+      </select>
+    </Field>
+  )
+}
+
+function progressText(uploaded) {
+  if (uploaded === null) return ''
+  return uploaded < 1
+    ? `Uploading, ${Math.floor(uploaded * 100)}%`
+    : 'Reading your files. This can take up to a minute.'
+}
+
+function sendProject(source, form, onUploaded) {
+  const values = {
+    project_name: form.get('project_name'),
+    description: form.get('description').trim() || null,
+    environment: form.get('environment'),
+    deployment_type: form.get('deployment_type'),
+    monitoring_enabled: form.has('monitoring_enabled'),
+    security_scan_enabled: form.has('security_scan_enabled'),
+  }
+  if (source === 'github') {
+    onUploaded(1)
+    return projectAnalyzerApi.importGithubProject({
+      ...values, github_repo_url: form.get('github_repo_url').trim(), branch_name: form.get('branch_name').trim() || null,
+    })
+  }
+  const payload = new FormData()
+  for (const [name, value] of Object.entries(values)) payload.append(name, value ?? '')
+  payload.append('upload_type', 'zip')
+  payload.append('file', form.get('file'))
+  return projectAnalyzerApi.uploadProject(payload, onUploaded)
+}
 
 export default function UploadProject() {
+  const id = useId()
   const navigate = useNavigate()
-  const [uploadType, setUploadType] = useState('zip')
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(false)
+  // Without the settings the page works as well, with development preselected.
+  const { data: settings } = useLoad(loadSettings)
+  const [source, setSource] = useState('zip')
+  const [name, setName] = useState('')
+  const [named, setNamed] = useState(false)
+  const [uploaded, setUploaded] = useState(null)
+  const [problem, setProblem] = useState('')
+  const busy = uploaded !== null
+
+  /* The name follows the source until somebody types one. */
+  function suggest(from) {
+    if (!named) setName(suggestedName(from))
+  }
+
+  function chooseFile(chosen) {
+    setProblem('')
+    if (chosen) suggest(chosen.name)
+  }
 
   async function submit(event) {
     event.preventDefault()
-    setMessage('')
-    setLoading(true)
+    if (busy) return
     const form = new FormData(event.currentTarget)
+    if (source === 'zip' && form.get('file').size > MAX_ZIP_MB * MEGABYTE) {
+      setProblem(`This ZIP is larger than ${MAX_ZIP_MB} MB. Leave out folders such as node_modules, .venv or build output.`)
+      return
+    }
+    setProblem('')
+    setUploaded(0)
     try {
-      let data
-      if (uploadType === 'github') {
-        data = unwrap(await projectAnalyzerApi.importGithubProject({
-          project_name: form.get('project_name'),
-          description: form.get('description') || null,
-          github_repo_url: form.get('github_repo_url'),
-          branch_name: form.get('branch_name')?.trim() || null,
-          environment: form.get('environment'),
-          deployment_type: form.get('deployment_type'),
-          monitoring_enabled: form.get('monitoring_enabled') === 'on',
-          security_scan_enabled: form.get('security_scan_enabled') === 'on',
-          gitops_enabled: form.get('gitops_enabled') === 'on',
-          auto_healing_enabled: form.get('auto_healing_enabled') === 'on',
-        }))
-      } else {
-        const payload = new FormData()
-        ;['project_name', 'description', 'branch_name', 'environment', 'deployment_type'].forEach((key) => payload.append(key, form.get(key) || ''))
-        payload.append('upload_type', 'zip')
-        payload.append('monitoring_enabled', form.get('monitoring_enabled') === 'on')
-        payload.append('security_scan_enabled', form.get('security_scan_enabled') === 'on')
-        payload.append('gitops_enabled', form.get('gitops_enabled') === 'on')
-        payload.append('auto_healing_enabled', form.get('auto_healing_enabled') === 'on')
-        payload.append('file', form.get('zip_file'))
-        data = unwrap(await projectAnalyzerApi.uploadProject(payload))
-      }
-      const projectId = data.project?.id
-      localStorage.setItem('opsforge_last_project_id', projectId)
-      void navigate(`/app/projects/${projectId}/analysis`)
+      const { project } = unwrap(await sendProject(source, form, setUploaded))
+      void navigate(`/app/projects/${project.id}/analysis`)
     } catch (error) {
-      setMessage(apiErrorMessage(error, 'Project upload failed'))
-    } finally {
-      setLoading(false)
+      setProblem(apiErrorMessage(error, 'The project could not be uploaded. Check your connection, then try again.'))
+      setUploaded(null)
     }
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="page-title">Upload a project</h1>
-      </div>
-      <Card>
-        <CardHeader title="Project source" description="Upload a ZIP or analyze a GitHub repository without executing project code. File generation options appear after analysis." />
-        <CardContent>
-          <form className="grid gap-5 lg:grid-cols-2" onSubmit={submit}>
-            <label className="space-y-2">
-              <span className="text-sm text-slate-300">Project name</span>
-              <input name="project_name" required className="h-11 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-slate-100 outline-none focus:border-cyan-400" placeholder="payments-api" />
-            </label>
-            <label className="space-y-2">
-              <span className="text-sm text-slate-300">Upload type</span>
-              <select name="upload_type" value={uploadType} onChange={(event) => setUploadType(event.target.value)} className="h-11 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-slate-100 outline-none focus:border-cyan-400">
-                <option value="zip">ZIP</option>
-                <option value="github">GitHub repo</option>
-              </select>
-            </label>
-            <label className="space-y-2 lg:col-span-2">
-              <span className="text-sm text-slate-300">Description</span>
-              <input name="description" className="h-11 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-slate-100 outline-none focus:border-cyan-400" placeholder="Existing application to onboard into OpsForge" />
-            </label>
-            {uploadType === 'zip' ? (
-              <label className="space-y-2 lg:col-span-2">
-                <span className="text-sm text-slate-300">ZIP file</span>
-                <input name="zip_file" required type="file" accept=".zip" className="block w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 file:mr-4 file:rounded-md file:border-0 file:bg-cyan-400 file:px-3 file:py-2 file:text-[var(--forge-ink)]" />
-              </label>
-            ) : (
-              <label className="space-y-2 lg:col-span-2">
-                <span className="text-sm text-slate-300">GitHub repository URL</span>
-                <input name="github_repo_url" required className="h-11 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-slate-100 outline-none focus:border-cyan-400" placeholder="https://github.com/org/repo" />
-              </label>
-            )}
-            <label className="space-y-2">
-              <span className="text-sm text-slate-300">Branch name</span>
-              <input name="branch_name" placeholder="Leave blank to use the repo default branch" className="h-11 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-slate-100 outline-none focus:border-cyan-400" />
-            </label>
-            <label className="space-y-2">
-              <span className="text-sm text-slate-300">Environment</span>
-              <select name="environment" className="h-11 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-slate-100 outline-none focus:border-cyan-400">
-                <option value="dev">dev</option><option value="staging">staging</option><option value="prod">prod</option>
-              </select>
-            </label>
-            <label className="space-y-2">
-              <span className="text-sm text-slate-300">Deployment target</span>
-              <select name="deployment_type" defaultValue="gitops" className="h-11 w-full rounded-md border border-slate-700 bg-slate-950 px-3 text-slate-100 outline-none focus:border-cyan-400">
-                <option value="docker">Docker</option><option value="kubernetes">Kubernetes</option><option value="helm">Helm</option><option value="gitops">GitOps</option>
-              </select>
-            </label>
-            <div className="grid gap-3 sm:grid-cols-2 lg:col-span-2">
-              {['monitoring_enabled', 'security_scan_enabled', 'gitops_enabled', 'auto_healing_enabled'].map((name, index) => (
-                <label key={name} className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-200">
-                  <input name={name} type="checkbox" defaultChecked={index < 3} className="h-4 w-4 accent-cyan-400" />
-                  {['Enable monitoring', 'Include Trivy in generated workflow', 'Enable GitOps', 'Enable auto-healing config'][index]}
-                </label>
-              ))}
-            </div>
-            {message ? <div className="rounded-md border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-100 lg:col-span-2">{message}</div> : null}
-            <div className="flex justify-end lg:col-span-2">
-              <Button type="submit" icon={uploadType === 'zip' ? UploadCloud : GitBranch} loading={loading} disabled={loading}>{loading ? 'Analyzing...' : 'Analyze Project'}</Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+    <div className="mx-auto grid max-w-5xl gap-6">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">Upload a repository</h1>
+          <p className="page-description">OpsForge reads your code to find the stack, without running any of it. Then you choose which files it writes.</p>
+        </div>
+      </header>
+
+      <form className="ruled-panel" onSubmit={submit}>
+        <ModeChoice label="Where is your code?" modes={sources} value={source} onChange={setSource} />
+
+        <div className="grid gap-6 p-5">
+          {source === 'zip'
+            ? <FileDrop name="file" accept=".zip" required label="ZIP file" prompt="Choose a ZIP file or drop it here" hint={`Up to ${MAX_ZIP_MB} MB`} onChoose={chooseFile} />
+            : <RepositoryFields id={id} onAddress={suggest} />}
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Field id={`${id}-name`} label="Project name">
+              <input
+                id={`${id}-name`} name="project_name" required minLength={2} maxLength={120} className="forge-field" placeholder="payments-api"
+                value={name} onChange={(event) => { setName(event.target.value); setNamed(event.target.value !== '') }}
+              />
+            </Field>
+            <Field id={`${id}-description`} label="Description (optional)">
+              <input id={`${id}-description`} name="description" className="forge-field" placeholder="What this project does" />
+            </Field>
+            <SelectField id={`${id}-environment`} name="environment" label="Environment" options={['dev', 'staging', 'prod']} labelFor={environmentLabel} value={settings?.preferences.default_environment || 'dev'} />
+            <SelectField id={`${id}-target`} name="deployment_type" label="Deployment target" options={['docker', 'kubernetes', 'helm', 'gitops']} labelFor={projectTypeLabel} value="gitops" />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Toggle name="monitoring_enabled" label="Monitoring" hint="Loads this project’s metrics, logs and alerts." checked />
+            <Toggle name="security_scan_enabled" label="Security scans" hint="Allows scans on the Security page and adds a scan to the generated workflow." checked />
+          </div>
+          {problem && <Notice tone="error">{problem}</Notice>}
+        </div>
+
+        <div className="form-footer">
+          <output className="text-sm text-slate-400 tabular">{progressText(uploaded)}</output>
+          <Button type="submit" size="lg" icon={FileSearch} loading={busy}>Analyze project</Button>
+        </div>
+      </form>
     </div>
   )
 }

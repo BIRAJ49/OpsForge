@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, apiErrorMessage, unwrap } from '../services/api'
+import { api, clusterErrorMessage, unwrap } from '../services/api'
 
 function summarize(status) {
   return {
@@ -21,7 +21,7 @@ export function useGitOpsApplication(projectId) {
       try {
         result = summarize(unwrap(await api.get(`/projects/${projectId}/gitops/status`)))
       } catch (failure) {
-        result = { error: apiErrorMessage(failure, 'Could not load the GitOps status.') }
+        result = { error: clusterErrorMessage(failure, 'The GitOps status could not be loaded. Try again in a moment.') }
       }
       if (active) setLoaded({ ...result, projectId })
     }

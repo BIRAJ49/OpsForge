@@ -2,6 +2,15 @@ export function isExternalIncident(incident) {
   return incident?.source === 'external_reporter'
 }
 
+const sourceLabels = {
+  external_reporter: 'External reporter, not verified',
+  manual: 'Recorded by hand',
+  prometheus: 'Prometheus alert',
+  kubernetes: 'Kubernetes check',
+  security: 'Security scan',
+}
+
 export function incidentSourceLabel(incident) {
-  return isExternalIncident(incident) ? 'External · self-reported' : incident?.source || 'Not reported'
+  const source = incident?.source
+  return sourceLabels[source] || source || 'Not recorded'
 }

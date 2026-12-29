@@ -1,27 +1,34 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, CircleUserRound, GitFork, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, UploadCloud, X } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { adminNavItems, canAccess, navigationPath, userNavGroups } from '../../config/navigation'
+import { adminNavItems, canAccess, isInSection, navigationPath, userNavGroups } from '../../config/navigation'
+import { initials } from '../../utils/people'
 import { Button, ButtonLink } from '../ui/Button'
+import { closeOutside } from '../ui/closeOutside'
 import { Brand } from './AppNav'
 import { WorkspaceCommandMenu } from './WorkspaceCommandMenu'
 
 const adminGroups = [['Platform', adminNavItems]]
 
-function NavGroups({ admin, role, onNavigate, indicator }) {
+function NavGroups({ admin, role, onNavigate }) {
   const pathname = navigationPath(useLocation().pathname)
+  const nav = useRef(null)
+
+  // On a low screen the list scrolls. The open page must not hide below its edge.
+  useEffect(() => {
+    nav.current.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+  }, [pathname])
+
   const groups = (admin ? adminGroups : userNavGroups)
     .map(([label, items]) => [label, items.filter(({ minRole }) => canAccess(role, minRole))])
     .filter(([, items]) => items.length)
   return (
-    <nav className="workspace-navigation custom-scrollbar" aria-label={admin ? 'Admin navigation' : 'Workspace navigation'}>
+    <nav ref={nav} className="workspace-navigation choice-group custom-scrollbar" aria-label={admin ? 'Admin navigation' : 'Workspace navigation'}>
       {groups.map(([label, items]) => (
         <div className="workspace-nav-group" key={label}>
           <p>{label}</p>
           {items.map(({ name, path, icon: Icon }) => {
-            const active = pathname === path || pathname.startsWith(`${path}/`) ||
-              (path === '/app/projects' && pathname.startsWith('/result/'))
+            const active = isInSection(pathname, path)
             return (
               <Link
                 key={path}
@@ -32,7 +39,6 @@ function NavGroups({ admin, role, onNavigate, indicator }) {
                 className={`workspace-nav-link${active ? ' is-current' : ''}`}
                 aria-current={active ? 'page' : undefined}
               >
-                {active && <motion.span className="workspace-nav-indicator" layoutId={indicator} transition={{ duration: 0.18, ease: [0.22, 0.8, 0.3, 1] }} />}
                 <Icon size={17} strokeWidth={1.9} aria-hidden="true" />
                 <span>{name}</span>
               </Link>
@@ -44,7 +50,7 @@ function NavGroups({ admin, role, onNavigate, indicator }) {
   )
 }
 
-function SidebarContent({ admin, user, onNavigate, indicator }) {
+function SidebarContent({ admin, user, onNavigate }) {
   const pathname = navigationPath(useLocation().pathname)
   const viewingProfile = pathname === '/profile'
   const profileLink = (
@@ -54,7 +60,7 @@ function SidebarContent({ admin, user, onNavigate, indicator }) {
       className={`workspace-account${viewingProfile ? ' is-current' : ''}`}
       aria-current={viewingProfile ? 'page' : undefined}
     >
-      <span className="workspace-avatar" aria-hidden="true">{(user.name || user.email || 'O').slice(0, 1).toUpperCase()}</span>
+      <span className="workspace-avatar" aria-hidden="true">{initials(user)}</span>
       <span><strong>{user.name || 'My account'}</strong><small>Account profile</small></span>
       <ChevronRight size={16} aria-hidden="true" />
     </Link>
@@ -62,14 +68,14 @@ function SidebarContent({ admin, user, onNavigate, indicator }) {
 
   return (
     <>
-      <div className="workspace-brand"><Brand landing /></div>
+      <div className="workspace-brand"><Brand /></div>
       {admin && (
         <div className="workspace-context">
           <strong>Admin console</strong>
           <small>Platform management</small>
         </div>
       )}
-      <NavGroups admin={admin} role={user.role} onNavigate={onNavigate} indicator={indicator} />
+      <NavGroups admin={admin} role={user.role} onNavigate={onNavigate} />
       <div className="workspace-sidebar-footer">{profileLink}</div>
     </>
   )
@@ -90,16 +96,40 @@ function getCommandItems(role) {
 
 const standalonePages = {
   '/profile': 'Profile',
-  '/app/connect-github': 'Connect GitHub',
-  '/app/upload-project': 'Upload project',
+  '/app/connect-github': 'GitHub connection',
+  '/app/upload-project': 'Upload repository',
 }
 
+/* These pages have the button themselves, or are where it leads. */
+const pagesWithOwnStart = new Set(['/dashboard', '/app/projects', '/generate'])
+
 function getWorkspacePage(admin, pathname) {
-  const items = admin ? adminNavItems : userNavGroups.flatMap(([, group]) => group)
-  const direct = items.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`))
-  if (direct) return direct.name
   if (pathname.startsWith('/result/')) return 'Project result'
-  return standalonePages[pathname] || 'Overview'
+  const items = admin ? adminNavItems : userNavGroups.flatMap(([, group]) => group)
+  const entry = items.find(({ path }) => isInSection(pathname, path))
+  return entry?.name || standalonePages[pathname] || 'Overview'
+}
+
+/* The account menu also closes on Escape, on a click beside it and when the focus moves on. */
+function useMenuDismissal(menu) {
+  useEffect(() => {
+    function onOutside(event) {
+      if (menu.current?.open && !menu.current.contains(event.target)) menu.current.open = false
+    }
+    function onEscape(event) {
+      if (event.key !== 'Escape' || !menu.current?.open) return
+      menu.current.open = false
+      menu.current.querySelector('summary').focus()
+    }
+    document.addEventListener('pointerdown', onOutside)
+    document.addEventListener('focusin', onOutside)
+    document.addEventListener('keydown', onEscape)
+    return () => {
+      document.removeEventListener('pointerdown', onOutside)
+      document.removeEventListener('focusin', onOutside)
+      document.removeEventListener('keydown', onEscape)
+    }
+  }, [menu])
 }
 
 export function WorkspaceLayout({ user, onLogout, children }) {
@@ -110,6 +140,7 @@ export function WorkspaceLayout({ user, onLogout, children }) {
   const account = useRef(null)
   const commandItems = getCommandItems(user.role)
   const page = getWorkspacePage(admin, pathname)
+  useMenuDismissal(account)
 
   useEffect(() => {
     drawer.current?.close()
@@ -128,12 +159,12 @@ export function WorkspaceLayout({ user, onLogout, children }) {
   return (
     <div className={`workspace-shell ${admin ? 'workspace-admin' : 'workspace-user'}${compact ? ' is-compact' : ''}`}>
       <aside className="workspace-sidebar">
-        <SidebarContent admin={admin} user={user} indicator="desktop-nav" />
+        <SidebarContent admin={admin} user={user} />
       </aside>
-      <dialog className="workspace-drawer" ref={drawer} aria-label="Workspace menu">
+      <dialog className="workspace-drawer" ref={drawer} aria-label="Workspace menu" {...closeOutside()}>
         <div className="workspace-drawer-content">
           <Button size="icon" className="workspace-drawer-close" variant="ghost" type="button" onClick={() => drawer.current?.close()} aria-label="Close navigation" icon={X} />
-          <SidebarContent admin={admin} user={user} indicator="mobile-nav" onNavigate={() => drawer.current?.close()} />
+          <SidebarContent admin={admin} user={user} onNavigate={() => drawer.current?.close()} />
         </div>
       </dialog>
       <div className="workspace-main">
@@ -147,9 +178,9 @@ export function WorkspaceLayout({ user, onLogout, children }) {
           </nav>
           <div className="workspace-topbar-actions">
             <WorkspaceCommandMenu items={commandItems} />
-            {!admin && pathname !== '/dashboard' && <ButtonLink to="/generate" size="sm" icon={Plus} className="workspace-new-project">New project</ButtonLink>}
+            {!admin && !pagesWithOwnStart.has(pathname) && <ButtonLink to="/generate" size="sm" icon={Plus} className="workspace-new-project">New project</ButtonLink>}
             <details ref={account} className="workspace-account-menu">
-              <summary aria-label="Account menu"><span className="workspace-avatar" aria-hidden="true">{(user.name || user.email || 'O').slice(0, 1).toUpperCase()}</span><ChevronDown size={14} aria-hidden="true" /></summary>
+              <summary><span className="workspace-avatar" aria-hidden="true">{initials(user)}</span><ChevronDown size={14} aria-hidden="true" /><span className="sr-only">Account menu</span></summary>
               <div>
                 <Link to="/profile" onClick={() => { account.current.open = false }}><CircleUserRound size={17} aria-hidden="true" /> Profile</Link>
                 <Link to="/app/connect-github" onClick={() => { account.current.open = false }}><GitFork size={17} aria-hidden="true" /> Connect GitHub</Link>

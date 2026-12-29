@@ -1,60 +1,25 @@
-.project-card-footer {
-  container: project-actions / inline-size;
-}
+.project-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
 
-.project-card-actions {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(max-content, 1fr);
-  gap: .25rem;
-}
+/* The whole card is no link, because it holds other buttons; the name is large enough to hit. */
+.project-card-name { display: inline-block; padding-block: .3rem; text-decoration: underline transparent; text-underline-offset: 4px; }
+.project-card-name:hover { color: var(--forge-accent); text-decoration-color: currentColor; }
+.project-card-tools { display: flex; flex: none; margin-right: -.5rem; }
+.project-card-tools .forge-button { color: var(--forge-muted); }
+.project-card-tools .forge-button:hover { color: var(--forge-text); }
 
-.project-card-actions .forge-button {
-  padding-inline: .25rem;
-  font-size: clamp(.75rem, 4cqi, .875rem);
-  white-space: nowrap;
-}
+.project-card-facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem 1rem; font-size: .875rem; }
+.project-card-facts > div { min-width: 0; }
+.project-card-facts > div:first-child { flex-basis: 100%; }
+.project-card-facts dt { color: var(--forge-muted); }
+.project-card-facts dd { margin-top: .15rem; color: var(--forge-text); overflow-wrap: anywhere; }
 
-.project-card-actions .forge-button-icon {
-  display: none;
-}
+.project-card-footer { container: project-actions / inline-size; }
+.project-card-actions { display: grid; min-width: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; }
+.project-card-actions .forge-button { padding-inline: .25rem; }
 
-.project-card-actions .forge-button[aria-busy="true"] {
-  color: transparent;
-}
-
-.project-card-actions .forge-button-spinner {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  color: var(--button-text);
-  translate: -50% -50%;
-}
-
-@container project-actions (min-width: 22rem) {
-  .project-card-actions {
-    gap: .375rem;
-  }
-
-  .project-card-actions .forge-button {
-    padding-inline: .5rem;
-  }
-}
-
-@container project-actions (min-width: 29rem) {
-  .project-card-actions .forge-button {
-    gap: .375rem;
-  }
-
-  .project-card-actions .forge-button-icon {
-    display: block;
-  }
-
-  .project-card-actions .forge-button[aria-busy="true"] {
-    color: var(--button-text);
-  }
-
-  .project-card-actions .forge-button-spinner {
-    position: static;
-    translate: none;
-  }
+/* Too narrow for icons: the words stay, and a spinner takes their place. */
+@container project-actions (max-width: 21.99rem) {
+  .project-card-actions .forge-button-icon { display: none; }
+  .project-card-actions .forge-button[aria-busy="true"] { color: transparent; }
+  .project-card-actions .forge-button-spinner { position: absolute; inset: 50% auto auto 50%; color: var(--button-text); translate: -50% -50%; }
 }

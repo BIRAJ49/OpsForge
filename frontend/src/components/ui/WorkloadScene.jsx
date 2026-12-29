@@ -43,5 +43,5 @@ export function PodGrid({ pods, selected, onSelect }) {
 }
 
 export default function WorkloadScene({ pods, selected, onSelect }) {
-  return <Canvas orthographic frameloop="demand" dpr={[1, 1.5]} camera={{ position: [8, 11, 10], zoom: 35, near: 0.1, far: 100 }} gl={{ antialias: true, powerPreference: 'low-power' }} fallback={<p className="workload-empty">WebGL unavailable. Use the 2D inventory or pod table.</p>}><PodGrid pods={pods} selected={selected} onSelect={onSelect} /></Canvas>
+  return <Canvas orthographic frameloop="demand" dpr={[1, 1.5]} camera={{ position: [8, 11, 10], zoom: 35, near: 0.1, far: 100 }} gl={{ antialias: true, powerPreference: 'low-power' }} fallback={<p className="workload-empty">This browser cannot show the 3D view. The pods below work without it.</p>}><PodGrid pods={pods} selected={selected} onSelect={onSelect} /></Canvas>
 }

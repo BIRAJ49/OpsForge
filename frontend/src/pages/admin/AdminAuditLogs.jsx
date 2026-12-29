@@ -1,62 +1,53 @@
-import { useEffect, useState } from 'react'
-import { Badge } from '../../components/ui/Badge'
+import { PanelError } from '../../components/ui/PanelState'
+import { Email } from '../../components/ui/Person'
+import { StatusBadge } from '../../components/ui/StatusBadge'
 import { Table } from '../../components/ui/Table'
-import { api, apiErrorMessage, unwrap } from '../../services/api'
-import { absoluteTime } from '../../utils/format'
+import { Time } from '../../components/ui/Time'
+import { useLoad } from '../../hooks/useLoad'
+import { api, unwrap } from '../../services/api'
+import { withPeople } from '../../utils/people'
+import { statusLabel } from '../../utils/status'
 
-const resultTone = { success: 'green', succeeded: 'green', failure: 'rose', failed: 'rose', error: 'rose', denied: 'amber' }
+async function loadEvents() {
+  const [{ records, people }, projects] = await Promise.all([
+    withPeople(api.get('/admin/audit-logs').then(unwrap)),
+    api.get('/admin/projects').then(unwrap).catch(() => []),
+  ])
+  return { events: records, people, projects: new Map(projects.map((project) => [project.id, project.name])) }
+}
+
+/** What an event was about: "Project links", or "Incident 12" for things without a name. */
+function targetOf({ resource_type: type, resource_id: id }, { people, projects }) {
+  if (!type) return 'Not recorded'
+  const names = { user: people.get(Number(id))?.email, project: projects.get(Number(id)) }
+  return `${statusLabel(type)} ${names[type] || id || ''}`.trim()
+}
+
+function eventColumns(names) {
+  return [
+    { key: 'time', header: 'Time', render: (event) => <span className="tabular whitespace-nowrap"><Time value={event.created_at} seconds /></span> },
+    { key: 'actor', header: 'Who', render: (event) => <span className="font-medium wrap-anywhere text-white"><Email>{event.user_id ? names.people.get(event.user_id)?.email || `User ${event.user_id}` : 'System'}</Email></span> },
+    { key: 'action', header: 'Action' },
+    { key: 'target', header: 'Target', render: (event) => <span className="wrap-anywhere"><Email>{targetOf(event, names)}</Email></span> },
+    { key: 'result', header: 'Result', render: (event) => <StatusBadge status={event.status} /> },
+    { key: 'ip', header: 'IP address', render: (event) => <span className="font-mono text-[0.8125rem] whitespace-nowrap">{event.ip_address || 'Unknown'}</span> },
+  ]
+}
 
 export default function AdminAuditLogs() {
-  const [logs, setLogs] = useState([])
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    async function loadLogs() {
-      try {
-        const data = unwrap(await api.get('/admin/audit-logs'))
-        setLogs(data.map((log, index) => ({
-          id: log.id ?? `${log.created_at}-${index}`,
-          time: absoluteTime(log.created_at),
-          actor: log.user_id ? `User ${log.user_id}` : 'System',
-          action: log.action,
-          target: `${log.resource_type || 'resource'} ${log.resource_id || ''}`.trim(),
-          result: log.status,
-          ip: log.ip_address || 'Unknown',
-        })))
-      } catch (error) {
-        setMessage(apiErrorMessage(error, 'Audit logs could not be loaded. Check that the API is running, then reload.'))
-      } finally {
-        setLoading(false)
-      }
-    }
-    void loadLogs()
-  }, [])
+  const { data, loading, problem, retry } = useLoad(loadEvents, 'The audit logs could not be loaded. Check your connection, then try again.')
 
   return (
-    <div className="grid gap-6">
+    <div className="dashboard">
       <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">Audit logs</h1>
-          <p className="page-description">Sensitive actions across the platform: logins, user changes, GitHub connections, GitOps rollouts, scans and healing actions.</p>
+          <p className="page-description">Logins, account changes, connections, rollouts, scans and healing actions. The latest 500 are listed.</p>
         </div>
       </header>
-      {message ? <p role="status" className="rounded-md border border-amber-400/40 bg-amber-400/8 p-3 text-sm text-amber-200">{message}</p> : null}
-      <Table
-        label="Audit events"
-        columns={[
-          { key: 'time', header: 'Time', render: (row) => <span className="tabular">{row.time}</span> },
-          { key: 'actor', header: 'Actor', render: (row) => <span className="font-medium text-white">{row.actor}</span> },
-          { key: 'action', header: 'Action', render: (row) => <span className="font-mono text-[0.8125rem]">{row.action}</span> },
-          { key: 'target', header: 'Target' },
-          { key: 'result', header: 'Result', render: (row) => <Badge tone={resultTone[String(row.result).toLowerCase()] || 'slate'}>{row.result}</Badge> },
-          { key: 'ip', header: 'IP address', render: (row) => <span className="font-mono text-[0.8125rem]">{row.ip}</span> },
-        ]}
-        data={logs}
-        loading={loading}
-        loadingLabel="Loading audit events…"
-        emptyMessage="No audit events yet."
-      />
+      {problem
+        ? <PanelError onRetry={retry}>{problem}</PanelError>
+        : <Table label="Audit events" columns={eventColumns(data)} data={data?.events} loading={loading} loadingLabel="Loading audit events…" emptyMessage="No events yet." />}
     </div>
   )
 }

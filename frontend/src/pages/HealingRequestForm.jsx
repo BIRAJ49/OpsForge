@@ -1,10 +1,14 @@
 import { Wrench } from 'lucide-react'
 import { useId, useState } from 'react'
 import { ApplicationProblem, ProjectSelect, RadioGroup, WorkloadFields } from '../components/WorkloadFields'
+import { githubProblem } from '../components/githubProblem'
 import { Button } from '../components/ui/Button'
+import { confirmAction } from '../components/ui/confirm'
 import { Field } from '../components/ui/Field'
+import { Notice } from '../components/ui/Notice'
 import { useGitOpsApplication } from '../hooks/useGitOpsApplication'
-import { api, apiErrorMessage, unwrap } from '../services/api'
+import { api, clusterErrorMessage, unwrap } from '../services/api'
+import { absoluteTime } from '../utils/format'
 import { applicationProblem } from '../utils/gitops'
 
 const RESTART = 'restart deployment'
@@ -18,7 +22,7 @@ const effects = {
 }
 
 function versionLabel({ revision, deployedAt }) {
-  return `${revision.slice(0, 12)}, synced ${new Date(deployedAt).toLocaleString()}`
+  return `${revision.slice(0, 12)}, deployed ${absoluteTime(deployedAt)}`
 }
 
 function VersionField({ id, versions }) {
@@ -31,9 +35,12 @@ function VersionField({ id, versions }) {
   )
 }
 
-function confirmRollback(preview) {
-  const files = preview.changes.map(item => `${item.change}: ${item.path}`).join('\n')
-  return window.confirm(`Restoring ${preview.revision.slice(0, 12)} changes these files:\n${files}\nRequest this rollback?`)
+const listed = 6
+
+function confirmRollback({ revision, changes }) {
+  const files = changes.slice(0, listed).map(({ path }) => path).join(', ')
+  const others = changes.length > listed ? ` and ${changes.length - listed} more` : ''
+  return confirmAction({ title: `Roll back to ${revision.slice(0, 12)}?`, text: `This version changes ${files}${others}.`, action: 'Request rollback' })
 }
 
 /** Pin a Git change to the state that was reviewed; null when the reviewer declines. */
@@ -45,7 +52,7 @@ async function reviewedParameters(projectId, kind, values) {
     return { workload, replicas: Number(values.get('replicas')), expected_head: status.current_revision }
   }
   const preview = unwrap(await api.get(`/projects/${projectId}/gitops/rollback-preview`, { params: { revision: values.get('revision') } }))
-  if (!confirmRollback(preview)) return null
+  if (!await confirmRollback(preview)) return null
   return { revision: preview.revision, expected_head: preview.head, expected_path: preview.path, expected_repo: preview.repository, expected_branch: preview.branch }
 }
 
@@ -67,7 +74,7 @@ export default function HealingRequestForm({ projects, onCreated }) {
       const parameters = await reviewedParameters(projectId, kind, values)
       if (parameters) onCreated(unwrap(await api.post('/healing/actions', { project_id: Number(projectId), action_type: kind, parameters })))
     } catch (failure) {
-      setError(apiErrorMessage(failure, 'Could not request this action.'))
+      setError(githubProblem(failure, 'The action could not be requested. Try again in a moment.', clusterErrorMessage))
     } finally {
       setBusy(false)
     }
@@ -85,10 +92,10 @@ export default function HealingRequestForm({ projects, onCreated }) {
       {!problem && (kind === ROLLBACK
         ? <VersionField id={id} versions={application.versions} />
         : <WorkloadFields id={id} workloads={application.workloads} withReplicas={kind === SCALE} />)}
-      {problem && <ApplicationProblem application={application} problem={problem} />}
-      {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+      {problem && <ApplicationProblem application={application} problem={problem} projectId={projectId} />}
+      {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-md text-xs text-slate-400">{effects[kind]} Nothing happens until the request is executed.</p>
+        <p className="max-w-md text-sm text-slate-400">{effects[kind]} Nothing happens until the request is executed.</p>
         <Button type="submit" icon={Wrench} loading={busy} disabled={Boolean(problem)}>Request action</Button>
       </div>
     </form>

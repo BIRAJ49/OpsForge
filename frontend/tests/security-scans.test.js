@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 
-import { MotionGlobalConfig } from 'framer-motion'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
@@ -39,7 +38,6 @@ describe('security scans', () => {
   let container, root, post, scans, projects, available, detail
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    MotionGlobalConfig.skipAnimations = true
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
@@ -59,7 +57,6 @@ describe('security scans', () => {
     container.remove()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
-    MotionGlobalConfig.skipAnimations = false
   })
   const button = text => [...container.querySelectorAll('button')].find(node => node.textContent.trim() === text)
   const click = text => act(async () => button(text).click())
@@ -90,6 +87,7 @@ describe('security scans', () => {
     expect(text).toContain('Container images')
     expect(text).toContain('Project 99')
     expect(text).toContain('older-type')
+    expect(text).toContain('Not recorded')
     expect(text).toContain('Not known')
     expect(text).toContain('1 finding')
     expect(container.querySelector('a[href="/app/opsmind?project=7&source=security"]')).not.toBeNull()
@@ -101,7 +99,7 @@ describe('security scans', () => {
     await click('View findings')
     expect(api.get).toHaveBeenCalledWith('/security/scans/1')
     const items = [...container.querySelectorAll('dialog li')].map(node => node.textContent)
-    expect(items.map(text => /^(critical|high|medium|low|unknown)/.exec(text)[0])).toEqual(['critical', 'high', 'medium', 'low', 'unknown', 'unknown'])
+    expect(items.map(text => /^(Critical|High|Medium|Low|Unknown)/.exec(text)[0])).toEqual(['Critical', 'High', 'Medium', 'Low', 'Unknown', 'Unknown'])
     expect(items[0]).toContain('AWS Access Key ID')
     expect(items[0]).toContain('src/settings.py, line 2')
     expect(items[0]).toContain('Revoke this credential')
@@ -142,7 +140,13 @@ describe('security scans', () => {
     detail = async () => { throw refused('NOT_FOUND') }
     await open()
     await click('View findings')
-    expect(container.querySelector('[role="alert"]').textContent).toBe('Resource not found.')
+    expect(container.querySelector('[role="alert"]').textContent).toBe('This does not exist any more, or it belongs to another account.')
+    detail = async () => { throw new Error('private detail') }
+    await click('Retry')
+    expect(container.querySelector('[role="alert"]').textContent).toBe('The findings could not be loaded. Check your connection, then try again.')
+    detail = async () => response(scan(1, { result_json: report }))
+    await click('Retry')
+    expect(container.querySelectorAll('dialog li')).toHaveLength(6)
   })
 
   it.each([[0, 'no findings'], [1, '1 finding'], [3, '3 findings']])('scans the linked repository and adds the result (%i)', async (count, text) => {
@@ -173,7 +177,9 @@ describe('security scans', () => {
     const [url, form] = post.mock.calls[0]
     expect(url).toBe('/security/scan/project/8?scan_type=secrets')
     expect(form.get('archive').name).toBe('blog.zip')
-    expect(container.textContent).toContain('Secrets: the scan did not finish.')
+    expect(container.querySelector('.notice').textContent).toBe('Secrets: the scan did not finish. Open it for details.')
+    await act(async () => container.querySelector('[aria-label="Dismiss"]').click())
+    expect(container.querySelector('.notice')).toBeNull()
   })
 
   it('keeps the form open and says why a scan was refused', async () => {
@@ -204,15 +210,26 @@ describe('security scans', () => {
     await open()
     expect(button('Run a scan')).toBeUndefined()
     expect(container.textContent).toContain('this server has no scanner')
-    expect(container.textContent).toContain('No scans recorded.')
+    expect(container.textContent).toContain('Nothing scanned yet.')
+    expect(container.textContent).not.toContain('Run a scan to find')
   })
 
   it('shows no numbers when the scans cannot be loaded', async () => {
     api.get.mockRejectedValue(new Error('private detail'))
     await open()
-    expect(metrics()).toEqual(['—', '—', '—', '—'])
-    expect(container.textContent).toContain('Could not load security scans.')
-    expect(container.textContent).toContain('Scan results are not available.')
+    expect(metrics()).toEqual([])
+    expect(container.querySelector('table')).toBeNull()
+    expect(container.querySelector('[role="alert"]').textContent).toBe('The scans could not be loaded. Check your connection, then try again.')
     expect(container.textContent).not.toContain('private detail')
+  })
+
+  it('says how to start without scans or projects', async () => {
+    await open()
+    expect(container.textContent).toContain('Nothing scanned yet. Run a scan to find vulnerable packages, leaked secrets and unsafe settings.')
+    expect(metrics()).toEqual([])
+    projects = []
+    await act(async () => root.render(createElement(MemoryRouter, { key: 'new' }, createElement(Security))))
+    expect(container.querySelector('a[href="/generate"]').textContent).toBe('New project')
+    expect(button('Run a scan')).toBeUndefined()
   })
 })

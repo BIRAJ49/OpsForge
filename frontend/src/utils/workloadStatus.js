@@ -1,4 +1,5 @@
-export const POD_COLORS = { healthy: '#18805c', warning: '#bf7c18', failed: '#c34348', unknown: '#748da3' }
+/* The status colours of the theme, as values because the 3D view cannot read CSS variables. */
+export const POD_COLORS = { healthy: '#8ce0b8', warning: '#f4cd82', failed: '#ffa0ad', unknown: '#92949d' }
 
 export function podTone(status) {
   const value = String(status || '').toLowerCase()

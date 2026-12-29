@@ -43,11 +43,11 @@ export function WorkloadFields({ id, workloads, withReplicas }) {
   )
 }
 
-export function ApplicationProblem({ application, problem }) {
+export function ApplicationProblem({ application, problem, projectId }) {
   return (
     <output className="text-sm text-amber-200">
       {problem}
-      {application?.registered === false && <> <Link className="underline" to="/app/gitops">Open GitOps</Link></>}
+      {application?.registered === false && <> <Link className="text-link" to={`/app/gitops?project=${projectId}`}>Open GitOps</Link></>}
     </output>
   )
 }

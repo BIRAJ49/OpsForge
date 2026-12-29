@@ -6,7 +6,7 @@ const actions = new Map([
 
 export function summarizeTerraformPlan(document) {
   if (!document || !/^1\.\d{1,3}$/.test(document.format_version || '') ||
-      !/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$/.test(document.terraform_version || '') ||
+      !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(document.terraform_version || '') ||
       !Array.isArray(document.resource_changes) || document.resource_changes.length > 1000 || document.errored) {
     throw new Error('Unsupported or failed Terraform plan')
   }
@@ -25,8 +25,3 @@ export function summarizeTerraformPlan(document) {
     changes: [...grouped.values()],
   }
 }
-
-export const regions = [
-  'us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'eu-west-1', 'eu-west-2',
-  'eu-central-1', 'eu-north-1', 'ap-south-1', 'ap-southeast-1', 'ap-southeast-2', 'ap-northeast-1',
-]

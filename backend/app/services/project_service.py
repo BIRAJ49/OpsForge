@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.project import Project
+from app.models.project_analysis import ProjectAnalysis
 from app.models.user import User, UserRole
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.utils.file_builder import normalize_project_name
@@ -34,6 +35,13 @@ def list_projects(db: Session, user: User) -> list[Project]:
     if user.role != UserRole.ADMIN:
         stmt = stmt.where(Project.owner_id == user.id)
     return list(db.scalars(stmt))
+
+
+def analyzed_project_ids(db: Session, projects: list[Project]) -> set[int]:
+    """The projects that came from a repository and therefore have an analysis."""
+    ids = [project.id for project in projects]
+    stmt = select(ProjectAnalysis.project_id).where(ProjectAnalysis.project_id.in_(ids))
+    return set(db.scalars(stmt.distinct()))
 
 
 def update_project(db: Session, project: Project, payload: ProjectUpdate) -> Project:

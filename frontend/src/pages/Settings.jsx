@@ -1,142 +1,141 @@
-import { useEffect, useState } from 'react'
-import { GitBranch, Save } from 'lucide-react'
+import { Save } from 'lucide-react'
+import { useId, useState } from 'react'
 import { Button, ButtonLink } from '../components/ui/Button'
-import { Card, CardHeader, CardContent } from '../components/ui/Card'
+import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import { Field } from '../components/ui/Field'
+import { Notice } from '../components/ui/Notice'
+import { PanelError, PanelLoading } from '../components/ui/PanelState'
+import { useLoad } from '../hooks/useLoad'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { awsRegions, environments } from '../utils/workspacePreferences'
 
-function IntegrationStatus({ label, description, children }) {
-  return <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 py-3 last:border-0">
-    <div><p className="font-medium text-slate-100">{label}</p><p className="text-sm text-slate-400">{description}</p></div>
-    {children}
-  </div>
+const SETTINGS = '/users/me/settings'
+const loadSettings = () => api.get(SETTINGS).then(unwrap)
+
+function AccountForm({ data, onSave }) {
+  const id = useId()
+  const [busy, setBusy] = useState(false)
+  const { profile, preferences } = data
+
+  async function submit(event) {
+    event.preventDefault()
+    if (busy) return
+    const form = new FormData(event.currentTarget)
+    setBusy(true)
+    await onSave({
+      name: form.get('name').trim(),
+      preferences: { ...preferences, default_environment: form.get('environment'), default_aws_region: form.get('region') },
+    })
+    setBusy(false)
+  }
+
+  return (
+    <Card>
+      <CardHeader title="Account and defaults" />
+      <CardContent>
+        <form className="grid gap-5" onSubmit={(event) => { void submit(event) }}>
+          <div className="grid items-start gap-5 md:grid-cols-2">
+            <Field id={`${id}-name`} label="Full name">
+              <input id={`${id}-name`} name="name" className="forge-field" autoComplete="name" required maxLength={120} defaultValue={profile.name} />
+            </Field>
+            <Field id={`${id}-email`} label="Email address" hint="You log in with it, so it cannot be changed here.">
+              <input id={`${id}-email`} className="forge-field" readOnly aria-describedby={`${id}-email-hint`} value={profile.email} />
+            </Field>
+            <Field id={`${id}-environment`} label="Default environment" hint="Preselected when you create a project.">
+              <select id={`${id}-environment`} name="environment" className="forge-field" aria-describedby={`${id}-environment-hint`} defaultValue={preferences.default_environment}>
+                {environments.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </Field>
+            <Field id={`${id}-region`} label="Default AWS region" hint="Preselected when you connect an AWS role.">
+              <select id={`${id}-region`} name="region" className="forge-field" aria-describedby={`${id}-region-hint`} defaultValue={preferences.default_aws_region}>
+                {awsRegions.map((region) => <option key={region}>{region}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" icon={Save} loading={busy}>Save changes</Button>
+            <ButtonLink variant="ghost" to="/forgot-password">Reset password</ButtonLink>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  )
 }
 
-function ProfileSettings({ data, busy, onChange, onSave }) {
-  const preferences = data.preferences
-  return <Card>
-    <CardHeader title="Account and preferences" description="Applied to your own workspace and new projects." />
-    <CardContent>
-      <form className="grid gap-4" onSubmit={onSave}>
-        <div className="grid gap-4 md:grid-cols-2">
-          <label className="grid gap-1">Full name<input className="forge-field" required maxLength={120} value={data.profile.name} onChange={event => onChange('name', event.target.value)} /></label>
-          <label className="grid gap-1">Verified email<input className="forge-field" value={data.profile.email} readOnly /></label>
-          <label className="grid gap-1">Workspace name<input className="forge-field" required maxLength={120} value={preferences.workspace_name} onChange={event => onChange('workspace_name', event.target.value)} /></label>
-          <label className="grid gap-1">Default project environment<select className="forge-field" value={preferences.default_environment} onChange={event => onChange('default_environment', event.target.value)}>
-            {environments.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select></label>
-          <label className="grid gap-1">Default AWS region<select className="forge-field" value={preferences.default_aws_region} onChange={event => onChange('default_aws_region', event.target.value)}>
-            {awsRegions.map(region => <option key={region}>{region}</option>)}
-          </select></label>
-        </div>
-        <div className="page-actions justify-start">
-          <Button type="submit" icon={Save} loading={busy}>Save changes</Button>
-          <ButtonLink variant="secondary" to="/forgot-password">Reset password</ButtonLink>
-        </div>
-      </form>
-    </CardContent>
-  </Card>
+function Connection({ name, text, children }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4">
+      <div className="min-w-0 flex-1 basis-72">
+        <h3 className="text-sm font-semibold text-slate-100">{name}</h3>
+        <p className="mt-0.5 text-sm text-slate-400">{text}</p>
+      </div>
+      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+    </li>
+  )
 }
 
-function Integrations({ data, onConnect, onDisconnect }) {
-  const { services, github_connected: connected, github_oauth_available: oauth } = data
-  return <Card>
-    <CardHeader title="Integrations" description="Connect supported accounts. Platform credentials are managed by the operator, not editable here." />
-    <CardContent>
-      <IntegrationStatus label="GitHub and GHCR" description={connected ? 'Account connected for repository and package workflows.' : 'Connect your GitHub account to publish generated files.'}>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" icon={GitBranch} disabled={!oauth} onClick={onConnect}>{connected ? 'Reconnect GitHub' : 'Connect GitHub'}</Button>
-          {connected && <Button type="button" variant="secondary" onClick={onDisconnect}>Disconnect GitHub</Button>}
-        </div>
-        {!oauth && <p className="text-sm text-amber-200">GitHub OAuth is not configured by the operator.</p>}
-      </IntegrationStatus>
-      <IntegrationStatus label="Kubernetes and Argo CD" description={services.managed_kubernetes ? 'Managed cluster mode is configured; verify live health on the project pages.' : 'Managed cluster integration unavailable.'}>
-        <ButtonLink variant="secondary" to="/app/gitops">GitOps</ButtonLink>
-        <ButtonLink variant="secondary" to="/app/monitoring">Project connections</ButtonLink>
-      </IntegrationStatus>
-      <IntegrationStatus label="AWS infrastructure" description="Inspect your account resources and reviewed Terraform plans. This does not grant OpsForge write access.">
-        <ButtonLink variant="secondary" to="/app/infrastructure">Infrastructure</ButtonLink>
-      </IntegrationStatus>
-      <IntegrationStatus label="AI providers" description={services.opsmind_configured ? 'OpsMind model configured by the operator.' : 'OpsMind model not configured.'}>
-        <ButtonLink variant="secondary" to="/app/opsmind">OpsMind</ButtonLink>
-        <span className="text-sm text-slate-400">Generation AI: {services.generation_ai_enabled ? 'enabled' : 'disabled'}</span>
-      </IntegrationStatus>
-      <IntegrationStatus label="Notifications" description="Incident history is available in-app. Slack, email incident delivery, and PagerDuty are not configured integrations.">
-        <ButtonLink variant="secondary" to="/app/incidents">Incidents</ButtonLink>
-      </IntegrationStatus>
-    </CardContent>
-  </Card>
+function gitHubText(connected, available) {
+  if (connected) return 'Connected. OpsForge can import your repositories and push files to them.'
+  return available
+    ? 'Not connected. Private repositories and pushing files need it.'
+    : 'Accounts cannot be connected on this server. Importing public repositories works without it.'
+}
+
+function Connections({ data }) {
+  const { services, github_connected: connected, github_oauth_available: available } = data
+  return (
+    <Card>
+      <CardHeader title="Connections" description="What your workspace can reach from this server." />
+      <ul className="divide-y divide-slate-800">
+        <Connection name="GitHub" text={gitHubText(connected, available)}>
+          {(connected || available) && <ButtonLink size="sm" variant={connected ? 'secondary' : 'primary'} to="/app/connect-github" state={{ from: '/app/settings' }}>{connected ? 'Manage' : 'Connect GitHub'}</ButtonLink>}
+        </Connection>
+        <Connection name="Kubernetes and Argo CD" text={services.managed_kubernetes ? 'This server deploys your projects from Git. A cluster of your own can send its metrics and logs.' : 'This server has no cluster. A cluster of your own can send its metrics and logs.'}>
+          {services.managed_kubernetes && <ButtonLink size="sm" variant="secondary" to="/app/gitops">Open GitOps</ButtonLink>}
+          <ButtonLink size="sm" variant="secondary" to="/app/monitoring">Open Monitoring</ButtonLink>
+        </Connection>
+        <Connection name="AWS" text="A read-only role lets OpsForge list your resources. It cannot change anything.">
+          <ButtonLink size="sm" variant="secondary" to="/app/infrastructure">Open Infrastructure</ButtonLink>
+        </Connection>
+        <Connection name="OpsMind" text={services.opsmind_configured ? 'Ready to answer questions about your projects.' : 'Turned off on this server.'}>
+          {services.opsmind_configured && <ButtonLink size="sm" variant="secondary" to="/app/opsmind">Open OpsMind</ButtonLink>}
+        </Connection>
+        <Connection name="AI in the generator" text={services.generation_ai_enabled ? 'Turned on. A model reads your description before the files are written.' : 'Turned off on this server. Files are written from templates and your description.'} />
+      </ul>
+    </Card>
+  )
 }
 
 export default function Settings({ onProfileUpdated }) {
-  const [data, setData] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [reload, setReload] = useState(0)
+  const { data, loading, problem, retry, update } = useLoad(loadSettings, 'Your settings could not be loaded. Check your connection, then try again.')
+  const [notice, setNotice] = useState(null)
 
-  useEffect(() => {
-    let active = true
-    api.get('/users/me/settings').then(unwrap)
-      .then(value => { if (active) setData(value) })
-      .catch(failure => { if (active) setError(apiErrorMessage(failure, 'Could not load settings.')) })
-    return () => { active = false }
-  }, [reload])
-
-  function change(field, value) {
-    setData(current => field === 'name'
-      ? { ...current, profile: { ...current.profile, name: value } }
-      : { ...current, preferences: { ...current.preferences, [field]: value } })
-    setNotice('')
-  }
-
-  async function save(event) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    setNotice('')
+  async function save(changes) {
+    setNotice(null)
     try {
-      const saved = unwrap(await api.put('/users/me/settings', { name: data.profile.name, preferences: data.preferences }))
-      setData(saved)
+      const saved = unwrap(await api.put(SETTINGS, changes))
+      update(() => saved)
       localStorage.setItem('opsforge_user', JSON.stringify(saved.profile))
       onProfileUpdated?.(saved.profile)
-      setNotice('Settings saved.')
+      setNotice({ tone: 'success', text: 'Settings saved.' })
     } catch (failure) {
-      setError(apiErrorMessage(failure, 'Could not save settings.'))
-    } finally {
-      setBusy(false)
+      setNotice({ tone: 'error', text: apiErrorMessage(failure, 'Your settings could not be saved. Try again in a moment.') })
     }
   }
 
-  async function connect() {
-    setError('')
-    try {
-      const result = unwrap(await api.post('/integrations/github/oauth/start'))
-      window.location.assign(result.auth_url)
-    } catch (failure) {
-      setError(apiErrorMessage(failure, 'Could not start GitHub connection.'))
-    }
-  }
-
-  async function disconnect() {
-    if (!window.confirm('Remove OpsForge’s stored GitHub connection? You can revoke the OAuth authorization in GitHub separately.')) return
-    setError('')
-    try {
-      await api.delete('/integrations/github/user')
-      setData(current => ({ ...current, github_connected: false }))
-      setNotice('GitHub connection removed.')
-    } catch (failure) {
-      setError(apiErrorMessage(failure, 'Could not disconnect GitHub.'))
-    }
-  }
-
-  return <section className="max-w-4xl space-y-5" aria-label="Workspace settings">
-    <header className="page-intro"><div><h1 className="page-title">Settings</h1><p className="page-description">{data?.preferences.workspace_name || 'Workspace configuration'}</p></div></header>
-    {error && <p role="alert" className="text-amber-200">{error}</p>}
-    {notice && <p role="status" className="text-emerald-200">{notice}</p>}
-    {data ? <>
-      <ProfileSettings data={data} busy={busy} onChange={change} onSave={save} />
-      <Integrations data={data} onConnect={connect} onDisconnect={disconnect} />
-    </> : error ? <Button variant="secondary" onClick={() => { setError(''); setReload(value => value + 1) }}>Retry</Button> : <p role="status">Loading settings…</p>}
-  </section>
+  return (
+    <div className="dashboard max-w-4xl">
+      <header className="page-intro mb-0">
+        <div>
+          <h1 className="page-title">Settings</h1>
+          <p className="page-description">Your account, the defaults for new projects and your connections.</p>
+        </div>
+      </header>
+      {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
+      {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+      {loading && <Card><PanelLoading label="Loading settings…" rows={4} /></Card>}
+      {data && <AccountForm data={data} onSave={save} />}
+      {data && <Connections data={data} />}
+    </div>
+  )
 }

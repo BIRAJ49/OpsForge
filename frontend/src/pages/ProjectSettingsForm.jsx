@@ -2,19 +2,12 @@ import { Save } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { Field } from '../components/ui/Field'
+import { Notice } from '../components/ui/Notice'
+import { Toggle } from '../components/ui/Toggle'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { projectTypeLabel } from '../utils/format'
 
 const targets = ['docker', 'kubernetes', 'helm', 'gitops']
-
-function Toggle({ name, label, hint, checked }) {
-  return (
-    <label className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-200">
-      <input name={name} type="checkbox" defaultChecked={checked} className="mt-0.5 h-4 w-4 shrink-0 accent-cyan-400" />
-      <span>{label}<span className="mt-1 block text-xs text-slate-400">{hint}</span></span>
-    </label>
-  )
-}
 
 export default function ProjectSettingsForm({ project, onSaved }) {
   const id = useId()
@@ -34,7 +27,7 @@ export default function ProjectSettingsForm({ project, onSaved }) {
         security_scan_enabled: values.has('security_scan_enabled'),
       })))
     } catch (failure) {
-      setError(apiErrorMessage(failure, 'Could not save the settings.'))
+      setError(apiErrorMessage(failure, 'The settings could not be saved. Try again in a moment.'))
       setBusy(false)
     }
   }
@@ -53,9 +46,9 @@ export default function ProjectSettingsForm({ project, onSaved }) {
         <Toggle name="monitoring_enabled" label="Monitoring" hint="Loads this project’s metrics, logs and alerts." checked={project.monitoring_enabled} />
         <Toggle name="security_scan_enabled" label="Security scans" hint="Allows scans on the Security page and adds a scan to newly generated workflows." checked={project.security_scan_enabled} />
       </div>
-      {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+      {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-sm text-xs text-slate-400">The name and environment are fixed, because image names and the namespace depend on them.</p>
+        <p className="max-w-sm text-[.8125rem] text-slate-400">The name and environment are fixed, because image names and the namespace depend on them.</p>
         <Button type="submit" icon={Save} loading={busy}>Save settings</Button>
       </div>
     </form>

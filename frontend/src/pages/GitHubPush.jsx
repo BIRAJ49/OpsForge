@@ -1,18 +1,15 @@
 import { ArrowLeft, GitBranch } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
+import { githubProblem } from '../components/githubProblem'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent } from '../components/ui/Card'
-import { api, apiErrorMessage, unwrap } from '../services/api'
-
-const fieldClass = 'min-w-0 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100'
-
-function pushError(error, fallback) {
-  if (error.response?.data?.error_code === 'GITHUB_CONNECTION_REQUIRED') {
-    return <>Connect your GitHub account to continue. <Link to="/app/connect-github" className="underline">Connect GitHub</Link></>
-  }
-  return <>{apiErrorMessage(error, fallback)}</>
-}
+import { Field } from '../components/ui/Field'
+import { Notice } from '../components/ui/Notice'
+import { PanelError, PanelLoading } from '../components/ui/PanelState'
+import { useLoad } from '../hooks/useLoad'
+import { api, unwrap } from '../services/api'
+import { counted, environmentLabel, repositoryName } from '../utils/format'
 
 function PushDestination({ endpoint, project }) {
   const [repoInput, setRepoInput] = useState('')
@@ -39,7 +36,7 @@ function PushDestination({ endpoint, project }) {
       branches: [...new Set([...previous.branches, ...data.branches])],
     })
   }).catch(error => {
-    if (!signal?.aborted) setMessage(pushError(error, 'Could not load GitHub branches.'))
+    if (!signal?.aborted) setMessage(githubProblem(error, 'The branches could not be loaded. Try again in a moment.'))
   }).finally(() => {
     if (!signal?.aborted) setLoading(false)
   }), [endpoint])
@@ -78,22 +75,30 @@ function PushDestination({ endpoint, project }) {
         ...(creating ? { new_branch_name: newName.trim() } : {}),
       })))
     } catch (error) {
-      setMessage(pushError(error, 'Could not push the generated files.'))
+      setMessage(githubProblem(error, 'The files could not be pushed. Try again in a moment.'))
     } finally {
       setPushing(false)
     }
   }
 
   if (result) {
-    const branchPath = result.branch.split('/').map(encodeURIComponent).join('/')
-    const target = <a className="underline" href={`${result.repo_url}/tree/${branchPath}`} target="_blank" rel="noreferrer">{result.repo_url.replace('https://github.com/', '')} on {result.branch}</a>
+    const branchPath = result.branch.split('/').map((part) => encodeURIComponent(part)).join('/')
+    const target = <a className="text-link" href={`${result.repo_url}/tree/${branchPath}`} target="_blank" rel="noreferrer">{repositoryName(result.repo_url)} on {result.branch}</a>
     return (
-      <output className="block rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm wrap-anywhere">
-        {result.changed === false
-          ? <>No changes: {target} already has these files, so nothing was committed.</>
-          : <>Pushed {result.files_pushed} {result.files_pushed === 1 ? 'file' : 'files'} to {target}.</>}
-        <p className="mt-2 text-slate-300">File push status is not CI status. GitHub runs workflows according to the repository’s triggers. <a className="underline" href={`${result.repo_url}/actions`} target="_blank" rel="noreferrer">View workflow runs on GitHub</a>.</p>
-      </output>
+      <div className="grid gap-4">
+        <Notice tone="success">
+          {result.changed === false
+            ? <>No changes: {target} already has these files, so nothing was committed.</>
+            : <>Pushed {counted(result.files_pushed, 'file')} to {target}.</>}
+        </Notice>
+        <p className="text-sm leading-6 text-slate-400">
+          If the repository has a workflow, GitHub starts it on its own. <a className="text-link" href={`${result.repo_url}/actions`} target="_blank" rel="noreferrer">See the workflow runs on GitHub</a>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink to={`/app/gitops?project=${project.project_id}`} variant="secondary">Continue in GitOps</ButtonLink>
+          <Button variant="ghost" onClick={() => setResult(null)}>Push to another branch</Button>
+        </div>
+      </div>
     )
   }
 
@@ -104,27 +109,27 @@ function PushDestination({ endpoint, project }) {
           event.preventDefault()
           if (repoInput.trim() && !loading && !pushing) void requestBranches(repoInput.trim())
         }}>
-          <label className="grid min-w-0 flex-1 basis-64 gap-2 text-sm font-medium">
-            <span>Existing GitHub repository URL</span>
-            <input type="url" name="github_repo_url" required maxLength={500} className={fieldClass} placeholder="https://github.com/owner/repo" value={repoInput} onChange={changeRepository} disabled={loading || pushing} />
-          </label>
-          <Button type="submit" variant="secondary" loading={loading && !branchData} disabled={loading || pushing}>Load branches</Button>
+          <div className="min-w-0 flex-1 basis-64">
+            <Field id="push-repository" label="Repository address">
+              <input id="push-repository" type="url" name="github_repo_url" required maxLength={500} className="forge-field" placeholder="https://github.com/owner/repo" value={repoInput} onChange={changeRepository} disabled={loading || pushing} />
+            </Field>
+          </div>
+          <Button type="submit" variant="secondary" loading={loading && !branchData} disabled={pushing}>Load branches</Button>
         </form>
       )}
       {loading && !branchData && <output className="block text-sm text-slate-400">Loading branches from GitHub…</output>}
-      {message && <p role="alert" className="rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-sm">{message}</p>}
+      {message && <Notice tone="error">{message}</Notice>}
       {!loading && !branchData && project.github_repo_url && (
         <Button variant="secondary" onClick={() => requestBranches(project.github_repo_url)}>Retry loading branches</Button>
       )}
       {branchData && (
         <form onSubmit={push}>
           <fieldset disabled={pushing} className="min-w-0 space-y-4">
-            {!project.github_repo_url && <p className="text-sm wrap-anywhere">Branches for {branchData.repo_url.replace('https://github.com/', '')}</p>}
+            {!project.github_repo_url && <p className="text-sm wrap-anywhere">Branches of {repositoryName(branchData.repo_url)}</p>}
             {branches.length ? (
               <>
-                <label className="grid min-w-0 gap-2 text-sm font-medium">
-                  <span>Target branch</span>
-                  <select name="target_branch" required value={selection} className={fieldClass} onChange={(event) => {
+                <Field id="push-branch" label="Target branch">
+                  <select id="push-branch" name="target_branch" required value={selection} className="forge-field" onChange={(event) => {
                     setSelection(event.target.value)
                     setMessage('')
                   }}>
@@ -132,24 +137,22 @@ function PushDestination({ endpoint, project }) {
                     {branches.map(branch => <option key={branch} value={`branch:${branch}`}>{branch}{branch === project.branch_name ? ' (project branch)' : ''}</option>)}
                     <option value="new">Create a new branch…</option>
                   </select>
-                </label>
+                </Field>
                 {creating && (
                   <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                    <label className="grid min-w-0 gap-2 text-sm font-medium">
-                      <span>New branch name</span>
-                      <input name="new_branch_name" required maxLength={255} value={newName} onChange={event => setNewName(event.target.value)} placeholder="opsforge/generated-files" className={fieldClass} />
-                    </label>
-                    <label className="grid min-w-0 gap-2 text-sm font-medium">
-                      <span>Base branch</span>
-                      <select name="base_branch" required value={base} onChange={event => setBase(event.target.value)} className={fieldClass}>
-                        <option value="" disabled>Choose a base branch</option>
+                    <Field id="push-new-branch" label="New branch name">
+                      <input id="push-new-branch" name="new_branch_name" required maxLength={255} value={newName} onChange={event => setNewName(event.target.value)} placeholder="opsforge/generated-files" className="forge-field" />
+                    </Field>
+                    <Field id="push-base" label="Start it from">
+                      <select id="push-base" name="base_branch" required value={base} onChange={event => setBase(event.target.value)} className="forge-field">
+                        <option value="" disabled>Choose a branch</option>
                         {branches.map(branch => <option key={branch} value={branch}>{branch}</option>)}
                       </select>
-                    </label>
+                    </Field>
                   </div>
                 )}
               </>
-            ) : <p className="text-sm text-slate-400">Create an initial commit on GitHub to make a branch available.</p>}
+            ) : <p className="text-sm text-slate-400">This repository is empty. Make a first commit on GitHub, then load the branches again.</p>}
             {branchData.next_page && (
               <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => requestBranches(branchData.repo_url, branchData.next_page)}>Load more branches</Button>
             )}
@@ -161,55 +164,66 @@ function PushDestination({ endpoint, project }) {
   )
 }
 
+function ConnectFirst() {
+  const { pathname } = useLocation()
+  return (
+    <div className="grid justify-items-start gap-4">
+      <p className="text-sm leading-6 text-slate-400">Connect your GitHub account first. OpsForge needs it to list the branches and to commit the files.</p>
+      <ButtonLink to="/app/connect-github" state={{ from: pathname }} icon={GitBranch}>Connect GitHub</ButtonLink>
+    </div>
+  )
+}
+
+function Destination({ endpoint, project }) {
+  if (!project.file_count) return <p className="text-sm text-slate-400">There is nothing to push yet. Generate the project files first.</p>
+  if (!project.connected) return <ConnectFirst />
+  return <PushDestination key={endpoint} endpoint={endpoint} project={project} />
+}
+
+function Target({ endpoint, project }) {
+  return (
+    <>
+      <dl className="flex flex-wrap gap-x-10 gap-y-4 text-sm">
+        {project.github_repo_url && <div className="min-w-0"><dt className="text-slate-400">Repository</dt><dd className="mt-1 font-medium wrap-anywhere">{repositoryName(project.github_repo_url)}</dd></div>}
+        <div><dt className="text-slate-400">Environment</dt><dd className="mt-1 font-medium">{environmentLabel(project.environment)}</dd></div>
+        <div><dt className="text-slate-400">Generated files</dt><dd className="mt-1 font-medium tabular">{project.file_count}</dd></div>
+      </dl>
+      <Destination endpoint={endpoint} project={project} />
+    </>
+  )
+}
+
+/** What would be pushed, and whether GitHub is connected. If that is not known, the list of branches will tell. */
+async function loadTarget(projectId) {
+  const [target, github] = await Promise.all([
+    api.get(`/projects/${projectId}/github/push-target`),
+    api.get('/integrations/github/status').catch(() => null),
+  ])
+  return { ...unwrap(target), project_id: projectId, connected: !github || unwrap(github).status === 'configured' }
+}
+
 export default function GitHubPush() {
   const { projectId } = useParams()
-  const location = useLocation()
+  const { state } = useLocation()
   const endpoint = `/projects/${projectId}/github`
-  const [project, setProject] = useState(null)
-  const [loadError, setLoadError] = useState('')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    api.get(`${endpoint}/push-target`, { signal: controller.signal })
-      .then(response => { if (!controller.signal.aborted) setProject(unwrap(response)) })
-      .catch(error => {
-        if (!controller.signal.aborted) setLoadError(apiErrorMessage(error, 'Could not open the GitHub push page.'))
-      })
-    return () => controller.abort()
-  }, [endpoint])
+  const request = useCallback(() => loadTarget(projectId), [projectId])
+  const { data: project, loading, problem, retry } = useLoad(request, 'The project could not be loaded. Check your connection, then try again.')
 
   return (
     <div className="mx-auto min-w-0 max-w-3xl">
       <header className="page-intro">
         <div className="min-w-0">
+          <Link to={state?.from || '/app/projects'} className="back-link"><ArrowLeft size={16} aria-hidden="true" />Back</Link>
           <h1 className="page-title">Push to GitHub</h1>
-          {project && <p className="page-description wrap-anywhere">{project.project_name}</p>}
+          <p className="page-description wrap-anywhere">{project ? `Commit the generated files of ${project.project_name} to a branch you choose.` : 'Commit the generated files to a branch you choose.'}</p>
         </div>
-        <ButtonLink to={location.state?.from || '/app/projects'} variant="secondary" icon={ArrowLeft}>Back</ButtonLink>
       </header>
-      <Card>
-        <CardContent className="min-w-0 space-y-5 p-4 sm:p-6">
-          {loadError && <p role="alert">{loadError}</p>}
-          {!project && !loadError && <output className="block text-sm text-slate-400">Loading project…</output>}
-          {project && (
-            <>
-              <dl className="grid grid-cols-2 gap-4 text-sm">
-                <div><dt className="text-slate-400">Environment</dt><dd className="mt-1 font-medium">{project.environment}</dd></div>
-                <div><dt className="text-slate-400">Generated files</dt><dd className="mt-1 font-medium">{project.file_count}</dd></div>
-                {project.github_repo_url && (
-                  <div className="col-span-2 min-w-0">
-                    <dt className="text-slate-400">Repository</dt>
-                    <dd className="mt-1 wrap-anywhere">{project.github_repo_url.replace('https://github.com/', '')}</dd>
-                  </div>
-                )}
-              </dl>
-              {project.file_count ? <PushDestination key={endpoint} endpoint={endpoint} project={project} /> : (
-                <output className="block text-sm text-slate-400">Generate project files before pushing.</output>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
+      {problem ? <PanelError onRetry={retry}>{problem}</PanelError> : (
+        <Card>
+          {loading && <PanelLoading label="Loading project…" />}
+          {project && <CardContent className="grid min-w-0 gap-6 p-4 sm:p-6"><Target endpoint={endpoint} project={project} /></CardContent>}
+        </Card>
+      )}
     </div>
   )
 }

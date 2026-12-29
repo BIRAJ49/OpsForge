@@ -1,85 +1,100 @@
+import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { Button, ButtonLink } from '../components/ui/Button'
-import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import { Link, useParams } from 'react-router-dom'
+import { AskOpsMind } from '../components/AskOpsMind'
+import LogTerminal from '../components/monitoring/LogTerminal'
 import { usePollingSnapshot } from '../components/monitoring/usePollingSnapshot'
+import { Button, ButtonLink } from '../components/ui/Button'
+import { confirmAction } from '../components/ui/confirm'
+import { Notice } from '../components/ui/Notice'
+import { PanelError } from '../components/ui/PanelState'
+import { SearchField } from '../components/ui/SearchField'
+import { Time } from '../components/ui/Time'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 
-const labels = {
-  loading: 'Loading',
-  not_connected: 'Connect an external reporter in Monitoring first.',
-  monitoring_disabled: 'Project monitoring is disabled.',
-  disabled: 'Log sharing is disabled.',
-  awaiting_data: 'Waiting for the first log report.',
-  live: 'Latest reported log tail',
-  stale: 'No recent log report. The last tail is hidden.',
-  unavailable: 'External logs are unavailable.',
+const states = {
+  not_connected: 'No external reporter is connected to this project. Connect one on the Monitoring page first.',
+  monitoring_disabled: 'Monitoring is switched off for this project. You can switch it on in its settings.',
+  disabled: 'The reporter does not share its logs. Share them only when they contain no passwords and no personal data.',
+  awaiting_data: 'Waiting for the reporter to send its first lines.',
+  stale: 'The reporter has not sent anything for a while, so its last lines are hidden.',
 }
 
-function ReportedTail({ snapshot }) {
-  const [filter, setFilter] = useState('')
-  const rows = snapshot.rows.filter(row => row.message.toLowerCase().includes(filter.toLowerCase()))
-  return <div className="space-y-3">
-    <p className="text-sm text-slate-300">
-      Pod <code>{snapshot.pod}</code> · Container <code>{snapshot.container}</code> · {snapshot.previous ? 'Previous' : 'Current'} instance
-    </p>
-    {snapshot.truncated && <p className="text-xs text-amber-200">The tail is incomplete or truncated.</p>}
-    <label className="block text-sm text-slate-300">
-      Filter messages
-      <input className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2" value={filter} onChange={event => setFilter(event.target.value)} />
-    </label>
-    <div className="max-h-[32rem] overflow-auto rounded border border-slate-700 bg-slate-950 p-3 text-xs text-slate-200">
-      {rows.length === 0 ? <p>No matching log messages.</p> : <pre className="whitespace-pre-wrap break-words">{rows.map(row => `${row.timestamp} ${row.message}`).join('\n')}</pre>}
-    </div>
-  </div>
+const sharing = {
+  title: 'Share the logs of this project?',
+  text: 'The reporter may then send log lines to OpsForge. Known kinds of passwords are blanked out, but others can slip through. Only agree when the application does not log passwords or personal data.',
+  action: 'Share logs',
+}
+const stopping = {
+  title: 'Stop sharing the logs?',
+  text: 'The lines that OpsForge has kept are deleted.',
+  action: 'Stop sharing logs',
+  danger: true,
+}
+
+function ReportedLines({ snapshot: { rows, pod, container, previous, truncated } }) {
+  const [search, setSearch] = useState('')
+  const shown = rows.filter(({ message }) => message.toLowerCase().includes(search.toLowerCase()))
+  return (
+    <>
+      <SearchField label="Search these lines" value={search} onChange={setSearch} />
+      {truncated && <Notice tone="warning">Some lines were too long or too many and were left out.</Notice>}
+      <LogTerminal title={pod} note={`${container}, ${previous ? 'before the last restart' : 'running now'}`} rows={shown} empty={search ? 'No line contains this text.' : 'The reporter sent no lines.'} />
+    </>
+  )
 }
 
 function ProjectLogs({ projectId }) {
   const path = `/monitoring/projects/${projectId}/external-logs`
   const [revision, setRevision] = useState(0)
   const [status, setStatus] = usePollingSnapshot(path, revision)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const mode = status?.mode || 'loading'
-  const enabled = ['awaiting_data', 'live', 'stale'].includes(mode)
+  const [problem, setProblem] = useState('')
+  const mode = status?.mode
+  const shared = ['awaiting_data', 'live', 'stale'].includes(mode)
+  const reload = () => setRevision((value) => value + 1)
 
-  async function updateSharing(enable) {
-    const message = enable
-      ? 'Allow this external reporter to share log content? Only enable for approved workloads that do not log secrets or personal data.'
-      : 'Disable external log sharing and remove the stored tail?'
-    if (!window.confirm(message)) return
-    setBusy(true)
-    setError('')
+  async function change(send, question) {
+    if (!await confirmAction(question)) return
+    setProblem('')
     try {
-      const result = enable ? await api.post(path) : await api.delete(path)
-      setStatus(unwrap(result))
-      setRevision(value => value + 1)
-    } catch (exception) {
-      setError(apiErrorMessage(exception, 'Could not update log sharing'))
-    } finally {
-      setBusy(false)
+      setStatus(unwrap(await send(path)))
+      reload()
+    } catch (error) {
+      setProblem(apiErrorMessage(error, 'Log sharing could not be changed. Try again in a moment.'))
     }
   }
 
-  return <div className="space-y-4">
-    <div className="flex flex-wrap items-center gap-2">
-      <ButtonLink to="/app/logs" variant="secondary">All logs</ButtonLink>
-      <ButtonLink to="/app/monitoring" variant="secondary">Monitoring</ButtonLink>
-      <ButtonLink to={`/app/opsmind?project=${projectId}&source=diagnosis`} variant="secondary">Ask OpsMind</ButtonLink>
+  return (
+    <div className="grid min-w-0 gap-5">
+      <header className="page-intro mb-0">
+        <div>
+          <Link to={`/app/monitoring?project=${projectId}`} className="back-link"><ArrowLeft size={15} aria-hidden="true" />Monitoring</Link>
+          <h1 className="page-title">External logs</h1>
+          <p className="page-description">{status?.project_name ? `The latest lines that the reporter of ${status.project_name} sent.` : 'The latest lines that the reporter of this project sent.'}</p>
+        </div>
+        <div className="page-actions">
+          <AskOpsMind projectId={projectId} source="diagnosis" />
+          <Button variant="secondary" icon={RefreshCw} onClick={reload}>Refresh</Button>
+        </div>
+      </header>
+      {problem && <Notice tone="error">{problem}</Notice>}
+      {mode === 'unavailable' && <PanelError onRetry={reload}>The external logs could not be loaded. Check your connection, then try again.</PanelError>}
+      {!status && <LogTerminal title="Reporter" rows={[]} loading />}
+      {mode === 'live' && status.snapshot && <ReportedLines snapshot={status.snapshot} />}
+      {(states[mode] || shared) && (
+        <div className={states[mode] ? 'ruled-panel ruled-panel-empty' : undefined}>
+          {states[mode] && <p>{states[mode]}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            {mode === 'not_connected' && <ButtonLink to={`/app/monitoring?project=${projectId}`} size="sm" variant="secondary">Open monitoring</ButtonLink>}
+            {mode === 'monitoring_disabled' && <ButtonLink to="/app/projects" size="sm" variant="secondary">Open projects</ButtonLink>}
+            {mode === 'disabled' && <Button size="sm" onClick={() => change((url) => api.post(url), sharing)}>Share logs</Button>}
+            {shared && <Button size="sm" variant="secondary" onClick={() => change((url) => api.delete(url), stopping)}>Stop sharing logs</Button>}
+            {status.received_at && <span className="text-sm text-slate-400">Last report <Time value={status.received_at} /></span>}
+          </div>
+        </div>
+      )}
     </div>
-    <Card>
-      <CardHeader title="External project logs" description={status?.project_name || `Project #${projectId}`} action={<Button variant="secondary" disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh</Button>} />
-      <CardContent className="space-y-4">
-        <output className="text-sm text-slate-300">{labels[mode] || labels.unavailable}</output>
-        <p className="text-sm text-slate-400">Self-reported logs from a selected external pod and container. Only the latest bounded tail is retained; known secret patterns are redacted, but sensitive content can still be present.</p>
-        {status?.received_at && <p className="text-xs text-slate-400">Last received {new Date(status.received_at).toLocaleString()}.</p>}
-        {error && <p role="alert" className="text-sm text-amber-200">{error}</p>}
-        {mode === 'disabled' && <Button disabled={busy} onClick={() => updateSharing(true)}>Enable log sharing</Button>}
-        {enabled && <Button variant="secondary" disabled={busy} onClick={() => updateSharing(false)}>Disable log sharing</Button>}
-        {mode === 'live' && status.snapshot && <ReportedTail snapshot={status.snapshot} />}
-      </CardContent>
-    </Card>
-  </div>
+  )
 }
 
 export default function ExternalProjectLogs() {

@@ -1,362 +1,175 @@
-import { AlertTriangle, ArrowLeft, CheckCircle2, Copy, Download, Eye, FileCode2, Info, RefreshCw, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { GitHubPushButton } from '../components/GitHubPushButton'
-import { Badge } from '../components/ui/Badge'
+import { ArrowLeft, Download, FileSearch, GitBranch, Maximize2, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { AskOpsMind } from '../components/AskOpsMind'
+import { GitHubPushLink } from '../components/GitHubPushLink'
+import { ProjectPicker } from '../components/ProjectPicker'
 import { Button, ButtonLink } from '../components/ui/Button'
-import { Card, CardContent, CardHeader } from '../components/ui/Card'
+import { CopyButton } from '../components/ui/CopyButton'
+import { FileBrowser, FileText } from '../components/ui/FileBrowser'
+import { Notice } from '../components/ui/Notice'
+import { PanelError, PanelLoading, SkeletonText } from '../components/ui/PanelState'
+import { useLoad } from '../hooks/useLoad'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
 import { downloadBlob } from '../utils/download'
+import { counted, fileTypeLabel, groupByFileType } from '../utils/format'
+import { loadProjects, projectHome } from '../utils/projects'
 
-function StatusMessage({ tone, message, onClose }) {
-  const config = {
-    success: {
-      icon: CheckCircle2,
-      className: 'border-emerald-400/30 bg-emerald-400/10 text-emerald-100',
-      iconClassName: 'text-emerald-300',
-    },
-    error: {
-      icon: AlertTriangle,
-      className: 'border-rose-400/30 bg-rose-500/10 text-rose-100',
-      iconClassName: 'text-rose-300',
-    },
-    info: {
-      icon: Info,
-      className: 'border-cyan-400/25 bg-cyan-400/10 text-cyan-100',
-      iconClassName: 'text-cyan-300',
-    },
-  }[tone] || {
-    icon: Info,
-    className: 'border-cyan-400/25 bg-cyan-400/10 text-cyan-100',
-    iconClassName: 'text-cyan-300',
-  }
-  const Icon = config.icon
-
-  return (
-    <div className={`mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${config.className}`}>
-      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${config.iconClassName}`} />
-      <p className="min-w-0 flex-1 leading-5">{message}</p>
-      <button type="button" onClick={onClose} className="rounded p-1 text-current opacity-70 transition hover:bg-white/10 hover:opacity-100" aria-label="Dismiss message">
-        <X className="h-4 w-4" />
-      </button>
-    </div>
-  )
+function listGroups(files) {
+  return groupByFileType(files).map(([type, members]) => ({
+    name: fileTypeLabel(type),
+    files: members.map(({ file_path: path }) => ({ path })),
+  }))
 }
 
-function fileTypeLabel(fileType = 'other') {
-  return fileType.replaceAll('_', ' ').replaceAll(/\b\w/g, (letter) => letter.toUpperCase())
-}
-
-export default function GeneratedFiles() {
-  const [projects, setProjects] = useState([])
-  const [files, setFiles] = useState([])
-  const [message, setMessage] = useState('')
-  const [messageTone, setMessageTone] = useState('info')
-  const [loading, setLoading] = useState(true)
-  const [filesLoading, setFilesLoading] = useState(false)
-  const [projectId, setProjectId] = useState(null)
-  const [showFiles, setShowFiles] = useState(false)
-  const [copiedFileId, setCopiedFileId] = useState(null)
-
-  const showMessage = useCallback((text, tone = 'info') => {
-    setMessage(text)
-    setMessageTone(tone)
-  }, [])
-
-  const loadFileContents = useCallback(async (generatedFiles) => {
-    const filesWithContent = await Promise.all(
-      generatedFiles.map(async (file) => {
-        if (!file.id || file.content != null) return file
-        const data = unwrap(await api.get(`/generated-files/${file.id}`))
-        return data
-      }),
-    )
-    return filesWithContent
-  }, [])
-
-  const loadFilesForProject = useCallback(async (nextProjectId, options = {}) => {
-    if (!nextProjectId) {
-      setFiles([])
-      setProjectId(null)
-      return
-    }
-
-    const normalizedProjectId = String(nextProjectId)
-    setFilesLoading(true)
-    setProjectId(normalizedProjectId)
-    setShowFiles(true)
-    setFiles([])
-    localStorage.setItem('opsforge_last_project_id', normalizedProjectId)
-    if (!options.keepMessage) setMessage('')
-
-    try {
-      const generatedResponse = await api.get(`/projects/${normalizedProjectId}/generated-files`)
-      const generatedFiles = unwrap(generatedResponse)
-      setFiles(await loadFileContents(generatedFiles))
-      if (!generatedFiles.length) {
-        showMessage('No generated files for this project yet. Open the analysis page and choose files to generate.', 'info')
-      }
-    } catch (error) {
-      showMessage(apiErrorMessage(error, 'Could not load generated files'), 'error')
-    } finally {
-      setFilesLoading(false)
-    }
-  }, [loadFileContents, showMessage])
+/** The text of the files by id. Each one is fetched when it is opened, and only once. */
+function useFileTexts(file) {
+  const [texts, setTexts] = useState({})
+  const [problem, setProblem] = useState('')
+  const requested = useRef(new Set())
+  const { id, content } = file || {}
 
   useEffect(() => {
-    async function loadProjects() {
-      setLoading(true)
+    if (!id || content != null || requested.current.has(id)) return
+    async function load() {
+      requested.current.add(id)
       try {
-        const data = unwrap(await api.get('/projects'))
-        setProjects(data)
-
-        if (!data.length) {
-          setFiles([])
-          setProjectId(null)
-          setShowFiles(false)
-          showMessage('Create a project first, then generate DevOps files.', 'info')
-          return
-        }
-
-        setFiles([])
-        setProjectId(null)
-        setShowFiles(false)
-        setMessage('')
+        const loaded = unwrap(await api.get(`/generated-files/${id}`))
+        setTexts((known) => ({ ...known, [id]: loaded.content }))
+        setProblem('')
       } catch (error) {
-        showMessage(apiErrorMessage(error, 'Could not load projects'), 'error')
-      } finally {
-        setLoading(false)
+        requested.current.delete(id)
+        setProblem(apiErrorMessage(error, 'This file could not be loaded. Check your connection, then open it again.'))
       }
     }
-    void loadProjects()
-  }, [loadFilesForProject, showMessage])
+    void load()
+  }, [id, content])
 
-  async function copyFile(file) {
-    try {
-      await navigator.clipboard.writeText(file.content || '')
-      setCopiedFileId(file.id)
-      window.setTimeout(() => setCopiedFileId((current) => current === file.id ? null : current), 1800)
-    } catch {
-      showMessage('Could not copy file content', 'error')
-    }
-  }
+  return { text: texts[id] ?? content, problem, replace: (changed) => setTexts({ ...texts, [changed.id]: changed.content }) }
+}
 
-  async function regenerateFile(file) {
-    if (!projectId) return
-    try {
-      await projectAnalyzerApi.regenerateFile(projectId, file.file_path)
-      showMessage(`Regenerated ${file.file_name}`, 'success')
-      await loadFilesForProject(projectId, { keepMessage: true })
-    } catch (error) {
-      showMessage(apiErrorMessage(error, 'Could not regenerate file'), 'error')
-    }
-  }
-
-  async function downloadFile(file) {
+function FileActions({ projectId, file, text, onChanged, onMessage }) {
+  async function download() {
     try {
       const response = await api.get(`/generated-files/${file.id}/download`, { responseType: 'blob' })
       downloadBlob(response.data, file.file_name)
     } catch {
-      showMessage('Could not download file', 'error')
+      onMessage({ tone: 'error', text: 'The file could not be downloaded. Try again in a moment.' })
     }
   }
 
-  async function downloadAllFiles() {
-    if (!projectId) return
+  async function regenerate() {
     try {
-      const response = await api.get(`/projects/${projectId}/download/zip`, { responseType: 'blob' })
-      const disposition = response.headers?.['content-disposition'] || ''
-      const match = disposition.match(/filename="?([^"]+)"?/)
-      const filename = match?.[1] || 'opsforge-generated-files.zip'
-      downloadBlob(response.data, filename)
+      onChanged(unwrap(await projectAnalyzerApi.regenerateFile(projectId, file.file_path)))
+      onMessage({ tone: 'success', text: `Regenerated ${file.file_name}.` })
     } catch (error) {
-      showMessage(apiErrorMessage(error, 'Could not download generated files ZIP'), 'error')
+      onMessage({ tone: 'error', text: apiErrorMessage(error, 'The file could not be regenerated. Try again in a moment.') })
     }
   }
-
-  const selectedProject = projects.find((project) => String(project.id) === String(projectId))
-  const otherProjects = projects.filter((project) => String(project.id) !== String(projectId))
-  const groupedGeneratedFiles = files.reduce((groups, file) => {
-    const key = file.file_type || 'other'
-    if (!groups[key]) groups[key] = []
-    groups[key].push(file)
-    return groups
-  }, {})
 
   return (
-    <Card>
-      <CardHeader heading="h1"
-        title={showFiles ? selectedProject?.name || 'Generated Files' : 'Generated Files'}
-        description={showFiles ? 'Review, preview, download, regenerate, or push files for this project.' : 'Choose a project to open its generated files.'}
-      />
-      <CardContent className="px-3 sm:px-5">
-        {message ? <StatusMessage tone={messageTone} message={message} onClose={() => setMessage('')} /> : null}
-        {loading ? <div className="py-8 text-center text-sm text-slate-400">Loading projects...</div> : null}
-        {!loading && !showFiles ? (
-          <div className="space-y-3">
-            {projects.map((project) => (
-              <button
-                key={project.id}
-                type="button"
-                onClick={() => loadFilesForProject(project.id)}
-                className="grid w-full min-w-0 gap-4 rounded-lg border border-slate-800 bg-slate-950/50 p-4 text-left transition hover:border-cyan-400/50 hover:bg-slate-900/70 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-base font-semibold text-slate-100">{project.name}</p>
-                  <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-400">{project.stack || project.description || 'No stack details recorded'}</p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Badge tone="cyan">{project.deployment_type || 'project'}</Badge>
-                    <Badge tone="slate">{project.environment || 'env'}</Badge>
-                    {project.github_repo_url ? <Badge tone="purple">GitHub</Badge> : null}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 text-sm font-medium text-cyan-200 sm:justify-end">
-                  <FileCode2 className="h-5 w-5 shrink-0 text-cyan-300" />
-                  Open files
-                </div>
-              </button>
-            ))}
-            {!projects.length ? (
-              <div className="rounded-lg border border-dashed border-slate-700 p-8 text-center text-sm text-slate-400">
-                Create or upload a project first.
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {!loading && showFiles ? (
-          <div className="space-y-5">
-            <div className="rounded-lg border border-slate-800 bg-slate-950/50">
-              <div className="grid gap-4 p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-                <div className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFiles(false)
-                      setProjectId(null)
-                      setFiles([])
-                      setMessage('')
-                    }}
-                    className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-cyan-200 transition hover:text-white"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                    Projects
-                  </button>
-                  <p className="text-xs text-slate-500">Selected project</p>
-                  <h2 className="mt-1 truncate text-lg font-semibold text-slate-100">{selectedProject?.name || 'Project'}</h2>
-                  <p className="mt-1 text-sm text-slate-400">{files.length} generated file{files.length === 1 ? '' : 's'} loaded for this project.</p>
-                </div>
-                <fieldset className="file-actions md:justify-end" aria-label="Project file actions">
-                  <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action" variant="secondary" icon={FileCode2}>Open analysis</ButtonLink>
-                  <Button className="file-action" variant="secondary" icon={Download} onClick={downloadAllFiles} disabled={!files.length}>Download ZIP</Button>
-                  <GitHubPushButton key={projectId} projectId={projectId} onMessage={showMessage} disabled={!files.length} className="file-action file-actions-wide" />
-                </fieldset>
-              </div>
-            </div>
+    <fieldset className="file-browser-actions" aria-label={`Actions for ${file.file_name}`}>
+      <CopyButton size="sm" variant="ghost" text={text} disabled={text === undefined} onProblem={(problem) => onMessage({ tone: 'error', text: problem })} />
+      <Button size="sm" variant="ghost" icon={Download} onClick={download}>Download</Button>
+      <Button size="sm" variant="ghost" icon={RefreshCw} onClick={regenerate}>Regenerate</Button>
+      <AskOpsMind projectId={projectId} file={file.id} size="sm" variant="ghost" />
+      <ButtonLink size="sm" variant="ghost" icon={Maximize2} to={`/app/generated-files/${file.id}`}>Full page</ButtonLink>
+    </fieldset>
+  )
+}
 
-            <div className="min-w-0 space-y-5">
-              <div className="rounded-lg border border-slate-800 bg-slate-950/50">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-100">Generated Output</p>
-                    <p className="mt-1 text-xs text-slate-400">{files.length} file{files.length === 1 ? '' : 's'} available for this project</p>
-                  </div>
-                  <Badge tone={files.length ? 'green' : 'slate'}>{files.length ? 'Ready' : 'Empty'}</Badge>
-                </div>
+function Files({ projectId, files }) {
+  const groups = listGroups(files)
+  const [path, setPath] = useState(groups[0].files[0].path)
+  const [message, setMessage] = useState(null)
+  const file = files.find(({ file_path: name }) => name === path)
+  const { text, problem, replace } = useFileTexts(file)
 
-                {filesLoading ? <div className="py-8 text-center text-sm text-slate-400">Loading files for selected project...</div> : null}
-                {!filesLoading && projectId && !files.length ? (
-                  <div className="p-8 text-center">
-                    <FileCode2 className="mx-auto h-10 w-10 text-cyan-300" />
-                    <p className="mt-4 text-sm font-semibold text-slate-100">No generated files for this project</p>
-                    <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
-                      Open the analysis page, choose the files for this project, and generate them there.
-                    </p>
-                    <ButtonLink to={`/app/projects/${projectId}/analysis`} className="file-action mt-5" icon={FileCode2}>Open analysis</ButtonLink>
-                  </div>
-                ) : null}
+  function open(next) {
+    setPath(next)
+    setMessage(null)
+  }
 
-                {!filesLoading && files.length ? (
-                  <div className="space-y-5 px-2 py-4 sm:px-4">
-                    {Object.entries(groupedGeneratedFiles).map(([fileType, generatedFiles]) => (
-                      <section key={fileType} className="space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                          <div>
-                            <p className="text-sm font-semibold text-slate-100">{fileTypeLabel(fileType)}</p>
-                            <p className="mt-1 text-xs text-slate-500">{generatedFiles.length} generated file{generatedFiles.length === 1 ? '' : 's'}</p>
-                          </div>
-                          <Badge tone="purple">{fileTypeLabel(fileType)}</Badge>
-                        </div>
+  return (
+    <FileBrowser
+      groups={groups} selected={path} onSelect={open}
+      actions={<FileActions key={file.id} projectId={projectId} file={file} text={text} onChanged={replace} onMessage={setMessage} />}
+    >
+      {message && <Notice tone={message.tone}>{message.text}</Notice>}
+      {problem && text === undefined ? <Notice tone="error">{problem}</Notice> : <FileText>{text}</FileText>}
+    </FileBrowser>
+  )
+}
 
-                        <div className="space-y-4">
-                          {generatedFiles.map((file) => (
-                            <article key={file.id || file.file_path || file.file_name} className="file-card overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
-                              <div className="file-card-header grid gap-3 border-b border-slate-800 px-3 py-3 sm:px-4">
-                                <div className="flex min-w-0 items-start gap-3">
-                                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-cyan-400/25 bg-cyan-400/10">
-                                    <FileCode2 className="h-4 w-4 text-cyan-300" />
-                                  </div>
-                                  <div className="min-w-0">
-                                    <p className="truncate text-sm font-semibold text-slate-100">{file.file_name}</p>
-                                    <p className="mt-1 truncate text-xs text-slate-500">{file.file_path}</p>
-                                  </div>
-                                </div>
-                                <fieldset className="file-actions file-card-actions" aria-label={`Actions for ${file.file_name}`}>
-                                  {file.id ? (
-                                    <ButtonLink to={`/app/generated-files/${file.id}`} className="file-action" size="sm" variant="ghost" icon={Eye}>Preview</ButtonLink>
-                                  ) : (
-                                    <Button className="file-action" size="sm" variant="ghost" icon={Eye} disabled>Preview</Button>
-                                  )}
-                                  <Button className="file-action" size="sm" variant="secondary" icon={Download} onClick={() => downloadFile(file)} disabled={!file.id}>Download</Button>
-                                  <Button className="file-action" size="sm" icon={copiedFileId === file.id ? CheckCircle2 : Copy} onClick={() => copyFile(file)} disabled={!file.id}>
-                                    <span aria-live="polite">{copiedFileId === file.id ? 'Copied' : 'Copy'}</span>
-                                  </Button>
-                                  <Button className="file-action" size="sm" variant="secondary" icon={RefreshCw} onClick={() => regenerateFile(file)} disabled={!file.id || !projectId}>Regenerate</Button>
-                                </fieldset>
-                              </div>
-                              <pre className="max-h-96 overflow-auto p-4 text-xs leading-5 text-slate-300"><code>{file.content || 'File content is empty.'}</code></pre>
-                            </article>
-                          ))}
-                        </div>
-                      </section>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </div>
+function ProjectFiles({ projectId, project, name }) {
+  const request = useCallback(async () => unwrap(await projectAnalyzerApi.getGeneratedFiles(projectId)), [projectId])
+  const { data: files, loading, problem, retry } = useLoad(request, 'The files could not be loaded. Check your connection, then try again.')
+  const [message, setMessage] = useState('')
 
-            {otherProjects.length ? (
-              <div className="rounded-lg border border-slate-800 bg-slate-950/50">
-                <div className="border-b border-slate-800 px-4 py-3">
-                  <p className="text-sm font-semibold text-slate-100">Other Projects</p>
-                  <p className="mt-1 text-xs text-slate-500">Open another project's generated files.</p>
-                </div>
-                <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {otherProjects.map((project) => (
-                    <button
-                      key={project.id}
-                      type="button"
-                      onClick={() => loadFilesForProject(project.id)}
-                      className="min-w-0 rounded-md border border-slate-800 bg-slate-900/60 p-3 text-left transition hover:border-cyan-400/50 hover:bg-slate-900"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-100">{project.name}</p>
-                          <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{project.stack || project.description || 'No stack details recorded'}</p>
-                        </div>
-                        <FileCode2 className="h-4 w-4 shrink-0 text-cyan-300" />
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <Badge tone="cyan">{project.deployment_type || 'project'}</Badge>
-                        <Badge tone="slate">{project.environment || 'env'}</Badge>
-                        {project.github_repo_url ? <Badge tone="purple">GitHub</Badge> : null}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </CardContent>
-    </Card>
+  async function downloadAll() {
+    setMessage('')
+    try {
+      const response = await api.get(`/projects/${projectId}/download/zip`, { responseType: 'blob' })
+      const [, name] = /filename="?([^"]+)"?/.exec(response.headers?.['content-disposition']) || []
+      downloadBlob(response.data, name || 'opsforge-generated-files.zip')
+    } catch (error) {
+      setMessage(apiErrorMessage(error, 'The ZIP could not be downloaded. Try again in a moment.'))
+    }
+  }
+
+  const count = files?.length
+  const analyzed = project?.has_analysis !== false
+  return (
+    <div className="grid gap-5">
+      <header className="page-intro mb-0">
+        <div>
+          <Link to="/app/generated-files" className="back-link"><ArrowLeft size={16} aria-hidden="true" />All projects</Link>
+          <h1 className="page-title">{name || <SkeletonText width="12rem" />}</h1>
+          <p className="page-description">
+            {count > 0 && `${counted(count, 'generated file')}. Pick one to read, copy or regenerate it.`}
+            {count === 0 && 'Nothing has been generated for this project yet.'}
+            {loading && <SkeletonText width="22rem" />}
+          </p>
+        </div>
+        <div className="page-actions">
+          {analyzed && <ButtonLink to={`/app/projects/${projectId}/analysis`} variant="secondary" icon={FileSearch}>Open analysis</ButtonLink>}
+          <Button variant="secondary" icon={Download} onClick={downloadAll} disabled={!count}>Download ZIP</Button>
+          {count ? <GitHubPushLink variant="primary" projectId={projectId} /> : <Button icon={GitBranch} disabled>Push to GitHub</Button>}
+        </div>
+      </header>
+
+      {message && <Notice tone="error">{message}</Notice>}
+      {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+      {loading && <div className="ruled-panel"><PanelLoading label="Loading generated files…" rows={6} /></div>}
+      {count > 0 && <><h2 className="sr-only">Files</h2><Files projectId={projectId} files={files} /></>}
+      {count === 0 && (
+        <div className="ruled-panel ruled-panel-empty">
+          <p>{analyzed ? 'Open the analysis, choose the files you want and generate them there.' : 'Open the project once and OpsForge writes its files.'}</p>
+          <div><ButtonLink to={projectHome({ id: projectId, has_analysis: analyzed })} size="sm">{analyzed ? 'Choose files' : 'Open project'}</ButtonLink></div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function GeneratedFiles() {
+  const [params] = useSearchParams()
+  const projectId = params.get('project')
+  const projects = useLoad(loadProjects, 'Your projects could not be loaded. Check your connection, then try again.')
+
+  if (projectId) {
+    const project = projects.data?.find(({ id }) => String(id) === projectId)
+    return <ProjectFiles key={projectId} projectId={projectId} project={project} name={projects.loading ? '' : project?.name || 'Generated files'} />
+  }
+  return (
+    <>
+      <header className="page-intro">
+        <div>
+          <h1 className="page-title">Generated files</h1>
+          <p className="page-description">Choose a project to read, copy, download or push its files.</p>
+        </div>
+      </header>
+      <ProjectPicker {...projects} linkTo={({ id }) => `/app/generated-files?project=${id}`} />
+    </>
   )
 }

@@ -1,14 +1,20 @@
 import { RefreshCw } from 'lucide-react'
 import { Button } from './Button'
 
-export function PanelLoading({ label = 'Loading records…', rows = 3 }) {
+/** Holds the place of one line of text. Put it where the text will be; it takes over size and line height. */
+export function SkeletonText({ width }) {
+  return <span className="forge-skeleton" style={{ '--width': width }} aria-hidden="true" />
+}
+
+/** Bars where the rows will be. Pass the shape of the real rows as children to keep their exact height. */
+export function PanelLoading({ label = 'Loading records…', rows = 3, children }) {
   return (
-    <div className="forge-panel-loading" role="status">
-      <span className="sr-only">{label}</span>
+    <div className="forge-panel-loading">
+      <output className="sr-only">{label}</output>
       <div aria-hidden="true">
-        {Array.from({ length: rows }, (_, index) => (
+        {children || Array.from({ length: rows }, (_, index) => (
           <div className="forge-skeleton-row" key={index}>
-            <span className="forge-skeleton" /><span className="forge-skeleton" /><span className="forge-skeleton" />
+            <SkeletonText /><SkeletonText /><SkeletonText />
           </div>
         ))}
       </div>
@@ -17,7 +23,7 @@ export function PanelLoading({ label = 'Loading records…', rows = 3 }) {
 }
 
 export function PanelEmpty({ children }) {
-  return <p className="forge-panel-empty" role="status">{children}</p>
+  return <output className="forge-panel-empty">{children}</output>
 }
 
 export function PanelError({ children, onRetry }) {

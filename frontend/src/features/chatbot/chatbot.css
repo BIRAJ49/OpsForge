@@ -17,6 +17,8 @@
 .opsmind-conversation > button:first-child:hover { background: var(--forge-hover-surface); }
 .opsmind-conversation > button[aria-current] { background: var(--forge-selected); color: var(--forge-accent); font-weight: 600; }
 .opsmind-conversation > button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opsmind-conversation-loading { display: grid; gap: .125rem; padding: .5rem .75rem; font-size: .875rem; line-height: 1.5; }
+.opsmind-conversation-loading small { font-size: .8125rem; }
 .opsmind-conversation small { color: var(--forge-muted); font-size: .8125rem; font-weight: 400; }
 .opsmind-delete { position: absolute; inset-block: 0; right: .375rem; display: grid; width: 2rem; height: 2rem; margin-block: auto; place-items: center; border-radius: 6px; color: var(--forge-muted); }
 .opsmind-delete:not(:disabled):hover { background: var(--forge-control-hover); color: var(--forge-danger); }
@@ -34,7 +36,6 @@
 .opsmind-chat > :not(.sr-only) { width: min(100%, var(--opsmind-column)); margin-inline: auto; }
 .opsmind-toolbar { display: flex; justify-content: space-between; gap: .5rem; }
 .opsmind-chat > h1:not(.sr-only) { padding-top: clamp(2rem, 14vh, 8rem); margin-bottom: 1.25rem; }
-.opsmind-alert { position: sticky; z-index: 3; top: calc(var(--forge-topbar-height) + .75rem); margin-top: .75rem; padding: .7rem .9rem; border: 1px solid var(--forge-danger); border-radius: var(--forge-control-radius); background: var(--forge-surface); color: var(--forge-danger); font-size: .9375rem; }
 
 .opsmind-thread { display: grid; flex: 1; align-content: start; gap: 2.5rem; padding-block: 1.5rem 2rem; }
 .opsmind-thread > article { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; scroll-margin-top: calc(var(--forge-topbar-height) + 1.25rem); }

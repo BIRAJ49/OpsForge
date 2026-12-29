@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { MessagesSquare, Plus } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
-import { PanelError, PanelLoading } from '../../components/ui/PanelState'
+import { Notice } from '../../components/ui/Notice'
+import { PanelError } from '../../components/ui/PanelState'
 import { MESSAGE_LIMIT, contextFromLink, contextHint, examplesFor, needsProject } from './chatbotContext'
 import { Composer } from './Composer'
 import { ConversationList } from './ConversationList'
@@ -11,13 +12,13 @@ import { Thread } from './Thread'
 import { useOpsMind } from './useOpsMind'
 import './chatbot.css'
 
-function Closed({ loading, failure, caps, reload }) {
+function Closed({ failure, reload }) {
   return (
     <div className="opsmind-closed">
       <h1 className="page-title">OpsMind</h1>
-      {loading && <PanelLoading label="Loading OpsMind…" />}
-      {failure && <PanelError onRetry={reload}>{failure}</PanelError>}
-      {caps && !caps.enabled && <p>OpsMind is turned off on this server. Everything else in OpsForge works as usual.</p>}
+      {failure
+        ? <PanelError onRetry={reload}>{failure}</PanelError>
+        : <p>OpsMind is switched off on this server. Everything else in OpsForge works as usual.</p>}
     </div>
   )
 }
@@ -33,17 +34,19 @@ function Examples({ context, onPick }) {
 }
 
 function composerHint(chat) {
+  if (chat.loading) return ''
   if (chat.waiting && !chat.pending) return 'OpsMind is still answering your other question. You can send this one after that.'
   if (!chat.caps.model_configured) return 'No model is connected, so OpsMind can only list what it finds.'
   return contextHint(chat.context, chat.caps.live_telemetry)
 }
 
+/** Ready to type in from the start. Sending waits until the lists are loaded. */
 function Chat({ chat }) {
   const field = useRef(null)
   const [listOpen, setListOpen] = useState(false)
   const started = chat.turns.length > 0 || Boolean(chat.pending)
   const text = chat.question.trim()
-  const canSend = Boolean(text) && text.length <= MESSAGE_LIMIT && !chat.waiting && !chat.busy && !needsProject(chat.context)
+  const canSend = Boolean(text) && text.length <= MESSAGE_LIMIT && !chat.loading && !chat.waiting && !chat.busy && !needsProject(chat.context)
 
   function pick(example) {
     chat.setQuestion(example)
@@ -67,7 +70,7 @@ function Chat({ chat }) {
   }
 
   const list = (
-    <ConversationList conversations={chat.conversations} projects={chat.projects} busy={chat.busy}
+    <ConversationList loading={chat.loading} failed={Boolean(chat.failure)} conversations={chat.conversations} projects={chat.projects} busy={chat.busy}
       activeId={chat.active?.id} waitingFor={chat.waitingFor}
       onNew={startOver} onOpen={open} onDelete={chat.remove} />
   )
@@ -85,7 +88,7 @@ function Chat({ chat }) {
             {started && <Button variant="secondary" size="sm" icon={Plus} disabled={chat.busy} onClick={startOver}>New</Button>}
           </div>
           {chat.failure && <PanelError onRetry={chat.reload}>{chat.failure}</PanelError>}
-          {chat.error && <p role="alert" className="opsmind-alert">{chat.error}</p>}
+          {chat.error && <Notice tone="error" onClose={chat.dismissError}>{chat.error}</Notice>}
           <h1 className={started ? 'sr-only' : 'page-title'}>{started ? chat.active?.title || 'New conversation' : 'What are you working on?'}</h1>
           {started && (
             <Thread key={chat.active?.id} turns={chat.turns} pending={chat.pending} disabled={chat.busy || chat.waiting}
@@ -106,6 +109,7 @@ function Chat({ chat }) {
 export default function ChatbotPage() {
   const [params] = useSearchParams()
   const chat = useOpsMind(() => contextFromLink(params))
-  if (chat.loading || !chat.caps?.enabled) return <Closed {...chat} />
-  return <Chat chat={chat} />
+  // When only the lists cannot be loaded, questions still work.
+  const closed = chat.caps ? !chat.caps.enabled : Boolean(chat.failure)
+  return closed ? <Closed {...chat} /> : <Chat chat={chat} />
 }

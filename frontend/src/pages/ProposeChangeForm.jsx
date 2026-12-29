@@ -1,10 +1,12 @@
 import { GitPullRequest } from 'lucide-react'
 import { useId, useState } from 'react'
 import { ApplicationProblem, ProjectSelect, RadioGroup, WorkloadFields } from '../components/WorkloadFields'
+import { githubProblem } from '../components/githubProblem'
 import { Button } from '../components/ui/Button'
 import { Field } from '../components/ui/Field'
+import { Notice } from '../components/ui/Notice'
 import { useGitOpsApplication } from '../hooks/useGitOpsApplication'
-import { api, apiErrorMessage, unwrap } from '../services/api'
+import { api, clusterErrorMessage, unwrap } from '../services/api'
 import { applicationProblem } from '../utils/gitops'
 
 const changes = [{ value: 'image', label: 'Image tag' }, { value: 'replicas', label: 'Replicas' }]
@@ -37,7 +39,7 @@ export default function ProposeChangeForm({ projects, initialProjectId, onCreate
     try {
       onCreated(unwrap(await api.post(`/projects/${projectId}/deploy`, { confirmed: true, ...change })))
     } catch (failure) {
-      setError(apiErrorMessage(failure, 'Could not create the pull request.'))
+      setError(githubProblem(failure, 'The pull request could not be created. Try again in a moment.', clusterErrorMessage))
       setBusy(false)
     }
   }
@@ -52,10 +54,10 @@ export default function ProposeChangeForm({ projects, initialProjectId, onCreate
       <ProjectSelect id={id} projects={projects} value={projectId} onChange={chooseProject} />
       <RadioGroup name="kind" legend="What should change?" options={changes} value={kind} onChange={setKind} />
       {!problem && (kind === 'image' ? <ImageField id={id} /> : <WorkloadFields id={id} workloads={application.workloads} withReplicas />)}
-      {problem && <ApplicationProblem application={application} problem={problem} />}
-      {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+      {problem && <ApplicationProblem application={application} problem={problem} projectId={projectId} />}
+      {error && <Notice tone="error">{error}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-sm text-xs text-slate-400">This opens a pull request in your repository. Nothing is deployed until you merge it.</p>
+        <p className="max-w-sm text-sm text-slate-400">This opens a pull request in your repository. Nothing is deployed until you merge it.</p>
         <Button type="submit" icon={GitPullRequest} loading={busy} disabled={Boolean(problem)}>Create pull request</Button>
       </div>
     </form>

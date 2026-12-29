@@ -8,19 +8,32 @@ from app.core.response import success_response
 from app.models.download import Download
 from app.models.project import Project
 from app.schemas.user import UserOut
+from app.services.project_service import analyzed_project_ids
 
 router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.get("/me")
 def me(current_user=Depends(get_current_user)):
-    return success_response("User profile loaded", UserOut.model_validate(current_user).model_dump())
+    return success_response(
+        "User profile loaded", UserOut.model_validate(current_user).model_dump()
+    )
 
 
 @router.get("/dashboard")
 def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    projects = db.scalars(select(Project).where(Project.owner_id == current_user.id).order_by(Project.created_at.desc())).all()
-    downloads = db.scalar(select(func.count(Download.id)).where(Download.user_id == current_user.id)) or 0
+    projects = db.scalars(
+        select(Project)
+        .where(Project.owner_id == current_user.id)
+        .order_by(Project.created_at.desc())
+    ).all()
+    downloads = (
+        db.scalar(
+            select(func.count(Download.id)).where(Download.user_id == current_user.id)
+        )
+        or 0
+    )
+    analyzed = analyzed_project_ids(db, projects[:8])
     recent_projects = [
         {
             "id": project.id,
@@ -28,8 +41,12 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
             "title": project.name.replace("-", " ").title(),
             "project_type": project.deployment_type.value,
             "difficulty": "Intermediate",
+            "has_analysis": project.id in analyzed,
             "created_at": project.created_at,
-            "downloads": db.scalar(select(func.count(Download.id)).where(Download.project_id == project.id)) or 0,
+            "downloads": db.scalar(
+                select(func.count(Download.id)).where(Download.project_id == project.id)
+            )
+            or 0,
         }
         for project in projects[:8]
     ]

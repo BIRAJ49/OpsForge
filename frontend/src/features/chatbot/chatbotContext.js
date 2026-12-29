@@ -65,7 +65,7 @@ export function contextHint(context, liveData) {
   if (!LIVE_SOURCES.has(context.source)) return ''
   return liveData
     ? 'Live data only works for projects whose ownership OpsForge has verified.'
-    : 'Live data is turned off, so there may be nothing to look at here.'
+    : 'Live data is switched off, so there may be nothing to look at here.'
 }
 
 export function examplesFor({ projectId, source }) {
