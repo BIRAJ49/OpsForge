@@ -6,6 +6,29 @@ It neither trains a model nor grants approval by itself. Runtime retrieval is
 opt-in using the approved index described below. Do not commit corpus
 exports, approval manifests or index files to Git.
 
+## The guides of OpsForge
+
+`docs/chatbot-knowledge/` holds short guides about common problems and about using
+OpsForge. OpsMind may use a guide only after a person has read it and said yes. From
+`backend/`, on your own computer:
+
+```bash
+mkdir -p ~/opsmind-knowledge && chmod 700 ~/opsmind-knowledge
+export OPSMIND_KNOWLEDGE_OUTPUT_ROOT=~/opsmind-knowledge
+python -m app.services.chatbot.knowledge.guides --reviewer "<your name>"
+```
+
+It shows one guide after the other and asks about each. The answers are kept in that
+folder, so the next time it only asks about guides that are new or were changed. At the
+end it writes `knowledge.sqlite` from the approved guides.
+
+To use it in the cluster, create a ConfigMap from that file, mount it read-only into the
+backend, and set `CHATBOT_KNOWLEDGE_ENABLED=true` and `CHATBOT_KNOWLEDGE_PATH` to the
+mounted file. Keep the approvals and the index out of Git.
+
+The rest of this page is about other sources, such as an audited collection of
+configuration files.
+
 ## Data flow
 
 1. Import the finalized audited release or canonical knowledge JSONL.
@@ -59,11 +82,11 @@ fields are supported by the separate preparation command:
 
 ```bash
 python -m app.services.chatbot.knowledge.pipeline prepare \
-  --input ../docs/chatbot-knowledge/bootstrap.jsonl
+  --input "$DATA/documents.jsonl"
 # Outputs: knowledge.review.jsonl, prepare.report.json
 ```
 
-The five authored bootstrap runbooks are **unapproved drafts**, not proof
+Prepared documents are **unapproved drafts**, not proof
 of real incidents. Each source must have a stable document ID, title, domain,
 kind, split, source URI, pinned revision, SPDX license, lineage, validation
 state, content and SHA-256. Verified fixes additionally require a validation
