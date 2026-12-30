@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { renewLogin } from './renewLogin'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
 
@@ -25,6 +26,31 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+// These answer 401 for what was sent to them, not because the login ran out.
+const loginRequests = new Set(['/auth/login', '/auth/refresh'])
+
+function loginRefused({ config, response }) {
+  return response?.status === 401 && !loginRequests.has(config.url) && Boolean(localStorage.getItem('opsforge_access_token'))
+}
+
+async function askForTokens(refreshToken) {
+  return unwrap(await api.post('/auth/refresh', { refresh_token: refreshToken }, { timeout: 15000 }))
+}
+
+/** Access tokens are short-lived. Get a new one and send the request again; only without one the session has ended. */
+async function sendAgain(error) {
+  const { config } = error
+  try {
+    const refusedToken = config.headers.Authorization?.replace('Bearer ', '')
+    if (!config.sentAgain && await renewLogin(refusedToken, askForTokens)) return api({ ...config, sentAgain: true })
+  } catch (problem) {
+    // A server that cannot be reached does not end the session.
+    if (problem.response?.status !== 401) throw problem
+  }
+  if (localStorage.getItem('opsforge_access_token')) window.dispatchEvent(new CustomEvent('opsforge:session-ended'))
+  throw error
+}
+
 api.interceptors.response.use(
   (response) => {
     report('opsforge:api-end', response.config)
@@ -32,11 +58,7 @@ api.interceptors.response.use(
   },
   (error) => {
     report('opsforge:api-end', error.config)
-    // Refused although a login is stored: it has ended.
-    if (error.response?.status === 401 && localStorage.getItem('opsforge_access_token')) {
-      window.dispatchEvent(new CustomEvent('opsforge:session-ended'))
-    }
-    return Promise.reject(error)
+    return loginRefused(error) ? sendAgain(error) : Promise.reject(error)
   },
 )
 
