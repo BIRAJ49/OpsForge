@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -39,6 +39,15 @@ def create_token_pair(db: Session, user: User) -> dict:
         "refresh_token": refresh_token,
         "token_type": "bearer",
     }
+
+
+def end_logins(db: Session, user: User) -> None:
+    """Nobody can renew a login of this user any more; a new one is needed."""
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False))
+        .values(revoked=True)
+    )
 
 
 def register(db: Session, payload: RegisterRequest) -> User:
@@ -129,6 +138,7 @@ def reset_password(db: Session, email: str, code: str, new_password: str) -> Use
         raise HTTPException(status_code=400, detail="Invalid or expired reset code")
     reset_token.used = True
     user.password_hash = hash_password(new_password)
+    end_logins(db, user)
     return user
 
 
