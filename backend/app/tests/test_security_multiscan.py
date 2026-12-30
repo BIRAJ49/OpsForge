@@ -283,7 +283,7 @@ def test_zip_is_only_for_code_scans(shop, scanner):
 
 
 def test_only_one_scan_runs_at_a_time(shop, scanner):
-    with service._one_at_a_time():
+    with service.one_at_a_time():
         response = shop.scan("source", zipped(app_py=""))
     assert response.status_code == 429
     assert response.json()["error_code"] == "SCAN_RUNNING"

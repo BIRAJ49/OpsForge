@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.models.security_scan import SecurityScan
+from app.services import remote_scanner
 from app.services.github_repo_analyzer_service import (
     clone_github_repo,
     github_repo_parts,
@@ -48,8 +49,14 @@ FILES_REQUIRED = "Generate a supported set of deployment files first"
 _running = threading.Lock()
 
 
-def scanner_available() -> bool:
+def program_available() -> bool:
     return settings.TRIVY_ENABLED and shutil.which(settings.TRIVY_PATH) is not None
+
+
+def scanner_available() -> bool:
+    if settings.SCANNER_URL:
+        return remote_scanner.is_ready()
+    return program_available()
 
 
 def _count(report: dict) -> dict[str, int]:
@@ -160,7 +167,7 @@ def _command(scan_type: str, target: str, report: Path) -> list[str]:
     ]
 
 
-def _run_scan(scan_type: str, target: str, timeout: float) -> list | None:
+def run_program(scan_type: str, target: str, timeout: float) -> list | None:
     """Return Trivy's result groups, or None when it did not finish properly."""
     environment = {name: os.environ[name] for name in ENVIRONMENT if name in os.environ}
     environment["TRIVY_DISABLE_TELEMETRY"] = "true"
@@ -193,8 +200,15 @@ def _run_scan(scan_type: str, target: str, timeout: float) -> list | None:
     return result.get("Results") or []
 
 
+def _run_scan(scan_type: str, target: str, timeout: float) -> list | None:
+    if settings.SCANNER_URL:
+        folder = None if scan_type == IMAGE else Path(target)
+        return remote_scanner.scan(scan_type, target, folder, timeout)
+    return run_program(scan_type, target, timeout)
+
+
 @contextmanager
-def _one_at_a_time():
+def one_at_a_time():
     if not _running.acquire(blocking=False):
         raise HTTPException(429, "Another security scan is running")
     try:
@@ -217,7 +231,7 @@ def scan_project(
     if not scanner_available():
         raise HTTPException(503, "Scanner unavailable")
     with (
-        _one_at_a_time(),
+        one_at_a_time(),
         _scan_target(db, project, scan_type, token, archive) as (targets, label),
     ):
         deadline = time.monotonic() + TIMEOUT_SECONDS

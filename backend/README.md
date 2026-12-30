@@ -97,6 +97,7 @@ admin passwords. Keep `.env` owner-readable only and never commit it.
 | AI | `AI_ENABLED`, `AI_PROVIDER`, `AI_REQUEST_TIMEOUT_SECONDS`, `AI_GENERATION_BUDGET_SECONDS`, `AI_GENERATION_CONCURRENCY`, provider settings |
 | Telemetry | `MONITORING_MODE=mock\|prometheus`, `PROMETHEUS_URL`, query timeout; `LOGS_MODE=off\|loki`, `LOKI_URL`, namespace/timeout |
 | On-demand scan | `TRIVY_ENABLED=false` by default; `TRIVY_PATH` only for a separately installed local scanner |
+| Separate scanner | `SCANNER_URL` empty by default; address of `app/scanner.py` running with its own limits ([Security scans](../docs/security-scans.md)) |
 
 The backend upload-size default is 50 MB in code and the example env opts into
 500 MB; the frontend Nginx proxy independently limits requests to 50 MiB.
