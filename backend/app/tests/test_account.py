@@ -22,6 +22,10 @@ NEW = "-".join(["another", "example", "login"])
 def foreign_keys():
     """SQLite only checks references when it is told to; PostgreSQL always does."""
 
+    if engine.dialect.name != "sqlite":
+        yield
+        return
+
     def turn_on(connection, _):
         connection.execute("PRAGMA foreign_keys=ON")
 
