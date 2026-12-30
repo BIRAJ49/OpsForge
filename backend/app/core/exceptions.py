@@ -194,7 +194,23 @@ SCAN_ERRORS = {
         "Link a GitHub repository to this project, or upload a ZIP of its code.",
     ),
 }
-PUBLIC_ERRORS = GITHUB_PUSH_ERRORS | DEPLOYMENT_ERRORS | HEALING_ERRORS | SCAN_ERRORS
+ACCOUNT_ERRORS = {
+    (400, "Current password is wrong"): (
+        "WRONG_PASSWORD",
+        "That is not your current password.",
+    ),
+    (400, "Admins cannot delete their own account"): (
+        "ADMIN_ACCOUNT",
+        "Admin accounts cannot be deleted here.",
+    ),
+}
+PUBLIC_ERRORS = (
+    GITHUB_PUSH_ERRORS
+    | DEPLOYMENT_ERRORS
+    | HEALING_ERRORS
+    | SCAN_ERRORS
+    | ACCOUNT_ERRORS
+)
 
 
 def status_error(status: int) -> JSONResponse:
