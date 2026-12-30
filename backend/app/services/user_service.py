@@ -1,8 +1,8 @@
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
+from app.services.auth_service import end_logins
 
 
 def list_users(db: Session) -> list[User]:
@@ -22,10 +22,6 @@ def disable_user(user: User) -> User:
 def enable_user(db: Session, user: User) -> User:
     """Allow new logins. Logins from before the account was disabled stay ended."""
     if not user.is_active:
-        db.execute(
-            update(RefreshToken)
-            .where(RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False))
-            .values(revoked=True)
-        )
+        end_logins(db, user)
         user.is_active = True
     return user

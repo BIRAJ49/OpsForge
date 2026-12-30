@@ -9,12 +9,14 @@ from app.models.deployment import Deployment
 from app.models.integration import Integration
 from app.models.project import Project
 from app.models.user import User
+from app.services.email_service import create_reset_code
 from app.tests.test_admin_accounts import EMAIL, LOGIN, REFRESH, _bearer, member
 from app.tests.test_chatbot_foundation import make_file, make_project, token_for
 
 __all__ = ["member"]
 CHANGE = "/api/users/me/password"
 DELETE = "/api/users/me/delete"
+RESET = "/api/auth/reset-password"
 NEW = "-".join(["another", "example", "login"])
 
 
@@ -40,6 +42,11 @@ def _login(client, credentials):
     return client.post(LOGIN, json=credentials).json()["data"]
 
 
+def _refresh(client, tokens):
+    payload = {"refresh_token": tokens["refresh_token"]}
+    return client.post(REFRESH, json=payload).status_code
+
+
 def test_new_password_ends_other_logins(client, member):
     _, credentials = member
     other, here = _login(client, credentials), _login(client, credentials)
@@ -52,13 +59,30 @@ def test_new_password_ends_other_logins(client, member):
     changed = response.json()["data"]
     assert changed["user"]["email"] == EMAIL
 
-    def refresh(tokens):
-        payload = {"refresh_token": tokens["refresh_token"]}
-        return client.post(REFRESH, json=payload).status_code
-
-    assert [refresh(tokens) for tokens in (other, here, changed)] == [401, 401, 200]
+    found = [_refresh(client, tokens) for tokens in (other, here, changed)]
+    assert found == [401, 401, 200]
     assert client.post(LOGIN, json=credentials).status_code == 401
     assert _login(client, {"email": EMAIL, "password": NEW})
+
+
+def test_reset_by_email_ends_every_login(client, member):
+    user_id, credentials = member
+    before = _login(client, credentials)
+    with SessionLocal() as db:
+        code = create_reset_code(db, db.get(User, user_id))
+        db.commit()
+    wrong = "".join(str(9 - int(digit)) for digit in code)
+    payload = {"email": EMAIL, "code": wrong, "new_password": NEW}
+
+    assert client.post(RESET, json=payload).status_code == 400
+    still_valid = client.post(
+        REFRESH, json={"refresh_token": before["refresh_token"]}
+    ).json()["data"]
+    assert client.post(RESET, json=payload | {"code": code}).status_code == 200
+
+    assert _refresh(client, still_valid) == 401
+    assert client.post(LOGIN, json=credentials).status_code == 401
+    assert _refresh(client, _login(client, {"email": EMAIL, "password": NEW})) == 200
 
 
 def test_wrong_password_changes_nothing(client, member):
