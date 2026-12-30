@@ -124,6 +124,7 @@ Source: [`guest.py`](../backend/app/api/routes/guest.py)
 | --- | --- | --- |
 | GET | `/api/guest/usage` | No bearer dependency (see route) |
 | POST | `/api/guest/usage/increment` | No bearer dependency (see route) |
+| POST | `/api/guest/generate` | No bearer dependency (see route) |
 
 ## Healing
 

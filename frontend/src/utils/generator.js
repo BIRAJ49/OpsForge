@@ -1,4 +1,4 @@
-import { api } from '../services/api'
+import { api, unwrap } from '../services/api'
 import { downloadBlob } from './download'
 import { buildPdf } from './pdf'
 import { zipFiles } from './zip'
@@ -16,51 +16,13 @@ export const PROJECT_TYPES = [
 export const DIFFICULTIES = ['Beginner', 'Intermediate', 'Advanced']
 
 const TOOLS_BY_TYPE = {
-  Docker: ['Docker', 'Docker Compose', 'Makefile'],
-  Kubernetes: ['Docker', 'Kubernetes', 'kubectl', 'NGINX Ingress'],
-  'CI/CD': ['GitHub Actions', 'GHCR', 'Trivy'],
-  Terraform: ['Terraform', 'AWS provider', 'remote state placeholder'],
-  'AWS Deployment': ['AWS EC2', 'Security Groups', 'IAM', 'K3s'],
-  Monitoring: ['Prometheus-ready metrics', 'Grafana-ready dashboard', 'Alert rules'],
-  'Self-Healing DevOps': ['Kubernetes probes', 'HPA', 'rollback workflow', 'incident rules'],
-}
-
-const TEMPLATE_FEATURES = {
-  Docker: [
-    'Containerized app runtime with a Dockerfile and compose file',
-    'Local development stack with service ports and environment placeholders',
-    'Build and run steps for checking the app before deployment',
-  ],
-  Kubernetes: [
-    'Kubernetes deployment, service, and ingress manifests',
-    'Container image placeholders for GitHub Container Registry',
-    'Cluster deployment steps with namespace and runtime configuration notes',
-  ],
-  'CI/CD': [
-    'GitHub Actions workflow for validation and deployment',
-    'Build, scan, package, and release stages with secure secret placeholders',
-    'Steps for pushing generated files from the repository',
-  ],
-  Terraform: [
-    'Terraform infrastructure files with provider and variable placeholders',
-    'Provisioning plan for cloud resources',
-    'State and secret handling notes',
-  ],
-  'AWS Deployment': [
-    'AWS compute, networking, IAM, and security group placeholders',
-    'Deployment plan for running an app on AWS',
-    'Checklist for credentials, access, rollout, and rollback',
-  ],
-  Monitoring: [
-    'Service plan with metrics, dashboards, and alerting notes',
-    'Prometheus and Grafana setup notes',
-    'Steps for checking runtime health',
-  ],
-  'Self-Healing DevOps': [
-    'Health checks, rollback flow, and incident response notes',
-    'Kubernetes autoscaling and recovery deployment files',
-    'Healing workflow with approval and execution steps',
-  ],
+  Docker: ['Docker', 'Docker Compose'],
+  Kubernetes: ['Docker', 'Kubernetes'],
+  'CI/CD': ['GitHub Actions', 'GHCR', 'Kubernetes'],
+  Terraform: ['Terraform', 'AWS'],
+  'AWS Deployment': ['Terraform', 'AWS', 'K3s'],
+  Monitoring: ['Docker', 'Kubernetes'],
+  'Self-Healing DevOps': ['Kubernetes', 'Argo CD'],
 }
 
 const PROJECTS_KEY = 'opsforge_generated_projects'
@@ -184,29 +146,6 @@ function inferBlueprint(description, selectedProjectType, selectedDifficulty) {
       ? 'Beginner'
       : selectedDifficulty
 
-  const features = [
-    has('auth', 'login', 'user') && 'User authentication and account-aware project workflows',
-    has('api', 'backend', 'fastapi', 'node', 'django') && 'Backend API service with environment-based configuration',
-    has('frontend', 'react', 'dashboard', 'ui') && 'Frontend app shell and deployment notes',
-    has('postgres', 'database', 'sql') && 'PostgreSQL database configuration with secure placeholders',
-    has('redis', 'cache', 'queue') && 'Redis cache or queue service wiring',
-    has('docker', 'container', 'compose') && 'Containerized local runtime with Docker files',
-    has('kubernetes', 'k8s', 'helm', 'ingress') && 'Kubernetes manifests and ingress-ready service routing',
-    has('monitoring', 'prometheus', 'grafana', 'metrics') && 'Monitoring configuration and operational checks',
-    has('security', 'trivy', 'scan', 'secrets') && 'Security scanning and secret placeholder handling',
-    has('github', 'ci', 'cd', 'pipeline', 'workflow') && 'GitHub Actions workflow for validation and release',
-    has('aws', 'terraform', 'ec2', 'vpc', 'iam') && 'AWS infrastructure placeholders for Terraform-based provisioning',
-    has('self healing', 'self-healing', 'auto heal', 'auto-heal', 'rollback') && 'Self-healing hooks, rollback flow, and incident response notes',
-  ].filter(Boolean)
-
-  if (!features.length) {
-    features.push(
-      'Application runtime scaffold based on the project description',
-      'DevOps files with secure placeholder values',
-      'Implementation plan from local development to release',
-    )
-  }
-
   const tools = [
     has('react', 'frontend', 'dashboard') && 'React',
     has('fastapi', 'api', 'backend') && 'FastAPI',
@@ -226,87 +165,57 @@ function inferBlueprint(description, selectedProjectType, selectedDifficulty) {
     title: inferTitle(description, projectType),
     projectType,
     difficulty,
-    features,
-    tools: Array.from(new Set(tools.length ? tools : ['Docker', 'GitHub Actions', 'README'])),
+    tools: tools.length ? tools : ['Docker'],
   }
 }
 
-function templateBlueprint(projectType, difficulty, description) {
+function templateBlueprint(projectType, difficulty) {
   return {
     title: `${difficulty} ${projectType} Project`,
     projectType,
     difficulty,
-    features: TEMPLATE_FEATURES[projectType] || TEMPLATE_FEATURES.Kubernetes,
-    tools: TOOLS_BY_TYPE[projectType] || ['Docker', 'GitHub Actions', 'README'],
-    source: 'template',
-    description: description.trim(),
+    tools: TOOLS_BY_TYPE[projectType],
   }
 }
 
-function fileSet(projectType, title, description, features) {
-  const slug = slugify(title)
-  const base = {
-    'README.md': `# ${title}\n\nOpsForge created this from the project description:\n\n> ${description || 'No description provided.'}\n\n## What this project does\n\n${features.map((feature) => `- ${feature}`).join('\n')}\n\n## Goal\nCreate a ${projectType} project with secure defaults, implementation steps, and deployable DevOps files.\n`,
-    'docs/implementation-plan.md': `# Implementation Plan\n\n${features.map((feature, index) => `${index + 1}. ${feature}`).join('\n')}\n\n## Release Path\n\n1. Review generated files.\n2. Configure secrets and environment values.\n3. Run local validation.\n4. Push to GitHub.\n5. Deploy through the selected runtime target.\n`,
-  }
-
-  const files = { ...base }
-  if (['Docker', 'Kubernetes', 'Self-Healing DevOps'].includes(projectType)) {
-    files.Dockerfile = 'FROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install -r requirements.txt\nCOPY . .\nCMD ["uvicorn", "app.main:app", "--host", "0.0.0.0"]\n'
-    files['docker-compose.yml'] = 'services:\n  app:\n    build: .\n    ports:\n      - "8000:8000"\n  redis:\n    image: redis:7-alpine\n'
-  }
-  if (['Kubernetes', 'Monitoring', 'Self-Healing DevOps'].includes(projectType)) {
-    files['deployment.yaml'] = `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ${slug}\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: ${slug}\n  template:\n    metadata:\n      labels:\n        app: ${slug}\n    spec:\n      containers:\n        - name: app\n          image: ghcr.io/BIRAJ49/${slug}:latest\n`
-    files['service.yaml'] = `apiVersion: v1\nkind: Service\nmetadata:\n  name: ${slug}\nspec:\n  selector:\n    app: ${slug}\n  ports:\n    - port: 80\n      targetPort: 8000\n`
-    files['ingress.yaml'] = `apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: ${slug}\nspec:\n  ingressClassName: nginx\n`
-  }
-  if (['Terraform', 'AWS Deployment'].includes(projectType)) {
-    files['main.tf'] = 'resource "aws_instance" "app" {\n  ami           = var.ami_id\n  instance_type = var.instance_type\n  subnet_id     = var.subnet_id\n}\n'
-    files['variables.tf'] = 'variable "ami_id" { default = "replace-with-ami-id" }\nvariable "instance_type" { default = "replace-with-instance-type" }\nvariable "subnet_id" { default = "replace-with-subnet-id" }\n'
-  }
-  if (['CI/CD', 'Kubernetes', 'Self-Healing DevOps'].includes(projectType)) {
-    files['.github/workflows/deploy.yml'] = 'name: Deploy\non:\n  push:\n    branches: [main]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: echo "Build, scan, push, update GitOps"\n'
-  }
-  return files
-}
-
-export function generateProject({ projectType, difficulty, requirement, user, generationMode = 'ai' }) {
-  const blueprint = generationMode === 'template'
-    ? templateBlueprint(projectType, difficulty, requirement)
-    : inferBlueprint(requirement, projectType, difficulty)
-  const title = blueprint.title
-  const files = fileSet(blueprint.projectType, title, requirement, blueprint.features)
-  const sourceLabel = generationMode === 'template' ? 'used the selected template' : 'analyzed the description'
-  const architecture = generationMode === 'template'
-    ? `The architecture follows the ${blueprint.projectType} template. It includes the expected files, tools, implementation order, and secure placeholders for this template.`
-    : 'The architecture comes from the requested features. It separates runtime, configuration, infrastructure files, CI/CD, and documentation so the project can move from local checks to deployment.'
-
+/** What is known about a project before its files are made. */
+export function planProject({ projectType, difficulty, requirement, user, generationMode = 'ai' }) {
+  const template = generationMode === 'template'
+  const blueprint = template ? templateBlueprint(projectType, difficulty) : inferBlueprint(requirement, projectType, difficulty)
   return {
     id: createLocalId(),
     owner: user?.email || 'guest',
-    title,
+    title: blueprint.title,
     projectType: blueprint.projectType,
     difficulty: blueprint.difficulty,
     generationMode,
     requirement: requirement || `Generated from the ${blueprint.projectType} template.`,
-    overview: `OpsForge ${sourceLabel} and created ${blueprint.difficulty === 'Beginner' ? 'a' : 'an'} ${blueprint.difficulty.toLowerCase()} ${blueprint.projectType} project with features, steps, secure placeholders, and downloadable files.`,
-    architecture,
-    features: blueprint.features,
-    tools: blueprint.tools.length ? blueprint.tools : TOOLS_BY_TYPE[blueprint.projectType] || ['Docker', 'GitHub Actions'],
+    architecture: 'The application code, the files that run it and the files that deploy it are kept apart, so each can change on its own.',
+    tools: blueprint.tools,
     steps: [
-      generationMode === 'template'
-        ? `Start from the ${blueprint.projectType} template and review the included assumptions.`
-        : 'Translate the project description into concrete application features and runtime dependencies.',
-      'Create the repository structure, docs, and environment placeholders.',
-      `Generate application, container, infrastructure, and automation files for ${generationMode === 'template' ? 'the selected template' : 'the inferred target'}.`,
-      'Add validation, security scanning, deployment, and review steps.',
-      'Run locally, configure secrets, push to GitHub, and deploy through the generated workflow.',
+      'Read README.md. It says what the files expect from your code and what was assumed.',
+      'Put your application into the folders named there.',
+      'Try it on your own computer before you deploy it.',
+      'Replace the example values, and keep passwords and keys out of Git.',
+      'Push everything to your repository and deploy it.',
     ],
-    folderStructure: ['app/', 'infra/', 'k8s/', '.github/workflows/', 'README.md'],
-    files,
+    files: {},
     downloads: { zip: 0, pdf: 0 },
     createdAt: new Date().toISOString(),
   }
+}
+
+/** The project of a visitor, with the files that the server made for it. */
+export async function generateForVisitor(input) {
+  const project = planProject(input)
+  const made = unwrap(await api.post('/guest/generate', {
+    name: project.title,
+    description: input.requirement,
+    template: input.generationMode === 'template' ? input.projectType : null,
+    depth: project.difficulty,
+  }, { headers: { 'X-Guest-Id': getGuestId() } }))
+  incrementGuestCount()
+  return { ...project, files: made.files, features: made.features, tools: made.tools }
 }
 
 function paragraphs(text) {

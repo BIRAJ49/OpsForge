@@ -9,42 +9,37 @@ from app.models.generated_file import GeneratedFile
 from app.schemas.project import GitHubPushRequest
 from app.services import github_service
 from app.services.audit_service import record_audit
+from app.services.described_project_service import build_described_files
 from app.services.generate_from_analysis_service import WORKFLOW_MARKER
-from app.services.generator_service import build_files
 from app.services.ghcr_service import project_images
 from app.services.integration_service import get_user_config_value, get_user_secret
 
 router = APIRouter(tags=["github-ghcr"])
+WORKFLOW_PATH = ".github/workflows/ci-cd.yml"
+
+
+def _is_legacy_workflow(content: str) -> bool:
+    # Generated workflows of today build the real images; never swap those.
+    if WORKFLOW_MARKER in content:
+        return False
+    return (
+        "secrets.GHCR_USERNAME" in content
+        or "secrets.GHCR_TOKEN" in content
+        or "run backend tests here" in content
+        or "docker build -t" in content
+        and " ." in content
+    )
 
 
 def _upgrade_legacy_workflow(
     project, files: list[GeneratedFile], github_username: str | None
 ) -> None:
-    current_workflow = next(
-        (
-            spec["content"]
-            for spec in build_files(project, github_username)
-            if spec["file_path"] == ".github/workflows/ci-cd.yml"
-        ),
-        None,
-    )
-    if not current_workflow:
-        return
     for file in files:
-        if file.file_path != ".github/workflows/ci-cd.yml":
-            continue
-        # Analysis-generated workflows build the real images; never swap them for the starter.
-        if WORKFLOW_MARKER in file.content:
-            continue
-        legacy_manual_workflow = (
-            "secrets.GHCR_USERNAME" in file.content
-            or "secrets.GHCR_TOKEN" in file.content
-            or "run backend tests here" in file.content
-            or "docker build -t" in file.content
-            and " ." in file.content
-        )
-        if legacy_manual_workflow:
-            file.content = current_workflow
+        if file.file_path == WORKFLOW_PATH and _is_legacy_workflow(file.content):
+            [workflow] = build_described_files(
+                project, github_username, selected_file_paths=[WORKFLOW_PATH]
+            )
+            file.content = workflow["content"]
 
 
 @router.post("/projects/{project_id}/github/create-repo")

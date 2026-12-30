@@ -31,7 +31,7 @@ const brief = 'A React and FastAPI dashboard with login, PostgreSQL and Redis, d
 const workflow = [
   { icon: Braces, title: 'Describe the project', text: 'Name the frameworks, the data stores and where it should run.', panel: 'What are you building?', content: <p className="workflow-brief">{brief}</p> },
   { icon: LayoutTemplate, title: 'Or start from a template', text: 'Seven templates, from Docker to self-healing, each in three depths.', panel: 'Template and depth', content: <WorkflowChoices /> },
-  { icon: FileCode2, title: 'Review the output', text: 'Read the architecture, the steps and every starter file.', panel: 'Generated files', content: <WorkflowFiles names={['README.md', 'Dockerfile', 'docker-compose.yml', 'deployment.yaml', 'service.yaml', 'ingress.yaml', '.github/workflows/deploy.yml']} /> },
+  { icon: FileCode2, title: 'Review the output', text: 'Read the architecture, the steps and every starter file.', panel: 'Generated files', content: <WorkflowFiles names={['README.md', 'backend/Dockerfile', 'frontend/Dockerfile', 'docker-compose.yml', 'k8s/backend-deployment.yaml', 'k8s/services.yaml', '.github/workflows/ci-cd.yml']} /> },
   { icon: Box, title: 'Export your project', text: 'Download the files as a ZIP, or the plan as a PDF.', panel: 'Downloads', content: <WorkflowFiles names={['kubernetes-project.zip', 'kubernetes-project.pdf']} /> },
 ]
 
