@@ -74,17 +74,22 @@ app.listen(3000)
     },
     "sample-go": {
         "go.mod": "module sample\n\ngo 1.23\n",
-        "main.go": """package main
+        # A second program and a shared package, like in many Go repositories.
+        "cmd/migrate/main.go": "package main\n\nfunc main() {}\n",
+        "internal/text/text.go": 'package text\n\nconst Status = "running"\n',
+        "cmd/api/main.go": """package main
 
 import (
 	"fmt"
 	"log"
 	"net/http"
+
+	"sample/internal/text"
 )
 
 func main() {
 	http.HandleFunc("/", func(response http.ResponseWriter, request *http.Request) {
-		fmt.Fprint(response, "running")
+		fmt.Fprint(response, text.Status)
 	})
 	log.Fatal(http.ListenAndServe(":8000", nil))
 }

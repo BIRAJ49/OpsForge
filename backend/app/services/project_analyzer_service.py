@@ -244,6 +244,7 @@ def _backend_profile(analysis: dict) -> dict:
         "database_url_scheme",
         "lockfile",
         "java_version",
+        "go_version",
     ):
         if key in runtime:
             backend[key] = runtime[key]
@@ -293,7 +294,7 @@ def _default_backend_install(stack: list[str]) -> str:
     if "Java Gradle" in stack:
         return "gradle build -x test"
     if "Go" in stack:
-        return "go mod download"
+        return "go build -o /app/server ."
     return f"pip install -r {REQUIREMENTS_TXT}"
 
 
@@ -308,6 +309,8 @@ def _default_backend_start(stack: list[str]) -> str:
         return "npm start"
     if "Java Maven" in stack or "Java Gradle" in stack:
         return "java -jar app.jar"
+    if "Go" in stack:
+        return "./server"
     return ""
 
 

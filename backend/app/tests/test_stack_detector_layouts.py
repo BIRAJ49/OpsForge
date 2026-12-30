@@ -232,3 +232,68 @@ def test_java_does_not_replace_another_backend(tmp_path):
     result = detect_project(_write(tmp_path, files))
     assert result["backend_path"] == "api"
     assert "java_version" not in result["backend_runtime"]
+
+
+GO_SERVER = 'package main\n\nfunc main() {\n\thttp.ListenAndServe(":9000", nil)\n}\n'
+GO_TOOL = "package main\n\nfunc main() {}\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "package", "port"),
+    [
+        ({"main.go": GO_SERVER, "cmd/tool/main.go": GO_TOOL}, ".", 9000),
+        (
+            {"cmd/api/main.go": GO_SERVER, "cmd/admin/main.go": GO_TOOL},
+            "./cmd/api",
+            9000,
+        ),
+        (
+            {"cmd/worker/main.go": GO_TOOL, "cmd/server/main.go": GO_TOOL},
+            "./cmd/server",
+            8080,
+        ),
+        ({"cmd/b/main.go": GO_TOOL, "cmd/a/main.go": GO_TOOL}, "./cmd/a", 8080),
+        ({"cmd/a/helper.go": "package main\n", "shop/run.go": GO_TOOL}, "./shop", 8080),
+        ({"lib/lib.go": "package lib\n"}, ".", 8080),
+        ({"a;b/main.go": GO_TOOL}, ".", 8080),
+        ({"main.go": GO_TOOL + 'var cache = "localhost:6379"'}, ".", 8080),
+    ],
+    ids=["top", "listens", "name", "order", "function", "none", "unsafe", "redis"],
+)
+def test_go_program_and_port(tmp_path, files, package, port):
+    result = detect_project(
+        _write(
+            tmp_path,
+            {
+                "svc/go.mod": "module app\n",
+                **{f"svc/{name}": text for name, text in files.items()},
+            },
+        )
+    )
+    assert result["backend_path"] == "svc"
+    assert result["build_commands"]["backend"] == f"go build -o /app/server {package}"
+    assert result["detected_ports"]["backend"] == port
+
+
+def test_go_notes_say_what_to_check(tmp_path):
+    files = {
+        "go.mod": "module app\n",
+        "cmd/a/main.go": GO_TOOL,
+        "cmd/b/main.go": GO_TOOL,
+    }
+    notes = " ".join(detect_project(_write(tmp_path, files))["deployment_notes"])
+    assert "2 Go programs" in notes
+    assert "the files use 8080" in notes
+
+
+@pytest.mark.parametrize(
+    ("module", "version"),
+    [
+        ("module app\ngo 1.25.3\n", "1.25"),
+        ("module app\ngo 1.18\n", "1.23"),
+        ("", "1.23"),
+    ],
+)
+def test_go_image_is_new_enough(tmp_path, module, version):
+    result = detect_project(_write(tmp_path, {"go.mod": module}))
+    assert result["backend_runtime"]["go_version"] == version

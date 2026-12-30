@@ -66,7 +66,7 @@ BACKEND_CODE = {
     FLASK: "`requirements.txt` and `app.py`",
     EXPRESS: "`package.json` with a `start` script, and `package-lock.json`",
     NESTJS: "`package.json` with a `start` script, and `package-lock.json`",
-    "Go": "`go.mod` and one `main` package",
+    "Go": "`go.mod`, and the `main` package next to it",
     "Java Maven": "`pom.xml` that builds a JAR which runs with `java -jar`",
 }
 
