@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { Check, Download, FileText as DocumentIcon } from 'lucide-react'
 import { GitHubPushLink } from '../../components/GitHubPushLink'
 import { Button, ButtonLink } from '../../components/ui/Button'
@@ -197,7 +197,6 @@ function PushAccess({ project }) {
 }
 
 function Result({ project, onChanged }) {
-  const { state } = useLocation()
   const [section, setSection] = useState('Overview')
   const [message, setMessage] = useState('')
   const files = Object.entries(project.files || {})
@@ -240,7 +239,6 @@ function Result({ project, onChanged }) {
         </div>
       </header>
 
-      {state?.notice && <Notice tone="warning">{state.notice}</Notice>}
       {message && <Notice tone="error">{message}</Notice>}
 
       <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">

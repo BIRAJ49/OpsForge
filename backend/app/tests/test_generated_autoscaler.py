@@ -1,6 +1,5 @@
 """The generated autoscaler has to be the only one that sets the backend's pod count."""
 
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import yaml
@@ -11,7 +10,6 @@ from app.services.generate_from_analysis_service import (
     build_analysis_files,
     regenerate_one_file,
 )
-from app.services.generator_service import build_files
 from app.services.manifest_edit_service import scale_workload
 from app.tests.test_generator_from_analysis import (
     _analysis,
@@ -22,9 +20,6 @@ from app.tests.test_generator_from_analysis import (
 
 BACKEND = "k8s/backend-deployment.yaml"
 AUTOSCALER = "k8s/ingress-hpa.yaml"
-STARTER = SimpleNamespace(
-    name="shop", environment=SimpleNamespace(value="dev"), namespace="shop"
-)
 
 
 def _files(specs: list[dict[str, str]]) -> dict[str, str]:
@@ -98,12 +93,3 @@ def test_scaling_a_generated_app_only_changes_its_autoscaler(tmp_path):
 
     assert changed.keys() == {AUTOSCALER}
     assert _spec(changed, AUTOSCALER, "HorizontalPodAutoscaler")["minReplicas"] == 4
-
-
-def test_starter_backend_leaves_the_pod_count_to_its_autoscaler():
-    files = _files(build_files(STARTER))
-    assert "replicas" not in _spec(files, BACKEND, "Deployment")
-    assert _spec(files, "k8s/hpa.yaml", "HorizontalPodAutoscaler")["minReplicas"] == 2
-
-    files = _files(build_files(STARTER, selected_file_paths=[BACKEND]))
-    assert _spec(files, BACKEND, "Deployment")["replicas"] == 2

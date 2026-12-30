@@ -9,11 +9,10 @@ import { api, apiErrorMessage, unwrap } from '../../services/api'
 import {
   DIFFICULTIES,
   PROJECT_TYPES,
-  generateProject,
-  getGuestId,
+  generateForVisitor,
   getGuestCount,
   guestLimitReached,
-  incrementGuestCount,
+  planProject,
   saveProject,
 } from '../../utils/generator'
 
@@ -30,13 +29,13 @@ const deploymentMap = {
 }
 
 const templateDetails = {
-  Docker: 'Dockerfile, compose file and environment examples',
-  Kubernetes: 'Deployments, services, ingress and rollout steps',
-  'CI/CD': 'GitHub Actions workflow, checks and release flow',
-  Terraform: 'Provider, variables and an infrastructure plan',
-  'AWS Deployment': 'EC2, IAM, networking and security placeholders',
-  Monitoring: 'Metrics, dashboards, alerts and health checks',
-  [SELF_HEALING]: 'Health checks, rollback and recovery notes',
+  Docker: 'Dockerfiles and a Docker Compose file',
+  Kubernetes: 'Docker files, deployments, services and ingress',
+  'CI/CD': 'GitHub Actions workflow with Docker and Kubernetes files',
+  Terraform: 'An EC2 server with K3s, its firewall and an S3 bucket',
+  'AWS Deployment': 'Terraform for the server, Docker and Kubernetes files',
+  Monitoring: 'Kubernetes files with health checks and resource limits',
+  [SELF_HEALING]: 'Health checks, and Argo CD that restores the state in Git',
 }
 
 const MAX_GUEST_PROJECTS = 3
@@ -44,7 +43,7 @@ const DRAFT = 'opsforge_generator_draft'
 
 const modes = [
   ['ai', 'Describe it', 'OpsForge reads your description and picks the stack, files and steps.'],
-  ['template', 'Start from a template', 'Pick a template and depth; your text is kept only as context.'],
+  ['template', 'Start from a template', 'Pick the files you want; your text only decides the stack.'],
 ]
 
 const examples = [
@@ -105,29 +104,24 @@ export default function GeneratorPage({ user }) {
     sessionStorage.setItem(DRAFT, text)
   }
 
-  /** Save and generate on the server. Without it, the result says that it only exists here. */
-  async function createBackendProject(project) {
-    if (!user) return { project }
-    try {
-      const created = await api.post('/projects', {
-        name: project.title.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-').replaceAll(/(^-|-$)/g, ''),
-        description: project.requirement,
-        app_type: 'fullstack',
-        stack: project.tools.join(' + '),
-        deployment_type: deploymentMap[project.projectType] || 'gitops',
-        environment,
-        monitoring_enabled: ['Monitoring', SELF_HEALING, 'Kubernetes'].includes(project.projectType),
-        security_scan_enabled: true,
-        ai_assistant_enabled: project.projectType === SELF_HEALING,
-        auto_healing_enabled: project.projectType === SELF_HEALING,
-      })
-      const backendProjectId = unwrap(created).id
-      await api.post(`/projects/${backendProjectId}/generate`)
-      return { project: { ...project, backendProjectId } }
-    } catch (error) {
-      const reason = apiErrorMessage(error, 'The server did not answer.')
-      return { project, notice: `${reason} These files were made in your browser and are saved only here.` }
-    }
+  /** Saves the project in the account. Its files are made and kept on the server. */
+  async function generateForAccount(input) {
+    const project = planProject(input)
+    const created = await api.post('/projects', {
+      name: project.title.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-').replaceAll(/(^-|-$)/g, ''),
+      description: project.requirement,
+      app_type: 'fullstack',
+      stack: project.tools.join(' + '),
+      deployment_type: deploymentMap[project.projectType] || 'gitops',
+      environment,
+      monitoring_enabled: ['Monitoring', SELF_HEALING, 'Kubernetes'].includes(project.projectType),
+      security_scan_enabled: true,
+      ai_assistant_enabled: project.projectType === SELF_HEALING,
+      auto_healing_enabled: project.projectType === SELF_HEALING,
+    })
+    const backendProjectId = unwrap(created).id
+    await api.post(`/projects/${backendProjectId}/generate`)
+    return { ...project, backendProjectId }
   }
 
   async function submit(event) {
@@ -142,15 +136,11 @@ export default function GeneratorPage({ user }) {
 
     setLoading(true)
     try {
-      const draft = generateProject({ projectType, difficulty, requirement, user, generationMode })
-      if (!user) {
-        await api.post('/guest/usage/increment', {}, { headers: { 'X-Guest-Id': getGuestId() } })
-        incrementGuestCount()
-      }
-      const { project, notice: savedHere } = await createBackendProject(draft)
+      const input = { projectType, difficulty, requirement, user, generationMode }
+      const project = await (user ? generateForAccount(input) : generateForVisitor(input))
       saveProject(project)
       sessionStorage.removeItem(DRAFT)
-      void navigate(`/result/${project.id}`, { state: { notice: savedHere } })
+      void navigate(`/result/${project.id}`)
     } catch (error) {
       setNotice(apiErrorMessage(error, 'The project could not be generated. Try again.'))
     } finally {
@@ -179,20 +169,21 @@ export default function GeneratorPage({ user }) {
           {notice && <Notice tone="error">{notice}</Notice>}
 
           <label className="grid gap-2">
-            <span className="forge-label">{generationMode === 'template' ? 'Project context (optional)' : 'What are you building?'}</span>
+            <span className="forge-label">{generationMode === 'template' ? 'Your stack (optional)' : 'What are you building?'}</span>
             <textarea
               ref={description}
               rows={generationMode === 'template' ? 4 : 7}
+              maxLength={8000}
               value={requirement}
               onChange={(event) => describe(event.target.value)}
               placeholder={generationMode === 'template'
-                ? `Add a project name or context for the ${projectType} template.`
+                ? 'Django with PostgreSQL and Redis'
                 : 'A React and FastAPI dashboard with login, PostgreSQL and Redis, deployed to Kubernetes through GitHub Actions.'}
               className="forge-field custom-scrollbar resize-y px-3.5 py-3 leading-relaxed"
             />
             <span className="text-[0.8125rem] leading-5 text-slate-400">
               {generationMode === 'template'
-                ? 'Template mode does not use this text to choose features; it is kept as context in the result.'
+                ? 'Name your framework and database here, such as Django and PostgreSQL. Without a name, the files assume FastAPI.'
                 : 'Name the frameworks, data stores and where it should run. The more specific, the closer the files.'}
             </span>
           </label>
@@ -260,7 +251,7 @@ export default function GeneratorPage({ user }) {
                     </button>
                   ))}
                 </div>
-                <p className="text-[0.8125rem] leading-5 text-slate-400">Output comes from the {projectType} template at {difficulty.toLowerCase()} depth.</p>
+                <p className="text-[0.8125rem] leading-5 text-slate-400">Intermediate adds a deployment plan to Kubernetes files. Advanced also adds Helm, Argo CD and a security scan.</p>
               </fieldset>
             </div>
           )}

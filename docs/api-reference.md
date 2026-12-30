@@ -13,6 +13,7 @@ Source: [`admin.py`](../backend/app/api/routes/admin.py)
 | GET | `/api/admin/users` | Admin |
 | PATCH | `/api/admin/users/{user_id}/role` | Admin |
 | PATCH | `/api/admin/users/{user_id}/disable` | Admin |
+| PATCH | `/api/admin/users/{user_id}/enable` | Admin |
 | GET | `/api/admin/projects` | Admin |
 | GET | `/api/admin/deployments` | Admin |
 | GET | `/api/admin/incidents` | Admin |
@@ -123,6 +124,7 @@ Source: [`guest.py`](../backend/app/api/routes/guest.py)
 | --- | --- | --- |
 | GET | `/api/guest/usage` | No bearer dependency (see route) |
 | POST | `/api/guest/usage/increment` | No bearer dependency (see route) |
+| POST | `/api/guest/generate` | No bearer dependency (see route) |
 
 ## Healing
 

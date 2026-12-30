@@ -36,13 +36,13 @@ describe('admin pages', () => {
   describe('users', () => {
     const open = () => page.show(createElement(UserManagement, { user: users[0] }))
 
-    it('lists everybody, and offers to disable others only', async () => {
+    it('lists everybody, and offers to change others only', async () => {
       await open()
       expect(page.find('.page-description').textContent).toBe('4 registered, 3 active.')
       expect(rows()[0]).toMatch(/^Test Adminadmin@example.comAdminActiveDec 25, 2026.*You$/)
       expect(rows()[2]).toBe('mina@example.comUserActiveUnknownDisable')
-      expect(rows()[3]).toBe('Ashaasha@example.comUserDisabledUnknown')
-      expect(page.texts('tbody button')).toHaveLength(2)
+      expect(rows()[3]).toBe('Ashaasha@example.comUserDisabledUnknownEnable')
+      expect(page.texts('tbody button')).toEqual(['Disable', 'Disable', 'Enable'])
     })
 
     it('disables an account only after asking', async () => {
@@ -65,6 +65,21 @@ describe('admin pages', () => {
       expect(page.find('.notice')).toBeNull()
       await page.press('Disable mina@example.com')
       expect(confirm.mock.calls.at(-1)[0]).toContain('Disable mina@example.com?')
+    })
+
+    it('enables a disabled account again', async () => {
+      const patch = vi.spyOn(api, 'patch')
+        .mockRejectedValueOnce(unreachable())
+        .mockResolvedValue(response({ ...users[3], is_active: true }))
+      await open()
+      await page.press('Enable Asha')
+      expect(page.find('.notice').textContent).toBe('The account could not be enabled. Try again in a moment.')
+      expect(rows()[3]).toContain('Disabled')
+      await page.press('Enable Asha')
+      expect(patch).toHaveBeenLastCalledWith('/admin/users/14/enable')
+      expect(page.find('.notice').textContent).toBe('asha@example.com is enabled and can log in again.')
+      expect(rows()[3]).toContain('Active')
+      expect(page.find('.page-description').textContent).toBe('4 registered, 4 active.')
     })
 
     it('explains a list that cannot be loaded', async () => {
