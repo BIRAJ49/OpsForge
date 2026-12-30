@@ -13,7 +13,8 @@ from app.services.devops_recommendation_service import build_recommendations
 from app.services.generate_from_analysis_service import build_analysis_files
 from app.services.project_analyzer_service import build_project_profile
 
-FASTAPI, FLASK, EXPRESS, NESTJS = "FastAPI", "Flask", "Express", "NestJS"
+FASTAPI, DJANGO, FLASK = "FastAPI", "Django", "Flask"
+EXPRESS, NESTJS = "Express", "NestJS"
 REACT, NEXT, ANGULAR = "React", "Next.js", "Angular"
 POSTGRES = "PostgreSQL"
 VISITOR_OWNER = "your-github-user"
@@ -21,7 +22,7 @@ VISITOR_OWNER = "your-github-user"
 # The first match counts. Go is only a language with its capital letter.
 BACKENDS = {
     FASTAPI: r"\bfast ?api\b",
-    "Django": r"\bdjango\b",
+    DJANGO: r"\bdjango\b",
     FLASK: r"\bflask\b",
     NESTJS: r"\bnest\.?js\b",
     EXPRESS: r"\bexpress(\.?js)?\b|\bnode(\.?js)?\b",
@@ -59,10 +60,15 @@ PACKAGE_MANAGERS = {
     "Go": "go modules",
     "Java Maven": "maven",
 }
+# Django keeps wsgi.py in a folder named after the project, which nobody has told us.
+START_COMMANDS = {
+    DJANGO: "python manage.py migrate --noinput && "
+    'gunicorn "$(dirname */wsgi.py).wsgi" --bind 0.0.0.0:8000'
+}
 # What the Dockerfile expects next to it.
 BACKEND_CODE = {
     FASTAPI: "`requirements.txt` with `uvicorn`, and `app/main.py` with the `app`",
-    "Django": "`requirements.txt` and `manage.py`",
+    DJANGO: "`requirements.txt` with `gunicorn`, and `manage.py`",
     FLASK: "`requirements.txt` and `app.py`",
     EXPRESS: "`package.json` with a `start` script, and `package-lock.json`",
     NESTJS: "`package.json` with a `start` script, and `package-lock.json`",
@@ -188,6 +194,10 @@ def read_stack(description: str, stack: str = "") -> Stack:
         notes.append(
             f"OpsForge does not write the application. Put the backend in `backend/`: {BACKEND_CODE[backend]}."
         )
+    if backend == DJANGO:
+        notes.append(
+            "Gunicorn does not serve static files. Add WhiteNoise to Django if the admin site or your own pages need them."
+        )
     return Stack(backend, frontend, databases, redis, notes + _frontend_notes(frontend))
 
 
@@ -211,6 +221,9 @@ def _analysis(stack: Stack) -> ProjectAnalysis:
         "package_manager": " + ".join(managers),
         "detected_databases": stack.databases,
         "detected_cache": ["Redis"] if stack.redis else [],
+        "start_commands": {"backend": START_COMMANDS[stack.backend]}
+        if stack.backend in START_COMMANDS
+        else {},
         "detected_ports": ports,
         "deployment_notes": stack.notes,
     }
