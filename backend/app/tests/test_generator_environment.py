@@ -1,3 +1,5 @@
+import json
+
 import pytest
 import yaml
 
@@ -65,13 +67,18 @@ def test_says_what_was_assumed_and_what_is_missing():
 
 def test_dockerfiles_fit_the_described_stack():
     django = _files(_project("A Django shop"))
-    assert "manage.py" in django["backend/Dockerfile"]
+    start = json.loads(django["backend/Dockerfile"].splitlines()[-1][4:])[-1]
+    assert start == (
+        "python manage.py migrate --noinput && "
+        'gunicorn "$(dirname */wsgi.py).wsgi" --bind 0.0.0.0:8000'
+    )
+    assert "with `gunicorn`" in django["README.md"]
     assert "frontend/Dockerfile" not in django
     express = _files(_project("An Express API"))
     assert express["backend/Dockerfile"].startswith("FROM node:")
     assert "EXPOSE 3000" in express["backend/Dockerfile"]
     java = _files(_project("A Spring Boot API"))
-    assert "RUN sh mvnw package" in java["backend/Dockerfile"]
+    assert "RUN mvn -B package -DskipTests" in java["backend/Dockerfile"]
     pages = _files(_project("A Next.js landing page"))
     assert "/app/out " in pages["frontend/Dockerfile"]
     assert "backend/Dockerfile" not in pages
