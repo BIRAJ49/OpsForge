@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { preloadPage } from '../src/config/pages'
-import { api, apiErrorMessage, clusterErrorMessage } from '../src/services/api'
+import { api, apiErrorMessage, clusterErrorMessage, unwrap } from '../src/services/api'
 import { startPage } from '../src/utils/session'
 import { refused, stubStorage } from './page'
 
@@ -25,7 +25,7 @@ vi.mock('../src/pages/Settings', () => ({
 vi.mock('../src/pages/Deployments', () => { throw new Error('gone') })
 
 describe('app', () => {
-  let container, root, stored, answers, sent
+  let container, root, stored, answers, sent, renewed
   const adapter = api.defaults.adapter
 
   beforeEach(() => {
@@ -73,6 +73,17 @@ describe('app', () => {
     await settle()
     return token
   }
+  /** The server gives new tokens, numbered from 1. */
+  function renewals() {
+    renewed = 0
+    Object.defineProperty(answers, '/auth/refresh', {
+      configurable: true,
+      get() {
+        renewed += 1
+        return { status: 200, data: { data: { access_token: `access-${renewed}`, refresh_token: `refresh-${renewed}`, user: member } } }
+      },
+    })
+  }
   const settle = async () => {
     for (let round = 0; round < 3; round += 1) await act(async () => vi.dynamicImportSettled())
   }
@@ -98,6 +109,7 @@ describe('app', () => {
 
     it.each([[401, 'has ended'], [403, 'is not allowed any more']])('asks to log in again when it %#', async (status) => {
       answers['/auth/me'] = { status, data: {} }
+      answers['/auth/refresh'] = { status: 401, data: {} }
       await open('/app/settings', member)
       expect(heading()).toBe('Log in to continue')
       expect(stored.size).toBe(0)
@@ -106,8 +118,87 @@ describe('app', () => {
     it('ends with any request that the server refuses for this reason', async () => {
       await open('/app/settings', member)
       answers['/projects'] = { status: 401, data: {} }
+      renewals()
       await act(async () => { await api.get('/projects').catch(() => {}) })
       expect(heading()).toBe('Log in to continue')
+      // Refused with the new token too, so it is not tried for ever.
+      expect(requests('/projects')).toHaveLength(2)
+    })
+
+    describe('that ran out', () => {
+      // The server accepts only the newest token, and every refresh token once.
+      beforeEach(() => {
+        renewals()
+        const data = { data: ['shop'] }
+        Object.defineProperty(answers, '/projects', {
+          get: () => sent.at(-1).headers.Authorization === `Bearer access-${renewed}` ? { status: 200, data } : { status: 401, data: {} },
+        })
+      })
+
+      const read = () => api.get('/projects').then(unwrap)
+
+      it.each([['with', true], ['without', false]])('is renewed once for all requests, %s locks', async (_, locks) => {
+        let turn = Promise.resolve()
+        const request = vi.fn((name, work) => { turn = turn.then(work); return turn })
+        vi.stubGlobal('navigator', { locks: locks ? { request } : undefined })
+        await open('/app/settings', member)
+        await act(async () => expect(await Promise.all([read(), read(), read()])).toEqual([['shop'], ['shop'], ['shop']]))
+        expect(requests('/auth/refresh').map((config) => JSON.parse(config.data))).toEqual([{ refresh_token: refreshToken }])
+        expect(request).toHaveBeenCalledTimes(locks ? 3 : 0)
+        expect([stored.get('opsforge_access_token'), stored.get('opsforge_refresh_token')]).toEqual(['access-1', 'refresh-1'])
+        expect(heading()).toBe('Settings')
+      })
+
+      it('sends the same content again', async () => {
+        await open('/app/settings', member)
+        await act(async () => { await api.post('/projects', { name: 'shop' }) })
+        expect(requests('/projects').map((config) => JSON.parse(config.data))).toEqual([{ name: 'shop' }, { name: 'shop' }])
+      })
+
+      it('uses the token that another tab got', async () => {
+        await open('/app/settings', member)
+        renewed = 5
+        const answer = read()
+        stored.set('opsforge_access_token', 'access-5')
+        await act(async () => expect(await answer).toEqual(['shop']))
+        expect(requests('/auth/refresh')).toHaveLength(0)
+      })
+
+      it.each([[undefined], [429], [503]])('is kept when the renewal fails with %s', async (status) => {
+        await open('/app/settings', member)
+        Object.defineProperty(answers, '/auth/refresh', { value: { status, data: {} } })
+        await act(async () => { await expect(read()).rejects.toMatchObject({ config: { url: '/auth/refresh' } }) })
+        expect(heading()).toBe('Settings')
+        expect(stored.get('opsforge_refresh_token')).toBe(refreshToken)
+      })
+
+      it('stays ended when the person logs out during the renewal', async () => {
+        await open('/app/settings', member)
+        let arrive
+        Object.defineProperty(answers, '/auth/refresh', { value: new Promise((done) => { arrive = done }) })
+        const answer = read().catch(() => 'refused')
+        await act(async () => {})
+        await press('Log out')
+        await act(async () => arrive({ status: 200, data: { data: { access_token: 'late', refresh_token: 'late' } } }))
+        expect(await answer).toBe('refused')
+        expect(stored.size).toBe(0)
+      })
+
+      it('ends when there is nothing to renew it with', async () => {
+        await open('/app/settings', member)
+        stored.delete('opsforge_refresh_token')
+        await act(async () => { await read().catch(() => {}) })
+        expect(heading()).toBe('Log in to continue')
+        expect(requests('/auth/refresh')).toHaveLength(0)
+      })
+    })
+
+    it('is not touched by a wrong password', async () => {
+      await open('/app/settings', member)
+      answers['/auth/login'] = { status: 401, data: {} }
+      await act(async () => { await api.post('/auth/login', {}).catch(() => {}) })
+      expect(requests('/auth/refresh')).toHaveLength(0)
+      expect(heading()).toBe('Settings')
     })
 
     it('survives a server that cannot be reached', async () => {

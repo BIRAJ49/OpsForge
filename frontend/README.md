@@ -30,7 +30,7 @@ Nginx and proxies the API internally. In root Compose, open the configured
 - `src/App.jsx`: routing, authentication, workspace guards and layout.
 - `src/pages/saas/` and `src/pages/admin/`: public, user and admin views.
 - `src/components/layout/`, `src/components/ui/`: shared layout and components.
-- `src/services/api.js`: API base URL and bearer-token handling.
+- `src/services/api.js`: API base URL, bearer token and renewing a login that ran out.
 - `src/index.css`, `src/config/`, `src/utils/`: styling, route configuration,
   local generation and helpers.
 - `nginx.conf`: allowlist of the routes in `src/App.jsx` (a test compares both), API

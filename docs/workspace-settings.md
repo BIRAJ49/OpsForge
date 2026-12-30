@@ -13,7 +13,8 @@ can be entered. Verified email is read-only.
 
 A new password needs the current one and ends the login on every other device
 within 15 minutes, when their short-lived access tokens expire. Without the current
-password, the reset by email still works. Deleting an account needs the password too.
+password, the reset by email still works; it ends the logins on every device in the
+same way. Deleting an account needs the password too.
 It removes the account with its projects, files, chats and connections for good. Log
 entries stay without the person's name, address or browser. Repositories and running
 apps are not touched. Admin accounts cannot be deleted this way.

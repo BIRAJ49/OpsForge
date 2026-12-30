@@ -16,7 +16,7 @@ from app.models.integration import Integration
 from app.models.password_reset_token import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
-from app.services.auth_service import create_token_pair
+from app.services.auth_service import create_token_pair, end_logins
 
 OWN_RECORDS = (
     RefreshToken.user_id,
@@ -45,11 +45,7 @@ def change_password(db: Session, user: User, current: str, new: str) -> dict:
     """Set the password, end every login and return a new one for this browser."""
     _check_password(user, current)
     user.password_hash = hash_password(new)
-    db.execute(
-        update(RefreshToken)
-        .where(RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False))
-        .values(revoked=True)
-    )
+    end_logins(db, user)
     return create_token_pair(db, user)
 
 
