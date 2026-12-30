@@ -353,6 +353,8 @@ Source: [`users.py`](../backend/app/api/routes/users.py)
 | Method | Path | Direct access |
 | --- | --- | --- |
 | GET | `/api/users/me` | Authenticated |
+| POST | `/api/users/me/password` | Authenticated |
+| POST | `/api/users/me/delete` | Authenticated |
 | GET | `/api/users/dashboard` | Authenticated |
 
 ## Workspace settings

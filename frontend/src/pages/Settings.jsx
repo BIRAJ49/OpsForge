@@ -1,5 +1,7 @@
 import { Save } from 'lucide-react'
 import { useId, useState } from 'react'
+import { DeleteAccount } from '../components/account/DeleteAccount'
+import { PasswordForm } from '../components/account/PasswordForm'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { Field } from '../components/ui/Field'
@@ -52,10 +54,7 @@ function AccountForm({ data, onSave }) {
               </select>
             </Field>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" icon={Save} loading={busy}>Save changes</Button>
-            <ButtonLink variant="ghost" to="/forgot-password">Reset password</ButtonLink>
-          </div>
+          <Button type="submit" className="justify-self-start" icon={Save} loading={busy}>Save changes</Button>
         </form>
       </CardContent>
     </Card>
@@ -106,7 +105,7 @@ function Connections({ data }) {
   )
 }
 
-export default function Settings({ onProfileUpdated }) {
+export default function Settings({ onProfileUpdated, onLogout }) {
   const { data, loading, problem, retry, update } = useLoad(loadSettings, 'Your settings could not be loaded. Check your connection, then try again.')
   const [notice, setNotice] = useState(null)
 
@@ -135,7 +134,9 @@ export default function Settings({ onProfileUpdated }) {
       {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
       {loading && <Card><PanelLoading label="Loading settings…" rows={4} /></Card>}
       {data && <AccountForm data={data} onSave={save} />}
+      {data && <PasswordForm email={data.profile.email} />}
       {data && <Connections data={data} />}
+      {data && <DeleteAccount email={data.profile.email} onDeleted={onLogout} />}
     </div>
   )
 }

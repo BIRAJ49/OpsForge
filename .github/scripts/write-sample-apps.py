@@ -74,22 +74,77 @@ app.listen(3000)
     },
     "sample-go": {
         "go.mod": "module sample\n\ngo 1.23\n",
-        "main.go": """package main
+        # A second program and a shared package, like in many Go repositories.
+        "cmd/migrate/main.go": "package main\n\nfunc main() {}\n",
+        "internal/text/text.go": 'package text\n\nconst Status = "running"\n',
+        "cmd/api/main.go": """package main
 
 import (
 	"fmt"
 	"log"
 	"net/http"
+
+	"sample/internal/text"
 )
 
 func main() {
 	http.HandleFunc("/", func(response http.ResponseWriter, request *http.Request) {
-		fmt.Fprint(response, "running")
+		fmt.Fprint(response, text.Status)
 	})
 	log.Fatal(http.ListenAndServe(":8000", nil))
 }
 """,
     },
+}
+
+JAVA_SERVER = """import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+
+public class Main {
+    public static void main(String[] arguments) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+        server.createContext("/", exchange -> {
+            byte[] answer = "running".getBytes();
+            exchange.sendResponseHeaders(200, answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+        });
+        server.start();
+    }
+}
+"""
+SAMPLES["sample-maven"] = {
+    "backend/pom.xml": """<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>sample</groupId>
+  <artifactId>sample</artifactId>
+  <version>1.0</version>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <archive><manifest><mainClass>Main</mainClass></manifest></archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+""",
+    "backend/src/main/java/Main.java": JAVA_SERVER,
+}
+# Without the wrapper, and with the app in a folder of its own, like `gradle init` does.
+SAMPLES["sample-gradle"] = {
+    "settings.gradle": "rootProject.name = 'sample'\ninclude 'app'\n",
+    "build.gradle": "",
+    "app/build.gradle": """plugins { id 'java' }
+jar { manifest { attributes 'Main-Class': 'Main' } }
+""",
+    "app/src/main/java/Main.java": JAVA_SERVER,
 }
 
 

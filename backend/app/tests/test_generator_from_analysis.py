@@ -644,3 +644,93 @@ def test_ai_only_rewrites_documentation(monkeypatch):
     requested.clear()
     assert generator._ai_refine_specs(project, analysis, specs[:1]) == specs[:1]
     assert requested == []
+
+
+WRAPPER = {"gradlew": "#!/bin/sh\n", "gradle/wrapper/gradle-wrapper.jar": "jar"}
+
+
+@pytest.mark.parametrize(
+    ("repo", "image", "command", "output"),
+    [
+        (
+            {"pom.xml": "<java.version>17</java.version>"},
+            "maven:3.9-eclipse-temurin-17",
+            "mvn -B package -DskipTests",
+            "target",
+        ),
+        (
+            {"build.gradle.kts": ""},
+            "gradle:8-jdk21",
+            "gradle build -x test",
+            "build/libs",
+        ),
+        (
+            {"build.gradle": "sourceCompatibility = 25"},
+            "gradle:9-jdk25",
+            "gradle build -x test",
+            "build/libs",
+        ),
+        (
+            {"build.gradle": "", **WRAPPER},
+            "eclipse-temurin:21-jdk",
+            "sh ./gradlew build -x test",
+            "build/libs",
+        ),
+        # The wrapper cannot start without its JAR.
+        (
+            {"build.gradle": "", "gradlew": "#!/bin/sh\n"},
+            "gradle:8-jdk21",
+            "gradle build -x test",
+            "build/libs",
+        ),
+    ],
+)
+def test_java_image_has_the_build_tool(tmp_path, repo, image, command, output):
+    files = _generate("shop", _analysis(_write(tmp_path, repo)))
+    dockerfile = files["Dockerfile"]
+    assert dockerfile.startswith(f"FROM {image} AS build\n")
+    assert f"RUN {command}\n" in dockerfile
+    assert f"ls -S {output}/*.jar */{output}/*.jar" in dockerfile
+    assert "EXPOSE 8080" in dockerfile
+    container = _pod(files, "backend")["containers"][0]
+    assert container["ports"] == [{"containerPort": 8080}]
+
+
+@pytest.mark.parametrize(
+    ("framework", "image"),
+    [("Java Maven", "maven:3.9-eclipse-temurin-21"), ("Java Gradle", "gradle:8-jdk21")],
+)
+def test_java_analysis_from_before_still_works(tmp_path, framework, image):
+    analysis = _analysis(_write(tmp_path, {"pom.xml": "<project/>"}))
+    backend = analysis.analysis_json["project_profile"]["backend"]
+    for name in ("java_version", "install_command", "package_manager"):
+        del backend[name]
+    backend["framework"] = framework
+    assert _generate("shop", analysis)["Dockerfile"].startswith(f"FROM {image} ")
+
+
+def test_java_next_to_a_frontend_gets_both_images(tmp_path):
+    repo = {
+        "server/pom.xml": "<project/>",
+        "web/package.json": '{"devDependencies": {"vite": "^7"}}',
+    }
+    files = _generate("shop", _analysis(_write(tmp_path, repo)))
+    assert {"server/Dockerfile", "web/Dockerfile"} <= set(files)
+
+
+def test_go_image_builds_one_program(tmp_path):
+    server = 'package main\nfunc main() {\n\thttp.ListenAndServe(":9000", nil)\n}\n'
+    repo = {"go.mod": "module app\ngo 1.25\n", "cmd/api/main.go": server}
+    analysis = _analysis(_write(tmp_path, repo))
+    dockerfile = _generate("shop", analysis)["Dockerfile"]
+    assert dockerfile.startswith("FROM golang:1.25-alpine AS build\n")
+    assert "RUN go build -o /app/server ./cmd/api\n" in dockerfile
+    assert "EXPOSE 9000" in dockerfile
+
+    # An analysis from before knows neither the program nor the version.
+    backend = analysis.analysis_json["project_profile"]["backend"]
+    del backend["go_version"]
+    backend["install_command"] = "go mod download"
+    dockerfile = _generate("shop", analysis)["Dockerfile"]
+    assert dockerfile.startswith("FROM golang:1.23-alpine AS build\n")
+    assert "RUN go build -o /app/server .\n" in dockerfile

@@ -58,6 +58,51 @@ describe('account pages', () => {
       expect(page.find('[name="name"]').value).toBe('New Name')
     })
 
+    const passwordForm = 'form[aria-label="Password"]'
+    async function fillPasswords(current, password, repeated = password) {
+      for (const [name, value] of Object.entries({ current, password, repeated })) await page.type(`${passwordForm} [name="${name}"]`, value)
+      await page.submit(passwordForm)
+    }
+
+    it('change the password and keep this browser logged in', async () => {
+      get.mockResolvedValue(response(settings()))
+      const post = vi.spyOn(api, 'post').mockRejectedValueOnce(refused('WRONG_PASSWORD'))
+        .mockResolvedValue(response({ access_token: 'new-access', refresh_token: 'new-refresh', user }))
+      await open()
+      await fillPasswords('old one', 'new one 1', 'new one 2')
+      expect(notice()).toBe('The two new passwords are not the same.')
+      expect(post).not.toHaveBeenCalled()
+      await fillPasswords('old one', 'new one 1')
+      expect(notice()).toBe('That is not your current password.')
+      expect(page.find(`${passwordForm} [name="password"]`).value).toBe('new one 1')
+      await page.submit(passwordForm)
+      expect(post).toHaveBeenLastCalledWith('/users/me/password', { current_password: 'old one', new_password: 'new one 1' })
+      expect(notice()).toBe('Password changed. Other devices have to log in again.')
+      expect(stored.get('opsforge_refresh_token')).toBe('new-refresh')
+      expect(page.find(`${passwordForm} [name="password"]`).value).toBe('')
+      await page.press('Dismiss')
+      expect(notice()).toBeUndefined()
+    })
+
+    it('delete the account only after asking', async () => {
+      const deleteForm = 'form[aria-label="Delete account"]'
+      get.mockResolvedValue(response(settings()))
+      vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValue(true))
+      const post = vi.spyOn(api, 'post').mockRejectedValueOnce(unreachable()).mockResolvedValue(response(null))
+      const onLogout = vi.fn()
+      await page.show(createElement(Settings, { onLogout }))
+      await page.type(`${deleteForm} [name="password"]`, 'my own')
+      await page.submit(deleteForm)
+      expect(post).not.toHaveBeenCalled()
+      await page.submit(deleteForm)
+      expect(notice()).toBe('Your account could not be deleted. Try again in a moment.')
+      await page.press('Dismiss')
+      expect(onLogout).not.toHaveBeenCalled()
+      await page.submit(deleteForm)
+      expect(post).toHaveBeenLastCalledWith('/users/me/delete', { password: 'my own' })
+      expect(onLogout).toHaveBeenCalledOnce()
+    })
+
     it('are not sent twice', async () => {
       get.mockResolvedValue(response(settings()))
       const put = vi.spyOn(api, 'put').mockReturnValue(new Promise(() => {}))
@@ -190,7 +235,8 @@ describe('account pages', () => {
     it('leads admins to a new password, because they have no settings page', async () => {
       await page.show(createElement(Profile, { user: { ...user, role: 'ADMIN', created_at: null } }))
       expect(page.texts('dl > div')).toEqual(['Full nameAda Example', 'Email addressada@example.com', 'RolePlatform admin'])
-      expect(page.control('Reset your password').getAttribute('href')).toBe('/forgot-password')
+      expect(page.control('Change password')).toBeDefined()
+      expect(page.control('Forgot your password?').getAttribute('href')).toBe('/forgot-password')
       expect(page.control('Settings')).toBeUndefined()
     })
   })
