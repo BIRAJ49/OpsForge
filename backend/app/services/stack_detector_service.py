@@ -132,7 +132,32 @@ OTHER_LANGUAGE_MARKERS = {
     "go.mod": ("Go", "go modules"),
     "pom.xml": ("Java Maven", "maven"),
     "build.gradle": ("Java Gradle", "gradle"),
+    "build.gradle.kts": ("Java Gradle", "gradle"),
 }
+JAVA_MARKERS = ("pom.xml", "build.gradle", "build.gradle.kts")
+JAVA_PORT = 8080
+# The versions with long-term support, which have images for building and running.
+JAVA_VERSIONS = (8, 11, 17, 21, 25)
+JAVA_VERSION = re.compile(
+    r"<(?:java\.version|maven\.compiler\.(?:release|source)|release)>\s*(?:1\.)?(\d+)"
+    r"|JavaLanguageVersion\.of\(\s*(\d+)"
+    r"|jvmToolchain\(\s*(\d+)"
+    r"|sourceCompatibility\s*=\s*(?:JavaVersion\.VERSION_)?[\"']?(?:1[._])?(\d+)"
+)
+GO_PORT = 8080
+GO_VERSION = re.compile(r"^go\s+1\.(\d+)", re.M)
+OLDEST_GO_MINOR = 23
+GO_PACKAGE = re.compile(r"[\w./-]+", re.ASCII)
+GO_MAIN = re.compile(r"^package main\b", re.M)
+GO_MAIN_FUNCTION = re.compile(r"^func main\(\)", re.M)
+# Listening on ":8080", and reading PORT with a default like that.
+GO_LISTEN = re.compile(r"""["'`](?:0\.0\.0\.0)?:(\d{4,5})["'`]""")
+PREFERRED_GO_COMMANDS = ("server", "api", "web", "app", "main")
+SERVER_PORT = re.compile(
+    r"^\s*server\.port\s*[=:]\s*(?:\$\{\w+:)?(\d{2,5})"
+    r"|^server:\s*\n(?:[ \t]+.*\n)*?[ \t]+port:\s*(?:\$\{\w+:)?(\d{2,5})",
+    re.M,
+)
 # Folder prefix, required file suffixes (empty for any), and the DevOps file it counts as.
 DEVOPS_PATH_RULES = (
     ((".github/workflows/",), (), "GitHub Actions workflow"),
@@ -241,6 +266,8 @@ def detect_project(root: Path) -> dict:
         if marker in scan.by_name:
             scan.stack.append(stack_name)
             scan.package_managers.append(manager)
+    _scan_java(scan)
+    _scan_go(scan)
 
     _scan_service_urls(scan)
     if (
@@ -425,6 +452,137 @@ def _python_framework(scan: _Scan, py_text: str) -> str | None:
             framework = framework or name
             scan.ports["backend"] = port
     return framework
+
+
+def _scan_java(scan: _Scan) -> None:
+    build_file = next(
+        (
+            path
+            for marker in JAVA_MARKERS
+            for path in sorted(scan.files, key=lambda path: len(path.parts))
+            if path.name == marker
+        ),
+        None,
+    )
+    if build_file is None or scan.backend_path is not None:
+        return
+    directory = build_file.parent
+    if build_file.name == "pom.xml":
+        manager, command = "maven", "mvn -B package -DskipTests"
+    else:
+        manager = "gradle"
+        # The wrapper brings the right Gradle version, but its JAR is often not committed.
+        wrapper = directory / "gradle/wrapper/gradle-wrapper.jar"
+        has_wrapper = (directory / "gradlew").is_file() and wrapper.is_file()
+        command = f"{'sh ./gradlew' if has_wrapper else 'gradle'} build -x test"
+    scan.backend_path = _relative_dir(scan.root, directory)
+    scan.ports["backend"] = _java_port(directory)
+    scan.build_commands["backend"] = command
+    scan.start_commands["backend"] = "java -jar app.jar"
+    scan.backend_runtime = {
+        "package_manager": manager,
+        "install_command": command,
+        "start_command": scan.start_commands["backend"],
+        "java_version": _java_version(safe_read_text(build_file)),
+    }
+    scan.deployment_notes.append(
+        "The build has to create a JAR that runs with `java -jar`, as Spring Boot does."
+    )
+
+
+def _scan_go(scan: _Scan) -> None:
+    modules = [path for path in scan.files if path.name == "go.mod"]
+    if not modules or scan.backend_path is not None:
+        return
+    module = min(modules, key=lambda path: len(path.parts))
+    directory = module.parent
+    commands = _go_commands(scan, directory)
+    package = _go_package(commands, directory.name)
+    source = commands.get(package, "")
+    port = GO_LISTEN.search(source)
+    scan.backend_path = _relative_dir(scan.root, directory)
+    scan.ports["backend"] = int(port.group(1)) if port else GO_PORT
+    scan.build_commands["backend"] = f"go build -o /app/server {package}"
+    scan.start_commands["backend"] = "./server"
+    scan.backend_runtime = {
+        "package_manager": "go",
+        "install_command": scan.build_commands["backend"],
+        "start_command": scan.start_commands["backend"],
+        "go_version": _go_version(safe_read_text(module)),
+    }
+    if len(commands) > 1:
+        scan.deployment_notes.append(
+            f"The repository has {len(commands)} Go programs. The image runs `{package}`; "
+            "change the build command in the Dockerfile to run another one."
+        )
+    if port is None:
+        scan.deployment_notes.append(
+            f"The port of the Go program was not found, so the files use {GO_PORT}."
+        )
+
+
+def _go_commands(scan: _Scan, directory: Path) -> dict[str, str]:
+    """The packages that build a program, with their source code."""
+    sources: dict[str, list[str]] = {}
+    for path in sorted(scan.files):
+        if (
+            path.suffix == ".go"
+            and not path.name.endswith("_test.go")
+            and path.is_relative_to(directory)
+        ):
+            text = safe_read_text(path, SOURCE_FILE_LIMIT)
+            if GO_MAIN.search(text):
+                folder = path.parent.relative_to(directory).as_posix()
+                package = "." if folder == "." else f"./{folder}"
+                # The name becomes part of a command in the Dockerfile.
+                if GO_PACKAGE.fullmatch(package):
+                    sources.setdefault(package, []).append(text)
+    programs = {package: "\n".join(texts) for package, texts in sources.items()}
+    return {
+        package: text
+        for package, text in programs.items()
+        if GO_MAIN_FUNCTION.search(text)
+    }
+
+
+def _go_package(commands: dict[str, str], module: str) -> str:
+    """The program to run: the one at the top, or the one that looks like the server."""
+    names = (module, *PREFERRED_GO_COMMANDS)
+
+    def rank(package: str) -> tuple:
+        name = package.rsplit("/", 1)[-1]
+        return (
+            package != ".",
+            not GO_LISTEN.search(commands[package]),
+            names.index(name) if name in names else len(names),
+            package,
+        )
+
+    return min(commands, key=rank, default=".")
+
+
+def _go_version(module: str) -> str:
+    """The official images do not download a newer Go, so theirs has to be new enough."""
+    match = GO_VERSION.search(module)
+    return (
+        f"1.{max(int(match.group(1)), OLDEST_GO_MINOR) if match else OLDEST_GO_MINOR}"
+    )
+
+
+def _java_version(build_file: str) -> int:
+    """The version the project asks for, or the next one that has an image."""
+    match = JAVA_VERSION.search(build_file)
+    wanted = int(next(filter(None, match.groups()))) if match else 21
+    return next((v for v in JAVA_VERSIONS if v >= wanted), JAVA_VERSIONS[-1])
+
+
+def _java_port(directory: Path) -> int:
+    for name in ("application.properties", "application.yml", "application.yaml"):
+        path = directory / "src/main/resources" / name
+        match = SERVER_PORT.search(safe_read_text(path)) if path.is_file() else None
+        if match:
+            return int(match.group(1) or match.group(2))
+    return JAVA_PORT
 
 
 def _scan_service_urls(scan: _Scan) -> None:

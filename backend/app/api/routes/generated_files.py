@@ -18,6 +18,7 @@ from app.schemas.generated_file import (
     GenerateFilesRequest,
 )
 from app.services.audit_service import record_audit
+from app.services.described_project_service import included
 from app.services.generator_service import (
     UnsupportedGeneratedFile,
     build_file_options,
@@ -44,45 +45,6 @@ def _tools_for(project: Project) -> list[str]:
     return list(dict.fromkeys(base))
 
 
-def _features_for(project: Project) -> list[str]:
-    description = (project.description or "").lower()
-
-    def has(*words: str) -> bool:
-        return any(word in description for word in words)
-
-    features = [
-        has("auth", "login", "user")
-        and "User authentication and account-aware project workflows",
-        has("api", "backend", "fastapi", "node", "django")
-        and "Backend API service with environment-based configuration",
-        has("frontend", "react", "dashboard", "ui")
-        and "Frontend application shell ready for deployment",
-        has("postgres", "database", "sql")
-        and "PostgreSQL database configuration with secure placeholders",
-        has("redis", "cache", "queue") and "Redis cache or queue service wiring",
-        has("docker", "container", "compose")
-        and "Containerized local runtime with Docker files",
-        has("kubernetes", "k8s", "helm", "ingress")
-        and "Kubernetes manifests and ingress-ready service routing",
-        has("monitoring", "prometheus", "grafana", "metrics")
-        and "Monitoring-ready configuration and operational checks",
-        has("security", "trivy", "scan", "secrets")
-        and "Security scanning and secret placeholder handling",
-        has("github", "ci", "cd", "pipeline", "workflow")
-        and "GitHub Actions workflow for validation and release automation",
-        has("aws", "terraform", "ec2", "vpc", "iam")
-        and "AWS infrastructure placeholders for Terraform-based provisioning",
-        has("self healing", "self-healing", "auto heal", "auto-heal", "rollback")
-        and "Self-healing hooks, rollback flow, and incident response notes",
-    ]
-    cleaned = [feature for feature in features if feature]
-    return cleaned or [
-        "Application runtime scaffold based on the project description",
-        "Deployment-ready DevOps files with secure placeholder values",
-        "Step-by-step implementation plan from local development to release",
-    ]
-
-
 def _result_for(project: Project, files: list[GeneratedFile]) -> dict:
     title = project.name.replace("-", " ").title()
     return {
@@ -101,7 +63,7 @@ def _result_for(project: Project, files: list[GeneratedFile]) -> dict:
         or "Generated from OpsForge project settings.",
         "overview": project.description
         or f"A production-style DevOps project for {project.name}.",
-        "features": _features_for(project),
+        "features": included([file.file_path or file.file_name for file in files]),
         "architecture": "The project separates application runtime, infrastructure manifests, CI/CD automation, GitOps deployment state, and operational documentation.",
         "tools": _tools_for(project),
         "steps": [

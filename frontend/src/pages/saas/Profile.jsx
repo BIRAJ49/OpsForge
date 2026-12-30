@@ -1,5 +1,6 @@
 import { LogOut } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { PasswordForm } from '../../components/account/PasswordForm'
 import { Button } from '../../components/ui/Button'
 import { absoluteTime } from '../../utils/format'
 import { initials } from '../../utils/people'
@@ -41,11 +42,9 @@ export default function Profile({ user, onLogout }) {
         </dl>
       </section>
 
-      <p className="text-sm text-slate-400">
-        {admin
-          ? <><Link className="text-link" to="/forgot-password">Reset your password</Link> with a code that is sent to your email address.</>
-          : <>Change your name or password in <Link className="text-link" to="/app/settings">Settings</Link>.</>}
-      </p>
+      {admin
+        ? <PasswordForm email={user.email} />
+        : <p className="text-sm text-slate-400">Change your name or password in <Link className="text-link" to="/app/settings">Settings</Link>.</p>}
     </div>
   )
 }

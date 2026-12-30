@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
-import { Route, Routes, useLocation } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GeneratorPage from '../src/pages/saas/GeneratorPage'
 import { api } from '../src/services/api'
@@ -9,17 +9,19 @@ import { refused, response, setUpPage, stubStorage, unreachable } from './page'
 
 const user = { id: 11, role: 'USER', name: 'Test Operator', email: 'operator@example.com' }
 
+const made = { files: { 'README.md': '# Shop' }, features: ['Docker Compose file'], tools: ['Go', 'Redis'] }
+
 describe('generator page', () => {
   const page = setUpPage()
   let stored, post
   beforeEach(() => {
     sessionStorage.clear()
     stored = stubStorage()
-    post = vi.spyOn(api, 'post').mockResolvedValue(response({ id: 9 }))
+    post = vi.spyOn(api, 'post').mockResolvedValue(response({ id: 9, ...made }))
   })
 
   function Result() {
-    return createElement('p', { id: 'result' }, useLocation().state?.notice || 'Saved')
+    return createElement('p', { id: 'result' }, 'Saved')
   }
   const open = (person = null) => page.show(createElement(Routes, null,
     createElement(Route, { path: '/generate', element: createElement(GeneratorPage, { user: person }) }),
@@ -42,25 +44,28 @@ describe('generator page', () => {
       expect(page.find('[role="alert"]')).toBeNull()
     })
 
-    it('makes the files in the browser and counts the try', async () => {
+    it('gets the files from the server and counts the try', async () => {
       await open()
       await page.type('textarea', 'A Go API with Redis on Kubernetes')
       await page.submit()
-      expect(post.mock.calls).toEqual([['/guest/usage/increment', {}, { headers: { 'X-Guest-Id': stored.get('opsforge_guest_id') } }]])
+      expect(post.mock.calls).toEqual([['/guest/generate', {
+        name: expect.any(String), description: 'A Go API with Redis on Kubernetes', template: null, depth: 'Intermediate',
+      }, { headers: { 'X-Guest-Id': stored.get('opsforge_guest_id') } }]])
       expect(result()).toBe('Saved')
-      expect(getProjects()[0].requirement).toBe('A Go API with Redis on Kubernetes')
+      expect(getProjects()[0]).toMatchObject({ requirement: 'A Go API with Redis on Kubernetes', ...made })
       expect(stored.get('opsforge_guest_generation_count')).toBe('1')
     })
 
     it('starts from a template at the chosen depth', async () => {
       await open()
       await page.click(starting('Start from a template'))
-      expect(page.find('textarea').placeholder).toBe('Add a project name or context for the Kubernetes template.')
+      expect(page.find('textarea').placeholder).toBe('Django with PostgreSQL and Redis')
       await page.click(starting('Docker'))
       await page.click(starting('Advanced'))
       expect(starting('Docker').getAttribute('aria-pressed')).toBe('true')
-      expect(page.text()).toContain('Output comes from the Docker template at advanced depth.')
+      expect(page.text()).toContain('Advanced also adds Helm, Argo CD and a security scan.')
       await page.press('Generate from template')
+      expect(post.mock.calls[0][1]).toEqual({ name: 'Advanced Docker Project', description: '', template: 'Docker', depth: 'Advanced' })
       expect(getProjects()[0].title).toBe('Advanced Docker Project')
     })
 
@@ -126,12 +131,14 @@ describe('generator page', () => {
       expect(result()).toBe('Saved')
     })
 
-    it('makes the files in the browser when the server does not answer, and says so', async () => {
+    it('keeps the text when the server does not answer', async () => {
       post.mockRejectedValue(unreachable())
       await open(user)
       await page.type('textarea', 'A shop')
       await page.submit()
-      expect(result()).toBe('The server did not answer. These files were made in your browser and are saved only here.')
+      expect(page.find('[role="alert"]').textContent).toBe('The project could not be generated. Try again.')
+      expect(page.find('textarea').value).toBe('A shop')
+      expect(getProjects()).toEqual([])
     })
 
     it('starts with development when the settings are not there', async () => {

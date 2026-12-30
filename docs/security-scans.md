@@ -57,4 +57,23 @@ page.
    Running `trivy image --download-db-only` first avoids this.
 
 Do not turn it on in the public backend: a scan reads untrusted files and can use much
-memory. That needs a separate worker with its own memory and network limits.
+memory. Use the separate scanner below, with its own memory and network limits.
+
+## Run the scanner separately
+
+`app/scanner.py` is a small program that only runs Trivy. The backend sends it the code
+as a ZIP, or the name of an image, and gets back findings without the secrets or code
+excerpts. It has no login of its own, so only the backend may be able to reach it.
+
+1. Start it from the `backend` folder, on a machine or in a container with Trivy:
+   `DATABASE_URL=sqlite:// TRIVY_ENABLED=true uvicorn app.scanner:app --port 8010`.
+   It uses no database, and it must not get any of the backend's passwords or keys.
+2. Set `SCANNER_URL=http://<address>:8010` for the backend. `TRIVY_ENABLED` stays
+   `false` there, because nothing is scanned in the backend any more.
+
+`GET /health` answers `200` when Trivy is installed. If the scanner cannot be reached,
+the Security page says that scans are unavailable.
+
+**This is not deployed.** Production still needs a container image with Trivy, a
+deployment with memory limits and room for the vulnerability database, and a network
+policy that lets only the backend in.

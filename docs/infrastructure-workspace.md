@@ -23,6 +23,53 @@ No static AWS credentials or raw Terraform plan contents are stored.
    Rotating the backend JWT secret changes generated external IDs, so update
    the reviewed role trust before restoring access.
 
+### Set it up for the production server
+
+The backend cannot use the server's own instance role: the network policy blocks the
+EC2 metadata address on purpose. It needs an AWS identity of its own that can do
+nothing except assume the read-only roles.
+
+1. **Create the identity.** In IAM, create a user without console access, for example
+   `opsforge-inventory`, with only this policy, and create one access key for it. Put
+   the ID of each account that may be read in place of `<account-id>`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": "sts:AssumeRole",
+       "Resource": "arn:aws:iam::<account-id>:role/OpsForgeReadOnly*"
+     }]
+   }
+   ```
+
+2. **Create the role.** Name it `OpsForgeReadOnly`. Use this trust policy with the
+   external ID from the Infrastructure page:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": {"AWS": "arn:aws:iam::<account-id>:user/opsforge-inventory"},
+       "Action": "sts:AssumeRole",
+       "Condition": {"StringEquals": {"sts:ExternalId": "<external-id>"}}
+     }]
+   }
+   ```
+
+   Its permissions are the five read actions listed above, on resource `*`.
+
+3. **Store the key.** Add `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to the
+   `opsforge-runtime` secret on the server. Never put them in Git, in a chat or
+   directly in a command, where the shell history keeps them.
+4. **Turn it on.** Set `INFRASTRUCTURE_AWS_ENABLED: "true"` in the production settings
+   of the GitOps repository, merge that change, and restart the backend so it reads
+   the new secret.
+
+To turn it off, set the value back to `"false"` and delete the access key in IAM.
+
 Inventory covers EC2, EBS, VPCs and subnets in one supported region and reports
 at most 100 resources of each kind; truncated or denied groups are labeled.
 Prices use AWS public Linux shared on-demand EC2 and gp3 storage rates, quoted

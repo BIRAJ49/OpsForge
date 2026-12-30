@@ -1,54 +1,166 @@
-from types import SimpleNamespace
+import json
 
+import pytest
 import yaml
 
-from app.services.generator_service import build_files
-
-PROJECT = SimpleNamespace(
-    name="example", environment=SimpleNamespace(value="dev"), namespace="example"
+from app.models.project import Environment, Project
+from app.services.described_project_service import (
+    TEMPLATES,
+    build_described_files,
+    read_stack,
+    visitor_project,
 )
 
-
-def _starter_pod(files: dict[str, str], path: str) -> dict:
-    return yaml.safe_load(files[path])["spec"]["template"]["spec"]
-
-
-def test_starter_pods_run_as_the_user_of_the_starter_images():
-    files = {item["file_path"]: item["content"] for item in build_files(PROJECT)}
-    assert "USER app" in files["backend/Dockerfile"]
-    assert "USER 10001" in files["frontend/Dockerfile"]
-    for role in ("backend", "frontend"):
-        pod = _starter_pod(files, f"k8s/{role}-deployment.yaml")
-        assert pod["securityContext"]["runAsUser"] == 10001
-    assert "runAsUser: 10001" in files["helm/templates/deployment.yaml"]
-    service = yaml.safe_load(files["k8s/frontend-service.yaml"])
-    assert service["spec"]["ports"] == [{"port": 80, "targetPort": 8080}]
+GENERATE = "/api/guest/generate"
+WORKFLOW = ".github/workflows/ci-cd.yml"
 
 
-def test_starter_manifests_suit_any_image_without_the_starter_dockerfiles():
-    paths = ["k8s/backend-deployment.yaml", "k8s/frontend-deployment.yaml"]
-    files = {
-        item["file_path"]: item["content"]
-        for item in build_files(PROJECT, selected_file_paths=paths)
+def _project(description: str | None = None, stack: str = "") -> Project:
+    return Project(
+        name="Example shop",
+        description=description,
+        stack=stack,
+        environment=Environment.dev,
+    )
+
+
+def _files(project: Project, paths: list[str] | None = None) -> dict[str, str]:
+    specs = build_described_files(project, "Octo-Cat", paths)
+    return {spec["file_path"]: spec["content"] for spec in specs}
+
+
+@pytest.mark.parametrize(
+    ("description", "names"),
+    [
+        (
+            "A React and FastAPI dashboard with PostgreSQL and Redis queues",
+            ["FastAPI", "React", "PostgreSQL", "Redis"],
+        ),
+        ("A Django shop with MySQL and Celery", ["Django", "MySQL", "Redis"]),
+        ("An Express API with MongoDB", ["Express", "MongoDB"]),
+        ("We go live with a flask app", ["Flask"]),
+        ("A Go API", ["Go"]),
+        ("NestJS and Angular", ["NestJS", "Angular"]),
+        ("A Spring service with a database", ["Java", "PostgreSQL"]),
+        ("A Next.js landing page", ["Next.js"]),
+        ("A dashboard for my bakery", ["React"]),
+        ("A place to share recipes", ["FastAPI"]),
+        ("Python service with SQLite", ["FastAPI", "SQLite"]),
+    ],
+)
+def test_reads_the_stack_that_is_described(description, names):
+    assert read_stack(description).names == names
+
+
+def test_uses_the_saved_stack_when_the_description_names_none():
+    stack = "Vue + Django + PostgreSQL"
+    assert read_stack("My shop", stack).names == ["Django", "Vue", "PostgreSQL"]
+    assert read_stack("A Flask app", stack).names == ["Flask"]
+
+
+def test_says_what_was_assumed_and_what_is_missing():
+    assert "names no backend framework" in read_stack("A recipe site api").notes[0]
+    assert "no template for PHP" in read_stack("A Laravel shop").notes[0]
+    assert any("output: 'export'" in note for note in read_stack("Next.js").notes)
+    assert any("outputPath" in note for note in read_stack("Angular").notes)
+
+
+def test_dockerfiles_fit_the_described_stack():
+    django = _files(_project("A Django shop"))
+    start = json.loads(django["backend/Dockerfile"].splitlines()[-1][4:])[-1]
+    assert start == (
+        "python manage.py migrate --noinput && "
+        'gunicorn "$(dirname */wsgi.py).wsgi" --bind 0.0.0.0:8000'
+    )
+    assert "with `gunicorn`" in django["README.md"]
+    assert "frontend/Dockerfile" not in django
+    express = _files(_project("An Express API"))
+    assert express["backend/Dockerfile"].startswith("FROM node:")
+    assert "EXPOSE 3000" in express["backend/Dockerfile"]
+    java = _files(_project("A Spring Boot API"))
+    assert "RUN mvn -B package -DskipTests" in java["backend/Dockerfile"]
+    pages = _files(_project("A Next.js landing page"))
+    assert "/app/out " in pages["frontend/Dockerfile"]
+    assert "backend/Dockerfile" not in pages
+
+
+def test_accounts_get_every_file_but_a_workflow_only_when_asked():
+    files = _files(_project("A Django shop"))
+    folders = {path.split("/")[0] for path in files}
+    assert {"k8s", "helm", "argocd", "terraform", "security"} <= folders
+    assert WORKFLOW not in files
+    assert WORKFLOW in _files(_project("A Django shop with a pipeline"))
+    assert list(_files(_project("A Django shop"), [WORKFLOW])) == [WORKFLOW]
+
+
+@pytest.mark.parametrize("depth", ["Beginner", "Intermediate", "Advanced"])
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_visitors_get_valid_files_for_every_template(template, depth):
+    result = visitor_project("My shop", "", template, depth)
+    files = result["files"]
+    guide = files["README.md"]
+
+    assert result["features"]
+    assert "ghcr.io/biraj49" not in "".join(files.values())
+    for command, folder in {
+        "cd terraform": "terraform/",
+        "helm install": "helm/",
+        "kubectl apply -f k8s/": "k8s/",
+        "kubectl apply -f argocd/": "argocd/",
+        "docker compose up": "docker-compose.yml",
+    }.items():
+        assert (command in guide) == any(path.startswith(folder) for path in files)
+    for path, content in files.items():
+        if not path.startswith("k8s/"):
+            continue
+        for manifest in filter(None, yaml.safe_load_all(content)):
+            if manifest["kind"] == "Ingress":
+                assert manifest["spec"]["rules"]
+            if manifest["kind"] == "Deployment":
+                [container] = manifest["spec"]["template"]["spec"]["containers"]
+                assert container["image"] == container["image"].lower()
+                assert container["livenessProbe"]
+
+
+def test_visitors_get_the_files_they_describe():
+    def paths(description: str) -> set[str]:
+        files = visitor_project("Shop", description, None, "Intermediate")["files"]
+        return {path.split("/")[0] for path in files}
+
+    assert paths("A Django shop in Docker") == {
+        "README.md",
+        "backend",
+        "docker-compose.yml",
     }
-    for path in paths:
-        assert "securityContext" not in files[path]
-    container = _starter_pod(files, paths[1])["containers"][0]
-    assert container["ports"] == [{"containerPort": 80}]
+    assert {".github", "k8s"} <= paths("Flask on Kubernetes with GitHub Actions")
+    assert "terraform" in paths("Flask on AWS")
+    assert {"helm", "k8s"} <= paths("Flask with a Helm chart")
+    assert {"argocd", "k8s"} <= paths("Self-healing Flask app")
 
 
-def test_generated_compose_requires_external_database_credentials():
-    generated = {item["file_path"]: item["content"] for item in build_files(PROJECT)}
-    compose = generated["docker-compose.yml"]
-    assert "${DATABASE_URL:?" in compose
-    assert "${POSTGRES_PASSWORD:?" in compose
-    assert "POSTGRES_DB: app" in compose
-    example = generated[".env.example"]
-    assert "# DATABASE_URL\n" in example
-    assert "# POSTGRES_PASSWORD\n" in example
-    assert "# SECRET_KEY\n" in example
+def test_visitor_route_returns_files_and_counts(client):
+    visitor = {"X-Guest-Id": "visitor-1"}
+    request = {"name": "Shop", "description": "A Django shop with Redis"}
+    for remaining in (2, 1, 0):
+        answer = client.post(GENERATE, headers=visitor, json=request)
+        assert answer.status_code == 200
+        data = answer.json()["data"]
+        assert data["usage"]["remaining"] == remaining
+    assert data["tools"] == ["Django", "Redis"]
+    assert "manage.py" in data["files"]["backend/Dockerfile"]
+    assert client.post(GENERATE, headers=visitor, json=request).status_code == 429
+    usage = client.get("/api/guest/usage", headers=visitor).json()["data"]
+    assert usage == {"count": 3, "limit": 3, "remaining": 0}
 
-    assert "stringData:" not in generated["k8s/secret.yaml"]
-    assert "existingSecret:" in generated["helm/values.yaml"]
-    assert ".Values.existingSecret" in generated["helm/templates/deployment.yaml"]
-    assert "stringData:" not in generated["helm/templates/secret.yaml"]
+
+def test_open_pages_of_the_previous_version_can_still_count(client):
+    path = "/api/guest/usage/increment"
+    assert client.post(path).json()["data"]["remaining"] == 2
+
+
+@pytest.mark.parametrize(
+    "change", [{"template": "Rocket"}, {"description": "x" * 8001}, {"name": ""}]
+)
+def test_visitor_route_refuses_unusable_requests(client, change):
+    answer = client.post(GENERATE, json={"name": "Shop", **change})
+    assert answer.status_code == 422

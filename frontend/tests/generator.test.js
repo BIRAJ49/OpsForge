@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   deleteProject,
-  generateProject,
+  planProject,
   getGuestCount,
   getProjects,
   guestLimitReached,
@@ -27,7 +27,7 @@ describe('project generation and local persistence', () => {
   })
 
   it('infers a production Kubernetes blueprint from a detailed request', () => {
-    const project = generateProject({
+    const project = planProject({
       projectType: 'Docker',
       difficulty: 'Intermediate',
       requirement: 'Build a production Kubernetes dashboard with React, FastAPI, PostgreSQL, and security scans',
@@ -38,12 +38,11 @@ describe('project generation and local persistence', () => {
     expect(project.projectType).toBe('Kubernetes')
     expect(project.difficulty).toBe('Advanced')
     expect(project.tools).toEqual(expect.arrayContaining(['React', 'FastAPI', 'PostgreSQL', 'Kubernetes', 'Trivy']))
-    expect(project.files).toHaveProperty('deployment.yaml')
-    expect(project.files).toHaveProperty('service.yaml')
+    expect(project.files).toEqual({})
   })
 
-  it('creates deterministic template capabilities', () => {
-    const project = generateProject({
+  it('names a template project after its template', () => {
+    const project = planProject({
       projectType: 'CI/CD',
       difficulty: 'Beginner',
       requirement: 'A safe delivery pipeline',
@@ -52,8 +51,7 @@ describe('project generation and local persistence', () => {
 
     expect(project.title).toBe('Beginner CI/CD Project')
     expect(project.generationMode).toBe('template')
-    expect(project.files).toHaveProperty('.github/workflows/deploy.yml')
-    expect(project.tools).toEqual(['GitHub Actions', 'GHCR', 'Trivy'])
+    expect(project.tools).toEqual(['GitHub Actions', 'GHCR', 'Kubernetes'])
   })
 
   it('tracks guest usage and enforces the guest limit', () => {
