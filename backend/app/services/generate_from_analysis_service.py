@@ -729,10 +729,39 @@ def _backend_dockerfile(component: _Component) -> str:
         add_user, run_as = _app_user(component, ADD_APP_USER_ALPINE)
         return f'FROM golang:1.23-alpine AS build\nWORKDIR /src\nCOPY . .\nRUN go build -o /app/server ./...\n\nFROM alpine:3.20\nWORKDIR /app\n{add_user}COPY --from=build /app/server ./server\n{run_as}EXPOSE {port}\nCMD ["./server"]\n'
     if runtime == "java":
-        build_command = install or "mvn package -DskipTests"
-        add_user, run_as = _app_user(component, ADD_APP_USER)
-        return f'FROM eclipse-temurin:21-jdk AS build\nWORKDIR /app\nCOPY . .\nRUN {build_command}\n\nFROM eclipse-temurin:21-jre\nWORKDIR /app\n{add_user}COPY --from=build /app/target/*.jar app.jar\n{run_as}EXPOSE {port}\nCMD ["java", "-jar", "app.jar"]\n'
+        return _java_dockerfile(component, manager)
     return _python_dockerfile(component, manager, install, start)
+
+
+def _java_dockerfile(component: _Component, manager: str) -> str:
+    profile = component.profile
+    version = profile.get("java_version") or 21
+    gradle = manager == "gradle" or profile.get("framework") == "Java Gradle"
+    command = profile.get("install_command") or (
+        "gradle build -x test" if gradle else "mvn -B package -DskipTests"
+    )
+    # A wrapper only needs Java. Without one, the build tool comes with the image.
+    if "gradlew" in command or "mvnw" in command:
+        image = f"eclipse-temurin:{version}-jdk"
+    elif gradle:
+        image = f"gradle:{9 if version > 21 else 8}-jdk{version}"
+    else:
+        image = f"maven:3.9-eclipse-temurin-{version}"
+    output = "build/libs" if gradle else "target"
+    add_user, run_as = _app_user(component, ADD_APP_USER)
+    # The largest JAR is the one that contains the libraries.
+    return f"""FROM {image} AS build
+WORKDIR /src
+COPY . .
+RUN {command}
+RUN cp "$(ls -S {output}/*.jar */{output}/*.jar 2>/dev/null | head -n 1)" /app.jar
+
+FROM eclipse-temurin:{version}-jre
+WORKDIR /app
+{add_user}COPY --from=build /app.jar app.jar
+{run_as}EXPOSE {component.port}
+CMD ["java", "-jar", "app.jar"]
+"""
 
 
 def _node_package_files(manager: str, lockfile: str | None) -> str:

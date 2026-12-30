@@ -132,7 +132,23 @@ OTHER_LANGUAGE_MARKERS = {
     "go.mod": ("Go", "go modules"),
     "pom.xml": ("Java Maven", "maven"),
     "build.gradle": ("Java Gradle", "gradle"),
+    "build.gradle.kts": ("Java Gradle", "gradle"),
 }
+JAVA_MARKERS = ("pom.xml", "build.gradle", "build.gradle.kts")
+JAVA_PORT = 8080
+# The versions with long-term support, which have images for building and running.
+JAVA_VERSIONS = (8, 11, 17, 21, 25)
+JAVA_VERSION = re.compile(
+    r"<(?:java\.version|maven\.compiler\.(?:release|source)|release)>\s*(?:1\.)?(\d+)"
+    r"|JavaLanguageVersion\.of\(\s*(\d+)"
+    r"|jvmToolchain\(\s*(\d+)"
+    r"|sourceCompatibility\s*=\s*(?:JavaVersion\.VERSION_)?[\"']?(?:1[._])?(\d+)"
+)
+SERVER_PORT = re.compile(
+    r"^\s*server\.port\s*[=:]\s*(?:\$\{\w+:)?(\d{2,5})"
+    r"|^server:\s*\n(?:[ \t]+.*\n)*?[ \t]+port:\s*(?:\$\{\w+:)?(\d{2,5})",
+    re.M,
+)
 # Folder prefix, required file suffixes (empty for any), and the DevOps file it counts as.
 DEVOPS_PATH_RULES = (
     ((".github/workflows/",), (), "GitHub Actions workflow"),
@@ -241,6 +257,7 @@ def detect_project(root: Path) -> dict:
         if marker in scan.by_name:
             scan.stack.append(stack_name)
             scan.package_managers.append(manager)
+    _scan_java(scan)
 
     _scan_service_urls(scan)
     if (
@@ -425,6 +442,58 @@ def _python_framework(scan: _Scan, py_text: str) -> str | None:
             framework = framework or name
             scan.ports["backend"] = port
     return framework
+
+
+def _scan_java(scan: _Scan) -> None:
+    build_file = next(
+        (
+            path
+            for marker in JAVA_MARKERS
+            for path in sorted(scan.files, key=lambda path: len(path.parts))
+            if path.name == marker
+        ),
+        None,
+    )
+    if build_file is None or scan.backend_path is not None:
+        return
+    directory = build_file.parent
+    if build_file.name == "pom.xml":
+        manager, command = "maven", "mvn -B package -DskipTests"
+    else:
+        manager = "gradle"
+        # The wrapper brings the right Gradle version, but its JAR is often not committed.
+        wrapper = directory / "gradle/wrapper/gradle-wrapper.jar"
+        has_wrapper = (directory / "gradlew").is_file() and wrapper.is_file()
+        command = f"{'sh ./gradlew' if has_wrapper else 'gradle'} build -x test"
+    scan.backend_path = _relative_dir(scan.root, directory)
+    scan.ports["backend"] = _java_port(directory)
+    scan.build_commands["backend"] = command
+    scan.start_commands["backend"] = "java -jar app.jar"
+    scan.backend_runtime = {
+        "package_manager": manager,
+        "install_command": command,
+        "start_command": scan.start_commands["backend"],
+        "java_version": _java_version(safe_read_text(build_file)),
+    }
+    scan.deployment_notes.append(
+        "The build has to create a JAR that runs with `java -jar`, as Spring Boot does."
+    )
+
+
+def _java_version(build_file: str) -> int:
+    """The version the project asks for, or the next one that has an image."""
+    match = JAVA_VERSION.search(build_file)
+    wanted = int(next(filter(None, match.groups()))) if match else 21
+    return next((v for v in JAVA_VERSIONS if v >= wanted), JAVA_VERSIONS[-1])
+
+
+def _java_port(directory: Path) -> int:
+    for name in ("application.properties", "application.yml", "application.yaml"):
+        path = directory / "src/main/resources" / name
+        match = SERVER_PORT.search(safe_read_text(path)) if path.is_file() else None
+        if match:
+            return int(match.group(1) or match.group(2))
+    return JAVA_PORT
 
 
 def _scan_service_urls(scan: _Scan) -> None:

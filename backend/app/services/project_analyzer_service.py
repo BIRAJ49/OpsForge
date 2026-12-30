@@ -243,6 +243,7 @@ def _backend_profile(analysis: dict) -> dict:
         "python_version",
         "database_url_scheme",
         "lockfile",
+        "java_version",
     ):
         if key in runtime:
             backend[key] = runtime[key]
@@ -288,9 +289,9 @@ def _default_backend_install(stack: list[str]) -> str:
     if any(item in stack for item in NODE_BACKENDS):
         return "npm ci"
     if "Java Maven" in stack:
-        return "mvn package -DskipTests"
+        return "mvn -B package -DskipTests"
     if "Java Gradle" in stack:
-        return "./gradlew build -x test"
+        return "gradle build -x test"
     if "Go" in stack:
         return "go mod download"
     return f"pip install -r {REQUIREMENTS_TXT}"
@@ -305,6 +306,8 @@ def _default_backend_start(stack: list[str]) -> str:
         return "flask run --host 0.0.0.0 --port 5000"
     if any(item in stack for item in NODE_BACKENDS):
         return "npm start"
+    if "Java Maven" in stack or "Java Gradle" in stack:
+        return "java -jar app.jar"
     return ""
 
 
