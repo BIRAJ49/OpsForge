@@ -71,7 +71,7 @@ def test_dockerfiles_fit_the_described_stack():
     assert express["backend/Dockerfile"].startswith("FROM node:")
     assert "EXPOSE 3000" in express["backend/Dockerfile"]
     java = _files(_project("A Spring Boot API"))
-    assert "RUN sh mvnw package" in java["backend/Dockerfile"]
+    assert "RUN mvn -B package -DskipTests" in java["backend/Dockerfile"]
     pages = _files(_project("A Next.js landing page"))
     assert "/app/out " in pages["frontend/Dockerfile"]
     assert "backend/Dockerfile" not in pages

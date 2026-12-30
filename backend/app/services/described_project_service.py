@@ -59,8 +59,6 @@ PACKAGE_MANAGERS = {
     "Go": "go modules",
     "Java Maven": "maven",
 }
-# The image for the build has Java, but not Maven itself.
-BUILD_COMMANDS = {"Java Maven": {"backend": "sh mvnw package -DskipTests"}}
 # What the Dockerfile expects next to it.
 BACKEND_CODE = {
     FASTAPI: "`requirements.txt` with `uvicorn`, and `app/main.py` with the `app`",
@@ -69,7 +67,7 @@ BACKEND_CODE = {
     EXPRESS: "`package.json` with a `start` script, and `package-lock.json`",
     NESTJS: "`package.json` with a `start` script, and `package-lock.json`",
     "Go": "`go.mod` and one `main` package",
-    "Java Maven": "`pom.xml` and the Maven wrapper `mvnw`",
+    "Java Maven": "`pom.xml` that builds a JAR which runs with `java -jar`",
 }
 
 ANY_WORKFLOW = r"\bci\b|\bgithub actions?\b|\bpipelines?\b|\bworkflows?\b"
@@ -213,7 +211,6 @@ def _analysis(stack: Stack) -> ProjectAnalysis:
         "package_manager": " + ".join(managers),
         "detected_databases": stack.databases,
         "detected_cache": ["Redis"] if stack.redis else [],
-        "build_commands": BUILD_COMMANDS.get(stack.backend, {}),
         "detected_ports": ports,
         "deployment_notes": stack.notes,
     }

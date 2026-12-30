@@ -187,3 +187,48 @@ def test_unreadable_package_json_still_marks_vite_frontend(tmp_path):
     result = detect_project(root)
     assert result["frontend_path"] == "web"
     assert result["backend_path"] is None
+
+
+@pytest.mark.parametrize(
+    ("build_file", "text", "version"),
+    [
+        ("pom.xml", "<java.version>17</java.version>", 17),
+        ("pom.xml", "<maven.compiler.source>1.8</maven.compiler.source>", 8),
+        ("pom.xml", "<maven.compiler.release>22</maven.compiler.release>", 25),
+        ("pom.xml", "<project/>", 21),
+        ("build.gradle", "sourceCompatibility = '11'", 11),
+        ("build.gradle", "sourceCompatibility = JavaVersion.VERSION_1_8", 8),
+        ("build.gradle.kts", "languageVersion = JavaLanguageVersion.of(17)", 17),
+        ("build.gradle.kts", "kotlin { jvmToolchain(99) }", 25),
+    ],
+)
+def test_java_version_comes_from_the_build_file(tmp_path, build_file, text, version):
+    result = detect_project(_write(tmp_path, {build_file: text}))
+    assert result["backend_runtime"]["java_version"] == version
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "port"),
+    [
+        (
+            "application.properties",
+            "spring.application.name=a\nserver.port=9090\n",
+            9090,
+        ),
+        ("application.properties", "server.port=${PORT:8081}\n", 8081),
+        ("application.yml", "server:\n  address: 0.0.0.0\n  port: 9000\n", 9000),
+        ("application.yaml", "spring:\n  redis:\n    port: 6379\n", 8080),
+    ],
+)
+def test_java_port_comes_from_the_settings(tmp_path, name, text, port):
+    files = {"api/pom.xml": "<project/>", f"api/src/main/resources/{name}": text}
+    result = detect_project(_write(tmp_path, files))
+    assert result["backend_path"] == "api"
+    assert result["detected_ports"]["backend"] == port
+
+
+def test_java_does_not_replace_another_backend(tmp_path):
+    files = {"api/requirements.txt": "fastapi\n", "tools/pom.xml": "<project/>"}
+    result = detect_project(_write(tmp_path, files))
+    assert result["backend_path"] == "api"
+    assert "java_version" not in result["backend_runtime"]

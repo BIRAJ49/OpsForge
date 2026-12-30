@@ -92,6 +92,56 @@ func main() {
     },
 }
 
+JAVA_SERVER = """import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+
+public class Main {
+    public static void main(String[] arguments) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+        server.createContext("/", exchange -> {
+            byte[] answer = "running".getBytes();
+            exchange.sendResponseHeaders(200, answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+        });
+        server.start();
+    }
+}
+"""
+SAMPLES["sample-maven"] = {
+    "backend/pom.xml": """<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>sample</groupId>
+  <artifactId>sample</artifactId>
+  <version>1.0</version>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <archive><manifest><mainClass>Main</mainClass></manifest></archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+""",
+    "backend/src/main/java/Main.java": JAVA_SERVER,
+}
+# Without the wrapper, and with the app in a folder of its own, like `gradle init` does.
+SAMPLES["sample-gradle"] = {
+    "settings.gradle": "rootProject.name = 'sample'\ninclude 'app'\n",
+    "build.gradle": "",
+    "app/build.gradle": """plugins { id 'java' }
+jar { manifest { attributes 'Main-Class': 'Main' } }
+""",
+    "app/src/main/java/Main.java": JAVA_SERVER,
+}
+
 
 def write(root: Path, files: dict[str, str]) -> None:
     for name, content in files.items():
