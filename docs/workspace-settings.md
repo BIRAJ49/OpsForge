@@ -9,8 +9,14 @@ project environments are unchanged.
 GitHub OAuth connects and reconnects the user's account; disconnect removes the
 stored OpsForge token. Revoke the grant separately in GitHub if desired.
 GHCR workflows use the connected GitHub account; no unrelated registry password
-can be entered. Verified email is read-only; password reset uses the existing
-email verification flow.
+can be entered. Verified email is read-only.
+
+A new password needs the current one and ends the login on every other device
+within 15 minutes, when their short-lived access tokens expire. Without the current
+password, the reset by email still works. Deleting an account needs the password too.
+It removes the account with its projects, files, chats and connections for good. Log
+entries stay without the person's name, address or browser. Repositories and running
+apps are not touched. Admin accounts cannot be deleted this way.
 
 Platform Kubernetes, Argo CD and AI credentials are operator-managed, not exposed
 in personal settings. The page links to project monitoring, infrastructure,

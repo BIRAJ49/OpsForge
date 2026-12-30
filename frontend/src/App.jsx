@@ -213,7 +213,7 @@ function PageRoutes({ user, onAuthenticated, onLogout }) {
         <Route path="/app/ai-assistant" element={<ProtectedRoute user={user} userOnly><LegacyOpsMindRoute /></ProtectedRoute>} />
         <Route path="/app/security" element={<ProtectedRoute user={user} userOnly><pages.Security /></ProtectedRoute>} />
         <Route path="/app/infrastructure" element={<ProtectedRoute user={user} userOnly><pages.Infrastructure /></ProtectedRoute>} />
-        <Route path="/app/settings" element={<ProtectedRoute user={user} userOnly><pages.Settings onProfileUpdated={onAuthenticated} /></ProtectedRoute>} />
+        <Route path="/app/settings" element={<ProtectedRoute user={user} userOnly><pages.Settings onProfileUpdated={onAuthenticated} onLogout={onLogout} /></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute user={user}><pages.Profile user={user} onLogout={onLogout} /></ProtectedRoute>} />
 
         <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />

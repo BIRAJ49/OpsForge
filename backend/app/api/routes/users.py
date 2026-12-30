@@ -1,16 +1,22 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.permissions import get_current_user
+from app.core.permissions import get_current_user, rate_limit, request_meta
 from app.core.response import success_response
 from app.models.download import Download
 from app.models.project import Project
-from app.schemas.user import UserOut
+from app.schemas.user import AccountDeletion, PasswordChange, UserOut
+from app.services import account_service
+from app.services.audit_service import record_audit
 from app.services.project_service import analyzed_project_ids
 
 router = APIRouter(prefix="/users", tags=["users"])
+ERRORS = {
+    400: {"description": "Wrong password, or not possible for this account"},
+    429: {"description": "Rate limit exceeded"},
+}
 
 
 @router.get("/me")
@@ -18,6 +24,60 @@ def me(current_user=Depends(get_current_user)):
     return success_response(
         "User profile loaded", UserOut.model_validate(current_user).model_dump()
     )
+
+
+@router.post(
+    "/me/password",
+    responses=ERRORS,
+    dependencies=[Depends(rate_limit("change-password", 10, 900))],
+)
+def change_password(
+    payload: PasswordChange,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    tokens = account_service.change_password(
+        db, current_user, payload.current_password, payload.new_password
+    )
+    ip, ua = request_meta(request)
+    record_audit(
+        db,
+        user_id=current_user.id,
+        action="Password change",
+        resource_type="user",
+        resource_id=current_user.id,
+        ip_address=ip,
+        user_agent=ua,
+    )
+    db.commit()
+    return success_response(
+        "Password changed",
+        {**tokens, "user": UserOut.model_validate(current_user).model_dump()},
+    )
+
+
+@router.post(
+    "/me/delete",
+    responses=ERRORS,
+    dependencies=[Depends(rate_limit("delete-account", 10, 900))],
+)
+def delete_account(
+    payload: AccountDeletion,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    user_id = current_user.id
+    account_service.delete_account(db, current_user, payload.password)
+    record_audit(
+        db,
+        user_id=None,
+        action="Account deletion",
+        resource_type="user",
+        resource_id=user_id,
+    )
+    db.commit()
+    return success_response("Account deleted")
 
 
 @router.get("/dashboard")
