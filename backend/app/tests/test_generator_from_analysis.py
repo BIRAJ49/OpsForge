@@ -716,3 +716,21 @@ def test_java_next_to_a_frontend_gets_both_images(tmp_path):
     }
     files = _generate("shop", _analysis(_write(tmp_path, repo)))
     assert {"server/Dockerfile", "web/Dockerfile"} <= set(files)
+
+
+def test_go_image_builds_one_program(tmp_path):
+    server = 'package main\nfunc main() {\n\thttp.ListenAndServe(":9000", nil)\n}\n'
+    repo = {"go.mod": "module app\ngo 1.25\n", "cmd/api/main.go": server}
+    analysis = _analysis(_write(tmp_path, repo))
+    dockerfile = _generate("shop", analysis)["Dockerfile"]
+    assert dockerfile.startswith("FROM golang:1.25-alpine AS build\n")
+    assert "RUN go build -o /app/server ./cmd/api\n" in dockerfile
+    assert "EXPOSE 9000" in dockerfile
+
+    # An analysis from before knows neither the program nor the version.
+    backend = analysis.analysis_json["project_profile"]["backend"]
+    del backend["go_version"]
+    backend["install_command"] = "go mod download"
+    dockerfile = _generate("shop", analysis)["Dockerfile"]
+    assert dockerfile.startswith("FROM golang:1.23-alpine AS build\n")
+    assert "RUN go build -o /app/server .\n" in dockerfile

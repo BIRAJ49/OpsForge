@@ -726,11 +726,30 @@ def _backend_dockerfile(component: _Component) -> str:
         corepack = "RUN corepack enable\n" if manager in {"pnpm", "yarn"} else ""
         return f"FROM node:22-alpine\nWORKDIR /app\n{corepack}COPY {copy} ./\nRUN {install or 'npm ci'}\nCOPY --chown=node:node . .\nUSER node\nEXPOSE {port}\nCMD {start}\n"
     if runtime == "go":
-        add_user, run_as = _app_user(component, ADD_APP_USER_ALPINE)
-        return f'FROM golang:1.23-alpine AS build\nWORKDIR /src\nCOPY . .\nRUN go build -o /app/server ./...\n\nFROM alpine:3.20\nWORKDIR /app\n{add_user}COPY --from=build /app/server ./server\n{run_as}EXPOSE {port}\nCMD ["./server"]\n'
+        return _go_dockerfile(component)
     if runtime == "java":
         return _java_dockerfile(component, manager)
     return _python_dockerfile(component, manager, install, start)
+
+
+def _go_dockerfile(component: _Component) -> str:
+    profile = component.profile
+    command = profile.get("install_command") or ""
+    if not command.startswith("go build"):
+        # Analyses from before only knew how to download the dependencies.
+        command = "go build -o /app/server ."
+    add_user, run_as = _app_user(component, ADD_APP_USER_ALPINE)
+    return f"""FROM golang:{profile.get("go_version") or "1.23"}-alpine AS build
+WORKDIR /src
+COPY . .
+RUN {command}
+
+FROM alpine:3.20
+WORKDIR /app
+{add_user}COPY --from=build /app/server ./server
+{run_as}EXPOSE {component.port}
+CMD ["./server"]
+"""
 
 
 def _java_dockerfile(component: _Component, manager: str) -> str:

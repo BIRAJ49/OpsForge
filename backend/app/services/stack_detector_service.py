@@ -144,6 +144,15 @@ JAVA_VERSION = re.compile(
     r"|jvmToolchain\(\s*(\d+)"
     r"|sourceCompatibility\s*=\s*(?:JavaVersion\.VERSION_)?[\"']?(?:1[._])?(\d+)"
 )
+GO_PORT = 8080
+GO_VERSION = re.compile(r"^go\s+1\.(\d+)", re.M)
+OLDEST_GO_MINOR = 23
+GO_PACKAGE = re.compile(r"[\w./-]+", re.ASCII)
+GO_MAIN = re.compile(r"^package main\b", re.M)
+GO_MAIN_FUNCTION = re.compile(r"^func main\(\)", re.M)
+# Listening on ":8080", and reading PORT with a default like that.
+GO_LISTEN = re.compile(r"""["'`](?:0\.0\.0\.0)?:(\d{4,5})["'`]""")
+PREFERRED_GO_COMMANDS = ("server", "api", "web", "app", "main")
 SERVER_PORT = re.compile(
     r"^\s*server\.port\s*[=:]\s*(?:\$\{\w+:)?(\d{2,5})"
     r"|^server:\s*\n(?:[ \t]+.*\n)*?[ \t]+port:\s*(?:\$\{\w+:)?(\d{2,5})",
@@ -258,6 +267,7 @@ def detect_project(root: Path) -> dict:
             scan.stack.append(stack_name)
             scan.package_managers.append(manager)
     _scan_java(scan)
+    _scan_go(scan)
 
     _scan_service_urls(scan)
     if (
@@ -477,6 +487,85 @@ def _scan_java(scan: _Scan) -> None:
     }
     scan.deployment_notes.append(
         "The build has to create a JAR that runs with `java -jar`, as Spring Boot does."
+    )
+
+
+def _scan_go(scan: _Scan) -> None:
+    modules = [path for path in scan.files if path.name == "go.mod"]
+    if not modules or scan.backend_path is not None:
+        return
+    module = min(modules, key=lambda path: len(path.parts))
+    directory = module.parent
+    commands = _go_commands(scan, directory)
+    package = _go_package(commands, directory.name)
+    source = commands.get(package, "")
+    port = GO_LISTEN.search(source)
+    scan.backend_path = _relative_dir(scan.root, directory)
+    scan.ports["backend"] = int(port.group(1)) if port else GO_PORT
+    scan.build_commands["backend"] = f"go build -o /app/server {package}"
+    scan.start_commands["backend"] = "./server"
+    scan.backend_runtime = {
+        "package_manager": "go",
+        "install_command": scan.build_commands["backend"],
+        "start_command": scan.start_commands["backend"],
+        "go_version": _go_version(safe_read_text(module)),
+    }
+    if len(commands) > 1:
+        scan.deployment_notes.append(
+            f"The repository has {len(commands)} Go programs. The image runs `{package}`; "
+            "change the build command in the Dockerfile to run another one."
+        )
+    if port is None:
+        scan.deployment_notes.append(
+            f"The port of the Go program was not found, so the files use {GO_PORT}."
+        )
+
+
+def _go_commands(scan: _Scan, directory: Path) -> dict[str, str]:
+    """The packages that build a program, with their source code."""
+    sources: dict[str, list[str]] = {}
+    for path in sorted(scan.files):
+        if (
+            path.suffix == ".go"
+            and not path.name.endswith("_test.go")
+            and path.is_relative_to(directory)
+        ):
+            text = safe_read_text(path, SOURCE_FILE_LIMIT)
+            if GO_MAIN.search(text):
+                folder = path.parent.relative_to(directory).as_posix()
+                package = "." if folder == "." else f"./{folder}"
+                # The name becomes part of a command in the Dockerfile.
+                if GO_PACKAGE.fullmatch(package):
+                    sources.setdefault(package, []).append(text)
+    programs = {package: "\n".join(texts) for package, texts in sources.items()}
+    return {
+        package: text
+        for package, text in programs.items()
+        if GO_MAIN_FUNCTION.search(text)
+    }
+
+
+def _go_package(commands: dict[str, str], module: str) -> str:
+    """The program to run: the one at the top, or the one that looks like the server."""
+    names = (module, *PREFERRED_GO_COMMANDS)
+
+    def rank(package: str) -> tuple:
+        name = package.rsplit("/", 1)[-1]
+        return (
+            package != ".",
+            not GO_LISTEN.search(commands[package]),
+            names.index(name) if name in names else len(names),
+            package,
+        )
+
+    return min(commands, key=rank, default=".")
+
+
+def _go_version(module: str) -> str:
+    """The official images do not download a newer Go, so theirs has to be new enough."""
+    match = GO_VERSION.search(module)
+    return (
+        f"1.{max(int(match.group(1)), OLDEST_GO_MINOR) if match else OLDEST_GO_MINOR}"
     )
 
 
