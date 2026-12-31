@@ -14,18 +14,34 @@ def hash_password(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def verify_password(password: str, password_hash: str) -> bool:
+def verify_password(password: str, password_hash: str | None) -> bool:
+    """Without a hash the answer is no, and it takes as long as with one."""
+    if password_hash is None:
+        return pwd_context.dummy_verify()
     return pwd_context.verify(password, password_hash)
 
 
-def create_access_token(subject: str, role: str, expires_delta: timedelta | None = None) -> str:
-    expires = datetime.now(UTC) + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
-    payload: dict[str, Any] = {"sub": subject, "role": role, "exp": expires, "type": "access"}
-    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+def create_access_token(
+    subject: str, role: str, expires_delta: timedelta | None = None
+) -> str:
+    expires = datetime.now(UTC) + (
+        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
+    payload: dict[str, Any] = {
+        "sub": subject,
+        "role": role,
+        "exp": expires,
+        "type": "access",
+    }
+    return jwt.encode(
+        payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM
+    )
 
 
 def decode_token(token: str) -> dict[str, Any] | None:
     try:
-        return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        return jwt.decode(
+            token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
+        )
     except PyJWTError:
         return None

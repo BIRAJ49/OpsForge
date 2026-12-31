@@ -78,6 +78,8 @@ const publicErrors = new Map([
   ['INVALID_UPLOAD', 'This ZIP could not be read. Check that it opens on your computer, contains your source code and is smaller than 50 MB.'],
   ['ANALYSIS_FAILED', 'Your files arrived, but the analysis did not finish. Try again in a moment.'],
   ['STACK_NOT_SUPPORTED', 'OpsForge has no template for this project, so there are no files to generate.'],
+  ['SETUP_FOLDER_INVALID', 'Check the folder. It starts at the top of your repository, such as apps/web, and can have letters, digits, spaces and . _ - @ + ( ).'],
+  ['SETUP_VARIABLE_INVALID', 'Check the environment variables. A name can only have letters, digits and _ . -'],
   ['GITHUB_IMPORT_FAILED', 'The repository could not be imported. Check its address and branch. For a private repository, connect GitHub first.'],
   ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
   ['UPSTREAM_FAILURE', 'An external service failed.'],

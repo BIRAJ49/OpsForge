@@ -41,6 +41,7 @@ from app.services.github_repo_analyzer_service import clone_github_repo
 from app.services.integration_service import get_user_config_value, get_user_secret
 from app.services.project_analyzer_service import analyze_project_path, latest_analysis
 from app.services.project_service import create_project
+from app.services.setup_values import setup_problem
 from app.services.upload_service import cleanup_upload_path, extract_zip_upload
 from app.schemas.project import ProjectCreate
 
@@ -329,6 +330,9 @@ def update_analysis_profile(
     analysis = latest_analysis(db, project_id)
     if not analysis:
         return error_response("Project analysis not found", "ANALYSIS_NOT_FOUND", 404)
+    problem = setup_problem(payload.project_profile)
+    if problem:
+        return error_response("This setup is not supported", problem, 400)
     analysis.analysis_json = {
         **(analysis.analysis_json or {}),
         "project_profile": payload.project_profile,
