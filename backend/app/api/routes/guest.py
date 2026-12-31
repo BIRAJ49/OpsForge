@@ -1,5 +1,3 @@
-from typing import Literal
-
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -9,6 +7,7 @@ from app.core.database import get_db
 from app.core.permissions import rate_limit
 from app.core.response import success_response
 from app.models.guest_usage import GuestUsage
+from app.schemas.project import USUAL_DEPTH, Depth, Template
 from app.services.described_project_service import visitor_project
 
 router = APIRouter(prefix="/guest", tags=["guest"])
@@ -23,19 +22,8 @@ GUEST_ERRORS = {429: {"description": "The visitor has used all generations"}}
 class VisitorProject(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=8000)
-    template: (
-        Literal[
-            "Docker",
-            "Kubernetes",
-            "CI/CD",
-            "Terraform",
-            "AWS Deployment",
-            "Monitoring",
-            "Self-Healing DevOps",
-        ]
-        | None
-    ) = None
-    depth: Literal["Beginner", "Intermediate", "Advanced"] = "Intermediate"
+    template: Template | None = None
+    depth: Depth = USUAL_DEPTH
 
 
 def _guest_key(request: Request, x_guest_id: str | None) -> str:

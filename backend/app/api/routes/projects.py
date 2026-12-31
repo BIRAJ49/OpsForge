@@ -6,6 +6,8 @@ from app.core.permissions import get_current_user, project_for_user, request_met
 from app.core.response import success_response
 from app.schemas.project import ProjectCreate, ProjectOut, ProjectUpdate
 from app.services.audit_service import record_audit
+from app.services.generator_service import generate_files
+from app.services.integration_service import get_user_config_value
 from app.services.project_service import (
     analyzed_project_ids,
     create_project,
@@ -24,16 +26,23 @@ def create(
     current_user=Depends(get_current_user),
 ):
     project = create_project(db, payload, current_user)
+    actions = ["Project creation"]
+    if project.depth:
+        # Saved together: when the files cannot be made, there is no project either.
+        login = get_user_config_value(db, "github", current_user, "login")
+        generate_files(db, project, login)
+        actions.append("File generation")
     ip, ua = request_meta(request)
-    record_audit(
-        db,
-        user_id=current_user.id,
-        action="Project creation",
-        resource_type="project",
-        resource_id=project.id,
-        ip_address=ip,
-        user_agent=ua,
-    )
+    for action in actions:
+        record_audit(
+            db,
+            user_id=current_user.id,
+            action=action,
+            resource_type="project",
+            resource_id=project.id,
+            ip_address=ip,
+            user_agent=ua,
+        )
     db.commit()
     return success_response(
         "Project created successfully",
