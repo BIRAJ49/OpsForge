@@ -43,6 +43,12 @@ function fromBrowser(project) {
   }
 }
 
+/** The server knows the projects. The copies in this browser are only for when it does not answer. */
+function listProjects(dashboard, problem, user) {
+  if (problem) return projectsForUser(user).map((project) => fromBrowser(project))
+  return (dashboard?.recent_projects || []).map((project) => fromServer(project))
+}
+
 function matches(project, search) {
   return [project.title, project.name, project.projectType, projectTypeLabel(project.projectType), project.difficulty, project.requirement, ...(project.tools || [])]
     .filter(Boolean)
@@ -125,8 +131,7 @@ function ProjectList({ projects, found, search, failed }) {
 export default function UserDashboard({ user }) {
   const { data: dashboard, loading, problem, retry } = useLoad(loadDashboard, 'Your projects could not be loaded. Check your connection, then try again.')
   const [searchQuery, setSearchQuery] = useSearchText()
-  const recent = dashboard?.recent_projects || []
-  const projects = recent.length ? recent.map((project) => fromServer(project)) : projectsForUser(user).map((project) => fromBrowser(project))
+  const projects = listProjects(dashboard, problem, user)
   const search = searchQuery.trim()
   const found = search ? projects.filter((project) => matches(project, search.toLowerCase())) : projects
   const firstLoad = loading && !projects.length

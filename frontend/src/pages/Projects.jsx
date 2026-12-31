@@ -14,6 +14,7 @@ import { useLoad } from '../hooks/useLoad'
 import { useSearchText } from '../hooks/useSearchText'
 import { api, apiErrorMessage } from '../services/api'
 import { absoluteTime, environmentLabel, projectTypeLabel, relativeTime } from '../utils/format'
+import { forgetProject } from '../utils/generator'
 import { loadProjects, projectHome } from '../utils/projects'
 import ProjectSettingsForm from './ProjectSettingsForm'
 import './projects.css'
@@ -113,6 +114,7 @@ export default function Projects() {
     setMessage(null)
     try {
       await api.delete(`/projects/${id}`)
+      forgetProject(id)
       update((current) => current.filter((project) => project.id !== id))
       setMessage({ tone: 'success', text: `${name} was deleted.` })
     } catch (error) {
