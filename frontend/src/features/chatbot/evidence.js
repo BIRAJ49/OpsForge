@@ -27,7 +27,13 @@ export function sourcesSummary(items) {
   return items.length > 2 ? `Looked at ${items.length} sources` : `Looked at ${items.map(item => sourceName(item)).join(' and ')}`
 }
 
+function attachmentState({ status, lines_read: read, line_count: total }) {
+  if (status === 'partial' && read < total) return `Attached by you, the ${read} most useful of ${total} lines were read`
+  return status === 'partial' ? 'Attached by you, very long lines were cut' : 'Attached by you'
+}
+
 export function sourceState(item) {
+  if (item.source_type === 'attachment') return attachmentState(item)
   const problem = item.status === 'ok' ? '' : item.status.replaceAll('_', ' ')
   if (item.source_type === 'knowledge') return 'Approved reference guide'
   if (item.origin === 'self_reported') return ['Reported by your app, not verified', problem].filter(Boolean).join(', ')

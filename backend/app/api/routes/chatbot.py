@@ -16,6 +16,7 @@ from app.models.chatbot import ChatConversation, ChatTurn
 from app.models.user import User
 from app.schemas.chatbot import ContextRequest, ConversationCreate, MessageCreate
 from app.services.audit_service import record_audit
+from app.services.chatbot import attachments
 from app.services.chatbot.context import conversation_scope, redact, resolve_scope
 from app.services.chatbot.inference import model_configured
 from app.services.chatbot.orchestrator import answer_question
@@ -57,6 +58,7 @@ def _turn_data(turn: ChatTurn):
         "client_message_id": turn.client_message_id,
         "question": turn.question,
         "context": turn.context_request or ContextRequest().model_dump(),
+        "attachment": attachments.public(turn.attachment),
         "status": turn.status,
         "response": turn.response,
         "created_at": turn.created_at,
@@ -223,6 +225,36 @@ def _operational_inputs(db, project, current_user, context):
     return None, None
 
 
+def _is_repeat(turn: ChatTurn, question, context_request, attachment) -> bool:
+    return (
+        turn.question == question
+        and (turn.context_request or ContextRequest().model_dump()) == context_request
+        and attachments.same_file(turn.attachment, attachment)
+    )
+
+
+def _recent_attachment(db: Session, conversation_id: str, source: str) -> dict | None:
+    """The file of one of the last questions, which a follow-up is usually about.
+
+    Choosing something else to look at ends that: then its records need the space.
+    """
+    recent = db.execute(
+        select(ChatTurn.attachment, ChatTurn.context_request)
+        .where(ChatTurn.conversation_id == conversation_id)
+        .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc())
+        # The new question itself is already the first of them.
+        .limit(attachments.FOLLOW_UPS + 1)
+    )
+    return next(
+        (
+            file
+            for file, context in recent
+            if file and file["lines"] and context["source"] == source
+        ),
+        None,
+    )
+
+
 @router.post(
     "/conversations/{conversation_id}/messages",
     dependencies=[
@@ -243,6 +275,7 @@ def post_message(
     question = redact(payload.message)
     client_key = str(payload.client_message_id)
     context_request = payload.context.model_dump()
+    attachment = attachments.prepare(payload.attachment, question)
     existing = db.scalar(
         select(ChatTurn).where(
             ChatTurn.conversation_id == conversation_key,
@@ -250,11 +283,7 @@ def post_message(
         )
     )
     if existing is not None:
-        if (
-            existing.question != question
-            or (existing.context_request or ContextRequest().model_dump())
-            != context_request
-        ):
+        if not _is_repeat(existing, question, context_request, attachment):
             raise HTTPException(409, "Message ID already used")
         return success_response("Existing turn", _turn_data(existing))
 
@@ -319,7 +348,10 @@ def post_message(
         client_message_id=client_key,
         question=question,
         context_request=context_request,
+        attachment=attachment,
         status="running",
+        # SQLite's own clock counts whole seconds, too few to tell the order of questions.
+        created_at=now,
     )
     db.add(turn)
     try:
@@ -335,13 +367,23 @@ def post_message(
         records, ci_access = _operational_inputs(
             db, project, current_user, payload.context
         )
+        attached = attachment or _recent_attachment(
+            db, conversation_key, payload.context.source
+        )
         # Eagerly load all required attributes before exiting the DB transaction.
         for obj in (project, file):
             if obj is not None:
                 db.expunge(obj)
         db.rollback()
         result = answer_question(
-            question, project, file, history, payload.context, records, ci_access
+            question,
+            project,
+            file,
+            history,
+            payload.context,
+            records,
+            ci_access,
+            attached,
         )
     except HTTPException:
         _release_failed_turn(db, conversation_key, turn_key)

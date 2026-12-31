@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { confirmAction } from '../../components/ui/confirm'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { chatbotApi } from './chatbotApi'
+import { readAttachment } from './attachment'
 import { NO_CONTEXT, contextOf, contextRequest, conversationTitle } from './chatbotContext'
 import { deliver, dequeue, dropFailed, enqueue, followQueue, forgetConversation, queueNow, restoreQueue } from './chatbotQueue'
 
@@ -68,6 +69,27 @@ function useProjectFiles(enabled, projectId, onFailure) {
   return files.filter(file => String(file.project_id) === projectId)
 }
 
+/** The file that goes with the next question. */
+function useAttachment() {
+  const [file, setFile] = useState(null)
+  const [fileProblem, setFileProblem] = useState('')
+
+  async function attach(chosen) {
+    if (!chosen) return
+    const { file: attached, problem = '' } = await readAttachment(chosen)
+    // A file that cannot be used leaves the one before in place.
+    if (attached) setFile(attached)
+    setFileProblem(problem)
+  }
+
+  function keepFile(kept) {
+    setFile(kept)
+    setFileProblem('')
+  }
+
+  return { file, fileProblem, attach, keepFile }
+}
+
 /** Everything the OpsMind page knows and can do. Turns and the unanswered
     question belong to their conversation, so an answer never lands in another. */
 export function useOpsMind(linkedContext) {
@@ -76,6 +98,7 @@ export function useOpsMind(linkedContext) {
   const [turnsByConversation, setTurnsByConversation] = useState({})
   const [context, setContext] = useState(linkedContext)
   const [question, setQuestion] = useState('')
+  const { file, fileProblem, attach, keepFile } = useAttachment()
   const [{ attempt, queue, checking }, setSending] = useState(queueNow)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -100,10 +123,15 @@ export function useOpsMind(linkedContext) {
     ])
   }), [setConversations])
 
+  function clearDraft() {
+    setQuestion('')
+    keepFile(null)
+  }
+
   function startOver() {
     setActive(null)
     setContext(NO_CONTEXT)
-    setQuestion('')
+    clearDraft()
     setError('')
     dropFailed()
   }
@@ -117,7 +145,7 @@ export function useOpsMind(linkedContext) {
       setContext(contextOf(conversation, history))
       setActive(conversation)
       // Checking for a late answer keeps what was typed in the meantime.
-      if (conversation.id !== active?.id) setQuestion('')
+      if (conversation.id !== active?.id) clearDraft()
     } catch (failure) {
       setError(apiErrorMessage(failure, 'The conversation could not be loaded. Try again in a moment.'))
     } finally {
@@ -154,13 +182,20 @@ export function useOpsMind(linkedContext) {
     }
   }
 
-  async function ask(text) {
+  function send() {
+    clearDraft()
+    return ask(question, file)
+  }
+
+  /** Without a file the server goes on with the one of the questions before. */
+  async function ask(text, withFile = null) {
     const message = {
       conversation: active,
       scope: { project_id: Number(context.projectId) || null, file_id: Number(context.fileId) || null },
       text: text.trim(),
       key: crypto.randomUUID(),
       context: contextRequest(context),
+      ...(withFile && { attachment: { name: withFile.name, content: withFile.content } }),
     }
     setError('')
     if (!waiting && queue.length === 0) return deliver(message, begin)
@@ -168,6 +203,7 @@ export function useOpsMind(linkedContext) {
       enqueue({ ...message, conversation: active ?? await begin(message) })
     } catch (failure) {
       setQuestion(text)
+      keepFile(withFile)
       setError(apiErrorMessage(failure, 'The question could not be queued. Check your connection, then try again.'))
     }
   }
@@ -177,12 +213,14 @@ export function useOpsMind(linkedContext) {
     active, turns, files, busy, error, waiting,
     dismissError: () => setError(''),
     context, setContext, question, setQuestion,
+    file, fileProblem, attach, removeFile: () => keepFile(null),
     pending: attempt && attemptIsHere ? attempt : null,
     waitingFor: waiting ? checking ?? attempt.conversation?.id : undefined,
     queue: queue.filter(message => message.conversation.id === active?.id),
     queuedFor: new Set(queue.map(message => message.conversation.id)),
     dequeue,
-    open, remove, startOver, ask,
+    open, remove, startOver, send,
+    askAgain: text => ask(text),
     retry: () => {
       setError('')
       return deliver(attempt, begin)

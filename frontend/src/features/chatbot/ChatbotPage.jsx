@@ -40,6 +40,11 @@ function composerHint(chat) {
   return contextHint(chat.context, chat.caps.live_telemetry)
 }
 
+function placeholderFor(started, file) {
+  if (file) return 'What do you want to know about this file?'
+  return started ? 'Ask a follow-up question' : 'Ask about a project, a file or any DevOps topic'
+}
+
 /** Ready to type in from the start. Sending waits until the lists are loaded. */
 function Chat({ chat }) {
   const field = useRef(null)
@@ -59,9 +64,14 @@ function Chat({ chat }) {
     field.current.focus()
   }
 
-  function send(question) {
-    chat.setQuestion('')
-    void chat.ask(question)
+  async function attach(chosen) {
+    await chat.attach(chosen)
+    field.current?.focus()
+  }
+
+  function removeFile() {
+    chat.removeFile()
+    field.current.focus()
   }
 
   async function open(conversation) {
@@ -92,11 +102,12 @@ function Chat({ chat }) {
           <h1 className={started ? 'sr-only' : 'page-title'}>{started ? chat.active?.title || 'New conversation' : 'What are you working on?'}</h1>
           {started && (
             <Thread key={chat.active?.id} turns={chat.turns} pending={chat.pending} disabled={chat.busy || chat.waiting}
-              onAskAgain={chat.ask} onRefresh={chat.refresh} onRetry={chat.retry} />
+              onAskAgain={chat.askAgain} onRefresh={chat.refresh} onRetry={chat.retry} />
           )}
-          <Composer question={chat.question} onQuestion={chat.setQuestion} onSend={send}
+          <Composer question={chat.question} onQuestion={chat.setQuestion} onSend={() => { void chat.send() }}
+            attachment={chat.file} problem={chat.fileProblem} onAttach={attach} onDetach={removeFile}
             canSend={canSend} queues={chat.waiting} queue={chat.queue} onDequeue={chat.dequeue} hint={composerHint(chat)} fieldRef={field}
-            placeholder={started ? 'Ask a follow-up question' : 'Ask about a project, a file or any DevOps topic'}
+            placeholder={placeholderFor(started, chat.file)}
             context={chat.context} started={Boolean(chat.active)} projects={chat.projects} files={chat.files} disabled={chat.busy}
             onChange={change => chat.setContext(current => ({ ...current, ...change }))} />
           {!started && <Examples context={chat.context} onPick={pick} />}
