@@ -3,6 +3,7 @@ import { ChevronRight, RotateCcw } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { absoluteTime } from '../../utils/format'
 import { AnswerText } from './AnswerText'
+import { FileName } from './FileName'
 import { citedNames, missingIn, sourceName, sourceState, sourcesSummary, suggestionsIn } from './evidence'
 
 function Fixes({ items, evidence }) {
@@ -65,8 +66,13 @@ function Outcome({ children, action, disabled, onAction }) {
   )
 }
 
-function Question({ children }) {
-  return <p className="opsmind-question"><span className="sr-only">You asked: </span>{children}</p>
+function Question({ file, children }) {
+  return (
+    <div className="opsmind-question">
+      <p><span className="sr-only">You asked: </span>{children}</p>
+      {file && <FileName name={file.name} />}
+    </div>
+  )
 }
 
 function Answer({ turn, disabled, onAskAgain, onRefresh }) {
@@ -107,13 +113,13 @@ export function Thread({ turns, pending, disabled, onAskAgain, onRefresh, onRetr
     <div className="opsmind-thread" role="log" aria-label="Conversation" ref={log}>
       {turns.map(turn => (
         <article key={turn.id} data-status={turn.status}>
-          <Question>{turn.question}</Question>
+          <Question file={turn.attachment}>{turn.question}</Question>
           <Answer turn={turn} disabled={disabled} onAskAgain={onAskAgain} onRefresh={onRefresh} />
         </article>
       ))}
       {pending && (
         <article>
-          <Question>{pending.text}</Question>
+          <Question file={pending.attachment}>{pending.text}</Question>
           <Pending attempt={pending} disabled={disabled} onRetry={onRetry} />
         </article>
       )}

@@ -740,10 +740,10 @@ def test_runtime_retrieval_reports_unavailable_index_without_exposing_path(
     assert len(disabled["missing_evidence"]) == 1
     monkeypatch.setattr(settings, "CHATBOT_KNOWLEDGE_ENABLED", True)
     unconfigured = orchestrator.answer_question("CrashLoopBackOff", None, None, [])
-    assert "operator-configured" in unconfigured["missing_evidence"][-1]
+    assert unconfigured["missing_evidence"][-1] == "The approved reference guides"
     path = tmp_path / "secret-local-path"
     path.write_text("not a SQLite database")
     monkeypatch.setattr(settings, "CHATBOT_KNOWLEDGE_PATH", str(path))
     invalid = orchestrator.answer_question("CrashLoopBackOff", None, None, [])
-    assert "integrity-checked" in invalid["missing_evidence"][-1]
+    assert invalid["missing_evidence"][-1] == "The approved reference guides"
     assert str(path) not in str(invalid)
