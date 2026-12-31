@@ -2,6 +2,7 @@ import io
 import struct
 import zipfile
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.parse import quote
 
 import httpx
@@ -9,7 +10,11 @@ import pytest
 from fastapi import HTTPException
 
 from app.core.config import settings
-from app.services.github_repo_analyzer_service import clone_github_repo
+from app.services.github_repo_analyzer_service import (
+    BRANCH_NOT_FOUND,
+    REPOSITORY_UNAVAILABLE,
+    clone_github_repo,
+)
 from app.services.upload_service import cleanup_upload_path
 
 
@@ -178,27 +183,33 @@ def test_invalid_repository_url_is_rejected_before_download(
     assert not list(tmp_path.iterdir())
 
 
-def test_missing_branch_falls_back_to_default_branch(tmp_path: Path, monkeypatch):
-    body = _archive_bytes({"octo-repo-default/README.md": "default\n"})
-    responses = iter([_ArchiveResponse(status_code=404), _ArchiveResponse(body)])
-    urls = []
-
-    def fake_stream(_method, url, **_kwargs):
-        urls.append(url)
-        return next(responses)
-
+@pytest.mark.parametrize(
+    ("branch", "repository", "expected"),
+    [
+        ("mian", httpx.Response(200), (404, BRANCH_NOT_FOUND)),
+        ("mian", httpx.Response(404), (400, REPOSITORY_UNAVAILABLE)),
+        ("mian", httpx.ConnectError("offline"), (400, REPOSITORY_UNAVAILABLE)),
+        (None, None, (400, REPOSITORY_UNAVAILABLE)),
+    ],
+)
+def test_missing_branch_is_told_apart_from_a_missing_repository(
+    tmp_path: Path, monkeypatch, branch, repository, expected
+):
+    archives = Mock(return_value=_ArchiveResponse(status_code=404))
+    repositories = Mock(side_effect=[repository])
     monkeypatch.setattr(settings, "UPLOAD_TEMP_DIR", str(tmp_path))
-    monkeypatch.setattr(httpx, "stream", fake_stream)
+    monkeypatch.setattr(httpx, "stream", archives)
+    monkeypatch.setattr(httpx, "get", repositories)
 
-    root = clone_github_repo("https://github.com/octo/repo", "missing")
-    try:
-        assert (root / "README.md").read_text() == "default\n"
-        assert urls == [
-            "https://api.github.com/repos/octo/repo/zipball/missing",
-            "https://api.github.com/repos/octo/repo/zipball",
-        ]
-    finally:
-        cleanup_upload_path(root)
+    with pytest.raises(HTTPException) as raised:
+        clone_github_repo("https://github.com/octo/repo", branch)
+
+    assert (raised.value.status_code, raised.value.detail) == expected
+    # The default branch is never read in place of the one that was asked for.
+    archives.assert_called_once()
+    asked = [call.args[0] for call in repositories.call_args_list]
+    assert asked == ["https://api.github.com/repos/octo/repo"] * bool(branch)
+    assert not list(tmp_path.iterdir())
 
 
 def test_oversized_github_archive_is_rejected_and_cleaned_up(

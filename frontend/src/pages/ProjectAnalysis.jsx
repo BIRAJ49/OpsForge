@@ -15,7 +15,7 @@ import { counted, projectTypeLabel } from '../utils/format'
 import { loadProjects, projectHome } from '../utils/projects'
 import { DetectedSetup } from './analysis/DetectedSetup'
 import { FileSelection } from './analysis/FileSelection'
-import { recommendedFiles } from './analysis/setup'
+import { filesInRepository, recommendedFiles, updatedChoice } from './analysis/setup'
 import './analysis/analysis.css'
 
 const loadProblem = 'The analysis could not be loaded. Check your connection, then try again.'
@@ -34,11 +34,12 @@ async function loadAnalysis(projectId) {
     }),
   ])
   if (!analysis) return { project, analysis }
-  const [files, options] = await Promise.all([
+  const [files, options, generated] = await Promise.all([
     projectAnalyzerApi.getAnalysisFiles(projectId).then(unwrap),
     projectAnalyzerApi.getAnalysisGenerationOptions(projectId).then(unwrap),
+    projectAnalyzerApi.getGeneratedFiles(projectId).then(unwrap),
   ])
-  return { project, analysis, files, options }
+  return { project, analysis, files, options, generated }
 }
 
 function ChooseAnalysis() {
@@ -135,16 +136,20 @@ function AnalysisHeader({ title, description, children }) {
   )
 }
 
-function Analysis({ projectId, project, analysis, files, options, onSaved }) {
+function Analysis({ projectId, project, analysis, files, options, generated, onSaved }) {
   const navigate = useNavigate()
-  const [selected, setSelected] = useState(() => recommendedFiles(options))
+  const details = analysis.analysis_json || {}
+  const existing = filesInRepository(details)
+  const [selected, setSelected] = useState(() => recommendedFiles(options, existing))
+  const [keep, setKeep] = useState(true)
   const [editing, setEditing] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [message, setMessage] = useState(null)
-  const details = analysis.analysis_json || {}
   const profile = details.project_profile || null
   const count = selected.length
   const missing = missingTemplates(details, options)
+  const earlier = new Set(generated.map(({ file_path: path }) => path))
+  const others = options.filter(({ file_path: path }) => earlier.has(path) && !selected.includes(path)).length
 
   async function generate() {
     if (editing) {
@@ -154,7 +159,7 @@ function Analysis({ projectId, project, analysis, files, options, onSaved }) {
     setGenerating(true)
     setMessage({ tone: 'info', text: `Writing ${counted(count, 'file')}. This can take up to a minute.` })
     try {
-      await projectAnalyzerApi.generateFromAnalysis(projectId, { selected_file_paths: selected, project_profile: profile })
+      await projectAnalyzerApi.generateFromAnalysis(projectId, { selected_file_paths: selected, keep_other_files: keep, project_profile: profile })
       void navigate(`/app/generated-files?project=${projectId}`)
     } catch (error) {
       setMessage({ tone: 'error', text: apiErrorMessage(error, 'The files could not be generated. Try again in a moment.') })
@@ -167,7 +172,7 @@ function Analysis({ projectId, project, analysis, files, options, onSaved }) {
     // The folders decide which files are possible.
     const nextOptions = unwrap(await projectAnalyzerApi.getAnalysisGenerationOptions(projectId))
     onSaved({ analysis: saved, options: nextOptions })
-    setSelected(recommendedFiles(nextOptions))
+    setSelected(updatedChoice(selected, options, nextOptions, existing))
     setEditing(false)
     setMessage({ tone: 'success', text: 'Setup saved. The files to generate are up to date with it.' })
   }
@@ -191,7 +196,10 @@ function Analysis({ projectId, project, analysis, files, options, onSaved }) {
       )}
       <Figures analysis={analysis} profile={profile} />
       {profile && <DetectedSetup profile={profile} strategy={analysis.recommended_deployment_strategy} editing={editing} onEdit={setEditing} onSave={saveSetup} />}
-      <FileSelection options={options} selected={selected} existing={details.existing_paths || []} onChange={setSelected} action={action} />
+      <FileSelection
+        options={options} selected={selected} existing={existing} onChange={setSelected}
+        others={others} keep={keep} onKeep={setKeep} action={action}
+      />
       <div className="analysis-lists">
         <TextList title="Warnings" values={analysis.security_warnings} empty="Nothing to warn about." />
         <TextList title="Next steps" values={details.recommended_next_steps} empty="No open steps." />

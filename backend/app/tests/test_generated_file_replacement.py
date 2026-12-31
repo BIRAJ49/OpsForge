@@ -23,6 +23,7 @@ __all__ = ["enabled", "foreign_keys"]
 KEPT = "README.md"
 GONE = "docker-compose.yml"
 NEW = "Dockerfile"
+WORKFLOW = ".github/workflows/ci-cd.yml"
 
 
 @pytest.fixture
@@ -111,3 +112,48 @@ def test_only_the_files_of_the_project_are_replaced(client, owner):
             (project, NEW, "new"),
         }
         assert len(rows) == 3
+
+
+def _stored(client, headers, project):
+    response = client.get(f"/api/projects/{project}/generated-files", headers=headers)
+    return {file["file_path"]: file["id"] for file in response.json()["data"]}
+
+
+def test_files_that_are_not_chosen_again_stay(client, owner, enabled, foreign_keys):
+    project, address = _uploaded(client, owner)
+    first = _generate(client, owner, address)
+    chat = start(client, owner, project_id=project, file_id=first[GONE])["id"]
+
+    added = _generate(client, owner, address, {"selected_file_paths": [WORKFLOW]})
+
+    assert list(added) == [WORKFLOW]
+    assert _stored(client, owner, project) == first | added
+    with SessionLocal() as db:
+        assert db.get(ChatConversation, chat).file_id == first[GONE]
+
+
+def test_files_that_are_not_chosen_again_can_go(client, owner):
+    project, address = _uploaded(client, owner)
+    _generate(client, owner, address)
+    choice = {"selected_file_paths": [WORKFLOW], "keep_other_files": False}
+
+    added = _generate(client, owner, address, choice)
+
+    assert _stored(client, owner, project) == added
+
+
+def test_files_without_a_place_in_the_setup_go(client, owner):
+    project, address = _uploaded(client, owner)
+    first = _generate(client, owner, address)
+    analysis = client.get(f"/api/projects/{project}/analysis", headers=owner).json()
+    profile = analysis["data"]["analysis_json"]["project_profile"]
+    folder = profile["frontend"]["root"]
+    old = {path for path in first if path.startswith(f"{folder}/")}
+    assert f"{folder}/{NEW}" in old
+    profile["frontend"]["root"] = "web"
+    choice = {"selected_file_paths": [f"web/{NEW}"], "project_profile": profile}
+
+    added = _generate(client, owner, address, choice)
+
+    stored = _stored(client, owner, project)
+    assert stored.keys() == (first.keys() - old) | added.keys()

@@ -26,6 +26,8 @@ class AnalyzeGithubRequest(BaseModel):
 
 class GenerateFromAnalysisRequest(BaseModel):
     selected_file_paths: list[str] | None = None
+    # Files from before stay when they are not generated again.
+    keep_other_files: bool = True
     generate_docker: bool = True
     generate_compose: bool = True
     generate_kubernetes: bool = True

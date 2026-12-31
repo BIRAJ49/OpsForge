@@ -15,6 +15,9 @@ GITHUB_RE = re.compile(
     r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:\.git)?/?$"
 )
 GITHUB_API_ROOT = "https://api.github.com"
+REPOSITORY_UNAVAILABLE = "GitHub repo not accessible. Reconnect GitHub and confirm the OAuth app has repository access."
+BRANCH_NOT_FOUND = "GitHub branch not found"
+BRANCH_INVALID = "GitHub branch name is invalid"
 
 
 def _github_headers(token: str | None) -> dict[str, str]:
@@ -48,7 +51,7 @@ def validate_github_branch(branch_name: str | None) -> str:
         or any(part.startswith(".") or part.endswith(".lock") for part in parts)
     )
     if invalid:
-        raise HTTPException(status_code=400, detail="GitHub branch name is invalid")
+        raise HTTPException(status_code=400, detail=BRANCH_INVALID)
     return branch
 
 
@@ -63,9 +66,26 @@ def github_repo_parts(repo_url: str) -> tuple[str, str]:
     return owner, repo
 
 
+def _repository_url(owner: str, repo: str) -> str:
+    return f"{GITHUB_API_ROOT}/repos/{quote(owner, safe='')}/{quote(repo, safe='')}"
+
+
 def _archive_url(owner: str, repo: str, branch: str = "") -> str:
-    url = f"{GITHUB_API_ROOT}/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/zipball"
+    url = f"{_repository_url(owner, repo)}/zipball"
     return f"{url}/{quote(branch, safe='')}" if branch else url
+
+
+def _repository_exists(owner: str, repo: str, token: str | None) -> bool:
+    try:
+        response = httpx.get(
+            _repository_url(owner, repo),
+            headers=_github_headers(token),
+            follow_redirects=True,
+            timeout=15,
+        )
+    except httpx.HTTPError:
+        return False
+    return response.is_success
 
 
 def _download_archive(url: str, destination: Path, token: str | None) -> int:
@@ -81,10 +101,7 @@ def _download_archive(url: str, destination: Path, token: str | None) -> int:
             if response.status_code == 404:
                 return response.status_code
             if response.status_code in {401, 403}:
-                raise HTTPException(
-                    status_code=400,
-                    detail="GitHub repo not accessible. Reconnect GitHub and confirm the OAuth app has repository access.",
-                )
+                raise HTTPException(status_code=400, detail=REPOSITORY_UNAVAILABLE)
             if response.status_code >= 400:
                 raise HTTPException(
                     status_code=502,
@@ -139,13 +156,11 @@ def clone_github_repo(
         status = _download_archive(
             _archive_url(owner, repo, branch), archive_path, token
         )
-        if status == 404 and branch:
-            status = _download_archive(_archive_url(owner, repo), archive_path, token)
+        if status == 404 and branch and _repository_exists(owner, repo, token):
+            # Another branch would give files that do not fit the code.
+            raise HTTPException(status_code=404, detail=BRANCH_NOT_FOUND)
         if status == 404:
-            raise HTTPException(
-                status_code=400,
-                detail="GitHub repo not accessible. Reconnect GitHub and confirm the OAuth app has repository access.",
-            )
+            raise HTTPException(status_code=400, detail=REPOSITORY_UNAVAILABLE)
         extract_dir, _ = extract_zip_archive(archive_path, temp_dir)
         return _archive_root(extract_dir)
     except Exception:
