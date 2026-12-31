@@ -573,10 +573,13 @@ def _request_model(model, prompt, system_prompt, temperature, max_tokens, timeou
     return response.json()["choices"][0]["message"]["content"]
 
 
-def _attempt_timeout(deadline: float | None) -> float | None:
+def ai_deadline() -> float:
+    """When the models have to be done. All questions of one request share it."""
+    return time.monotonic() + max(settings.AI_GENERATION_BUDGET_SECONDS, 1)
+
+
+def _attempt_timeout(deadline: float) -> float | None:
     timeout = float(settings.AI_REQUEST_TIMEOUT_SECONDS)
-    if deadline is None:
-        return timeout
     remaining = deadline - time.monotonic()
     return min(timeout, remaining) if remaining >= MIN_AI_ATTEMPT_SECONDS else None
 
@@ -590,6 +593,8 @@ def _suggest(
     diagnostics,
     deadline: float | None = None,
 ):
+    if deadline is None:
+        deadline = ai_deadline()
     models = (
         [settings.AI_MODEL_NAME]
         if _provider() == "self_hosted"
@@ -621,6 +626,7 @@ def suggest_kubernetes_fix(
     incident: dict[str, Any],
     rule_analysis: dict[str, Any],
     diagnostics: dict[str, Any] | None = None,
+    deadline: float | None = None,
 ) -> dict[str, Any] | None:
     if not _ai_ready(diagnostics):
         return None
@@ -673,6 +679,7 @@ def suggest_kubernetes_fix(
         700,
         normalize,
         diagnostics,
+        deadline,
     )
 
 

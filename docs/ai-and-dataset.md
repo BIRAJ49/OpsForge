@@ -29,9 +29,11 @@ AI_REQUEST_TIMEOUT_SECONDS=120
 Set `AI_MODEL_NAME` to an actual served model ID, and `AI_MODEL_API_KEY` only
 when the inference service requires it. For a container backend, use a private,
 reachable address rather than assuming its own localhost is the model host.
-File generation also uses a shared `AI_GENERATION_BUDGET_SECONDS` (default 40),
-`AI_GENERATION_CONCURRENCY` (default 4), bounded requests and template fallback.
-A long per-request timeout does not extend that generation budget.
+Every request that asks a model shares one `AI_GENERATION_BUDGET_SECONDS`
+(default 40): writing files, reading an imported repository and analyzing a
+cluster. After that, templates and rules answer. A long per-request timeout does
+not extend this budget. File generation also uses `AI_GENERATION_CONCURRENCY`
+(default 4).
 
 Do not send secrets, raw credentials or private repository content to an
 unapproved external provider. Sanitization is not a substitute for review.

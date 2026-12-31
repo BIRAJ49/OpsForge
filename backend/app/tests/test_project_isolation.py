@@ -112,7 +112,7 @@ def _enable_limits(monkeypatch):
         }
     }
     monkeypatch.setattr(
-        namespace_service.client, "AdmissionregistrationV1Api", lambda: admission
+        namespace_service.client, "AdmissionregistrationV1Api", lambda _: admission
     )
     return admission
 
