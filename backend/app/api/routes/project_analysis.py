@@ -52,6 +52,7 @@ router = APIRouter(prefix="/projects", tags=["project-analysis"])
 # Reading a whole code base is the most work a request can ask for.
 READS_CODE = [Depends(user_rate_limit("project-analysis", 20, 600))]
 IMPORT_FAILED = "GITHUB_IMPORT_FAILED"
+IMPORT_FAILED_MESSAGE = "GitHub import failed"
 IMPORT_ERRORS = {
     BRANCH_NOT_FOUND: "GITHUB_IMPORT_BRANCH_NOT_FOUND",
     BRANCH_INVALID: "GITHUB_BRANCH_INVALID",
@@ -243,14 +244,14 @@ def import_from_github(
     except HTTPException as exc:
         db.rollback()
         return error_response(
-            "GitHub import failed",
+            IMPORT_FAILED_MESSAGE,
             IMPORT_ERRORS.get(exc.detail, IMPORT_FAILED),
             exc.status_code,
         )
     except Exception as exc:
         db.rollback()
-        log_failure("GitHub import failed", exc)
-        return error_response("GitHub import failed", IMPORT_FAILED, 500)
+        log_failure(IMPORT_FAILED_MESSAGE, exc)
+        return error_response(IMPORT_FAILED_MESSAGE, IMPORT_FAILED, 500)
     finally:
         if root:
             cleanup_upload_path(root)

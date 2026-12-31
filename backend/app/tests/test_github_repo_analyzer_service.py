@@ -204,7 +204,8 @@ def test_missing_branch_is_told_apart_from_a_missing_repository(
     with pytest.raises(HTTPException) as raised:
         clone_github_repo("https://github.com/octo/repo", branch)
 
-    assert (raised.value.status_code, raised.value.detail) == expected
+    problem = (raised.value.status_code, raised.value.detail)
+    assert problem == expected
     # The default branch is never read in place of the one that was asked for.
     archives.assert_called_once()
     asked = [call.args[0] for call in repositories.call_args_list]

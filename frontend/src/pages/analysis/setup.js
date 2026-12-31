@@ -67,7 +67,7 @@ export function recommendedFiles(options, existing) {
 
 /** The choice after the setup changed: it stays, and only files that were not possible before are recommended. */
 export function updatedChoice(selected, options, nextOptions, existing) {
-  const known = options.map(({ file_path: path }) => path)
-  const added = recommendedFiles(nextOptions, existing).filter((path) => !known.includes(path))
-  return nextOptions.map(({ file_path: path }) => path).filter((path) => selected.includes(path) || added.includes(path))
+  const known = new Set(options.map(({ file_path: path }) => path))
+  const added = new Set(recommendedFiles(nextOptions, existing).filter((path) => !known.has(path)))
+  return nextOptions.map(({ file_path: path }) => path).filter((path) => selected.includes(path) || added.has(path))
 }
