@@ -59,7 +59,7 @@ def change_password(
 
 @router.post(
     "/me/delete",
-    responses=ERRORS,
+    responses={**ERRORS, 409: {"description": "An application is still registered"}},
     dependencies=[Depends(rate_limit("delete-account", 10, 900))],
 )
 def delete_account(

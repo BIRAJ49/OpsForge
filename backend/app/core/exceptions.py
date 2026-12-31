@@ -5,6 +5,7 @@ from httpx import RequestError, TimeoutException
 from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.config import settings
 from app.core.logging import log_failure
 from app.core.response import error_response
 from app.services.unsupported_stack_service import NoTemplateError
@@ -100,6 +101,14 @@ DEPLOYMENT_ERRORS = {
     (409, "GitHub access, branch, or repository prerequisite not satisfied"): (
         "GITHUB_ACCESS_REJECTED",
         "GitHub refused the request. Check your repository access and branch rules.",
+    ),
+    (409, "Repository has no deployment branch"): (
+        "GITHUB_DEPLOYMENT_BRANCH_MISSING",
+        f"OpsForge deploys the branch {settings.GITHUB_DEFAULT_BRANCH}, which this repository does not have.",
+    ),
+    (409, "Application is still registered"): (
+        "APPLICATION_REGISTERED",
+        "The application is still registered with Argo CD and would keep running. An administrator has to remove it there first.",
     ),
     (409, "Git state changed; request a new action"): (
         "GIT_STATE_CHANGED",

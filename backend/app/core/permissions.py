@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import decode_token
+from app.core.security import decode_token, made_with_current_password
 from app.models.project import Project
 from app.models.user import User, UserRole
 from app.services.namespace_service import is_isolated_project
@@ -86,6 +86,8 @@ def get_current_user(
     user = db.get(User, int(payload["sub"]))
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Inactive or missing user")
+    if not made_with_current_password(payload, user):
+        raise HTTPException(status_code=401, detail="The password was changed")
     if not user.is_verified:
         raise HTTPException(status_code=403, detail="Email verification required")
     return user

@@ -16,6 +16,8 @@ from app.services.github_repo_analyzer_service import (
 from app.services.namespace_service import is_isolated_project, verify_project_namespace
 
 APPLICATION_NOT_READY = "Application is unavailable, unsupported, or reconciling"
+GITHUB_REFUSED = "GitHub access, branch, or repository prerequisite not satisfied"
+DEPLOYMENT_BRANCH_MISSING = "Repository has no deployment branch"
 
 
 def _repository(url: str, token: str | None):
@@ -30,16 +32,17 @@ def _repository(url: str, token: str | None):
     )
 
 
-async def _json(client, method, url, headers, **kwargs):
+async def _json(client, method, url, headers, *, missing=GITHUB_REFUSED, **kwargs):
     try:
         response = await client.request(method, url, headers=headers, **kwargs)
     except httpx.HTTPError as exc:
         raise HTTPException(502, "GitHub operation unavailable") from exc
     if response.status_code not in (200, 201):
-        if response.status_code in (401, 403, 404, 409, 422):
-            raise HTTPException(
-                409, "GitHub access, branch, or repository prerequisite not satisfied"
-            )
+        # GitHub answers 409 for everything in a repository without a commit.
+        if response.status_code in (404, 409):
+            raise HTTPException(409, missing)
+        if response.status_code in (401, 403, 422):
+            raise HTTPException(409, GITHUB_REFUSED)
         raise HTTPException(502, "GitHub operation failed")
     try:
         return response.json()
@@ -53,10 +56,9 @@ def _sha(value):
     return value
 
 
-async def _head(client, base, headers, branch):
-    data = await _json(
-        client, "GET", f"{base}/git/ref/heads/{quote(branch, safe='/')}", headers
-    )
+async def _head(client, base, headers, branch, **options):
+    ref = f"{base}/git/ref/heads/{quote(branch, safe='/')}"
+    data = await _json(client, "GET", ref, headers, **options)
     return _sha(data.get("object", {}).get("sha"))
 
 
@@ -128,7 +130,10 @@ async def registration_preflight(project, path, token):
             raise HTTPException(
                 409, "Private repository requires operator-verified Argo CD access"
             )
-        head = await _head(client, base, headers, branch)
+        # The repository was just readable, so only the branch can be missing.
+        head = await _head(
+            client, base, headers, branch, missing=DEPLOYMENT_BRANCH_MISSING
+        )
         await _scope(
             client, base, headers, await _root(client, base, headers, head), path
         )

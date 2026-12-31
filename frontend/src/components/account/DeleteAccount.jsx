@@ -32,7 +32,7 @@ export function DeleteAccount({ email, onDeleted }) {
 
   return (
     <Card>
-      <CardHeader title="Delete account" description="Removes your account and everything in it. Your GitHub repositories and apps that are already deployed stay as they are." />
+      <CardHeader title="Delete account" description="Removes your account and everything in it. Your GitHub repositories and apps you deployed yourself stay as they are." />
       <CardContent>
         <form className="grid gap-5" aria-label="Delete account" onSubmit={(event) => { void submit(event) }}>
           {problem && <Notice tone="error" onClose={() => setProblem('')}>{problem}</Notice>}

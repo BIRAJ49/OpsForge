@@ -47,7 +47,10 @@ describe('the projects page', () => {
   })
 
   it('deletes only after asking', async () => {
-    const remove = vi.spyOn(api, 'delete').mockRejectedValueOnce(unreachable()).mockResolvedValue(response({}))
+    const remove = vi.spyOn(api, 'delete')
+      .mockRejectedValueOnce(unreachable())
+      .mockRejectedValueOnce(refused('APPLICATION_REGISTERED', 409))
+      .mockResolvedValue(response({}))
     const copies = [{ id: 'local-1', backendProjectId: 7 }, { id: 'local-2', backendProjectId: 8 }]
     const stored = stubStorage({ opsforge_generated_projects: JSON.stringify(copies) })
     const copied = () => JSON.parse(stored.get('opsforge_generated_projects')).map(({ id }) => id)
@@ -58,9 +61,11 @@ describe('the projects page', () => {
     await page.press('Delete Shop')
     expect(page.find('[role="alert"]').textContent).toBe('Shop could not be deleted. Try again in a moment.')
     expect(cards()).toHaveLength(2)
+    await page.press('Delete Shop')
+    expect(page.find('[role="alert"]').textContent).toBe('An app is still registered with Argo CD and would keep running. Ask an admin to remove it there, then try again.')
     expect(copied()).toEqual(['local-1', 'local-2'])
     await page.press('Delete Shop')
-    expect(confirm.mock.calls[2][0]).toContain('Your GitHub repository and anything already deployed stay as they are.')
+    expect(confirm.mock.calls[2][0]).toContain('Your GitHub repository and anything you deployed yourself stay as they are.')
     expect(remove).toHaveBeenLastCalledWith('/projects/7')
     expect(page.find('.notice').textContent).toBe('Shop was deleted.')
     expect(cards()).toHaveLength(1)

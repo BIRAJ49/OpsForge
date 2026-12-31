@@ -6,12 +6,15 @@ import httpx
 import yaml
 from kubernetes import client, config
 from kubernetes.client import ApiException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.logging import log_failure
+from app.models.gitops_operation import GitOpsOperation
 from app.models.project import Project
 from app.services.cluster_client import cluster_client
 from app.services.namespace_service import (
@@ -426,6 +429,26 @@ def _get_application_from_kubernetes(name: str) -> dict | None:
         if exc.status == 404:
             return None
         raise HTTPException(502, GITOPS_FAILURE) from exc
+
+
+def require_unregistered(db: Session, project: Project) -> None:
+    """Without its project, nobody could manage or stop a running application."""
+    registration = select(GitOpsOperation.id).where(
+        GitOpsOperation.project_id == project.id,
+        GitOpsOperation.kind == "registration",
+        GitOpsOperation.status != "rejected",
+    )
+    if db.scalar(registration.limit(1)) is None:
+        return
+    try:
+        application = _get_application_from_kubernetes(app_name(project))
+    except HTTPException:
+        # A server where nothing can be deployed may have no access to a cluster.
+        if settings.PROJECT_NAMESPACE_PROVISIONING_ENABLED:
+            raise
+        return
+    if application:
+        raise HTTPException(409, "Application is still registered")
 
 
 def list_applications_from_kubernetes() -> list[dict]:

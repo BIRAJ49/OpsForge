@@ -11,13 +11,23 @@ stored OpsForge token. Revoke the grant separately in GitHub if desired.
 GHCR workflows use the connected GitHub account; no unrelated registry password
 can be entered. Verified email is read-only.
 
-A new password needs the current one and ends the login on every other device
-within 15 minutes, when their short-lived access tokens expire. Without the current
-password, the reset by email still works; it ends the logins on every device in the
-same way. Deleting an account needs the password too.
+A new password needs the current one and ends the login on every other device right
+away. Without the current password, the reset by email still works; it ends the logins
+on every device in the same way. Deleting an account needs the password too.
 It removes the account with its projects, files, chats and connections for good. Log
-entries stay without the person's name, address or browser. Repositories and running
-apps are not touched. Admin accounts cannot be deleted this way.
+entries stay without the person's name, address or browser. Repositories are not
+touched. Admin accounts cannot be deleted this way.
+
+A project whose application is registered with Argo CD cannot be deleted, and neither
+can the account that owns it: nobody could manage the running app any more. OpsForge has
+no right to delete anything in the cluster, so an operator does it first. The
+application, its Argo CD project and its namespace all have the name of the project's
+namespace. Deleting the namespace deletes the data of the app too:
+
+```bash
+kubectl -n argocd delete application,appproject <namespace>
+kubectl delete namespace <namespace>
+```
 
 Platform Kubernetes, Argo CD and AI credentials are operator-managed, not exposed
 in personal settings. The page links to project monitoring, infrastructure,

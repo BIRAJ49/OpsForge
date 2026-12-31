@@ -25,6 +25,7 @@ from app.services.integration_service import (
     list_integrations,
     upsert_platform_integration,
     upsert_user_integration,
+    visible_status,
 )
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
@@ -114,7 +115,7 @@ def _back_to_page(result: str) -> RedirectResponse:
 
 @router.get("")
 def list_all(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    return success_response("Integrations loaded", list_integrations(db))
+    return success_response("Integrations loaded", list_integrations(db, current_user))
 
 
 def _connect(
@@ -305,7 +306,9 @@ def ghcr_status(db: Session = Depends(get_db), current_user=Depends(get_current_
     user_status = get_user_status(db, "ghcr", current_user)
     if user_status["status"] == "configured":
         return success_response("GHCR status loaded", user_status)
-    return success_response("GHCR status loaded", get_status(db, "ghcr"))
+    return success_response(
+        "GHCR status loaded", visible_status(db, "ghcr", current_user)
+    )
 
 
 @router.post("/argocd/connect")
@@ -322,7 +325,9 @@ def argocd_connect(
 def argocd_status(
     db: Session = Depends(get_db), current_user=Depends(get_current_user)
 ):
-    return success_response("Argo CD status loaded", get_status(db, "argocd"))
+    return success_response(
+        "Argo CD status loaded", visible_status(db, "argocd", current_user)
+    )
 
 
 @router.post("/kubernetes/connect")
@@ -339,4 +344,6 @@ def kubernetes_connect(
 def kubernetes_status(
     db: Session = Depends(get_db), current_user=Depends(get_current_user)
 ):
-    return success_response("Kubernetes status loaded", get_status(db, "kubernetes"))
+    return success_response(
+        "Kubernetes status loaded", visible_status(db, "kubernetes", current_user)
+    )
