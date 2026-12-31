@@ -130,9 +130,8 @@ def upload_project(
             201,
         )
     except HTTPException as exc:
-        upload.status = UploadStatus.failed
-        upload.error_message = "Upload failed"
-        db.commit()
+        # Nothing was read, so there is no project to keep either.
+        db.rollback()
         message = "Invalid upload" if exc.status_code < 500 else "Analysis unavailable"
         if exc.detail == "ZIP path traversal is not allowed":
             message = "ZIP path traversal is not allowed"

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import { preloadPage } from '../src/config/pages'
 import { api, apiErrorMessage, clusterErrorMessage, unwrap } from '../src/services/api'
-import { startPage } from '../src/utils/session'
+import { SIGNED_OUT, startPage } from '../src/utils/session'
 import { refused, stubStorage } from './page'
 
 const refreshToken = ['refresh', 'example'].join('-')
@@ -190,6 +190,44 @@ describe('app', () => {
         await act(async () => { await read().catch(() => {}) })
         expect(heading()).toBe('Log in to continue')
         expect(requests('/auth/refresh')).toHaveLength(0)
+      })
+    })
+
+    describe('in another tab', () => {
+      const elsewhere = async (key, newValue) => {
+        await act(async () => window.dispatchEvent(new StorageEvent('storage', { key, newValue })))
+        await settle()
+      }
+
+      it.each([['opsforge_user'], [null]])('ends here too when the other tab logs out (%s)', async (key) => {
+        await open('/app/settings', member)
+        const signedOut = vi.fn()
+        window.addEventListener(SIGNED_OUT, signedOut, { once: true })
+        stored.clear()
+        await elsewhere(key, null)
+        expect(heading()).toBe('Log in to continue')
+        // The questions that wait for OpsMind belong to that account.
+        expect(signedOut).toHaveBeenCalledTimes(1)
+        await elsewhere('opsforge_user', JSON.stringify({ ...member, name: 'Next Person' }))
+        expect(heading()).toBe('Settings')
+        expect(container.querySelector('.workspace-account').textContent).toContain('Next Person')
+      })
+
+      it('goes on here with new tokens or other data', async () => {
+        await open('/app/settings', member)
+        await elsewhere('opsforge_access_token', 'access-2')
+        await elsewhere('opsforge_generated_projects', '[]')
+        expect(heading()).toBe('Settings')
+      })
+
+      it('stays ended when the server confirms the account too late', async () => {
+        let confirm
+        answers['/auth/me'] = new Promise((done) => { confirm = done })
+        await open('/app/settings', member)
+        stored.clear()
+        await elsewhere('opsforge_user', null)
+        await act(async () => confirm({ status: 200, data: { data: member } }))
+        expect(heading()).toBe('Log in to continue')
       })
     })
 

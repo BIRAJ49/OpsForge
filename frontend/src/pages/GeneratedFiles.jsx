@@ -45,10 +45,10 @@ function useFileTexts(file) {
     void load()
   }, [id, content])
 
-  return { text: texts[id] ?? content, problem, replace: (changed) => setTexts({ ...texts, [changed.id]: changed.content }) }
+  return { text: texts[id] ?? content, problem, replace: (changed) => setTexts((known) => ({ ...known, [changed.id]: changed.content })) }
 }
 
-function FileActions({ projectId, file, text, onChanged, onMessage }) {
+function FileActions({ projectId, analyzed, file, text, onChanged, onMessage }) {
   async function download() {
     try {
       const response = await api.get(`/generated-files/${file.id}/download`, { responseType: 'blob' })
@@ -71,14 +71,14 @@ function FileActions({ projectId, file, text, onChanged, onMessage }) {
     <fieldset className="file-browser-actions" aria-label={`Actions for ${file.file_name}`}>
       <CopyButton size="sm" variant="ghost" text={text} disabled={text === undefined} onProblem={(problem) => onMessage({ tone: 'error', text: problem })} />
       <Button size="sm" variant="ghost" icon={Download} onClick={download}>Download</Button>
-      <Button size="sm" variant="ghost" icon={RefreshCw} onClick={regenerate}>Regenerate</Button>
+      {analyzed && <Button size="sm" variant="ghost" icon={RefreshCw} onClick={regenerate}>Regenerate</Button>}
       <AskOpsMind projectId={projectId} file={file.id} size="sm" variant="ghost" />
       <ButtonLink size="sm" variant="ghost" icon={Maximize2} to={`/app/generated-files/${file.id}`}>Full page</ButtonLink>
     </fieldset>
   )
 }
 
-function Files({ projectId, files }) {
+function Files({ projectId, analyzed, files }) {
   const groups = listGroups(files)
   const [path, setPath] = useState(groups[0].files[0].path)
   const [message, setMessage] = useState(null)
@@ -93,7 +93,7 @@ function Files({ projectId, files }) {
   return (
     <FileBrowser
       groups={groups} selected={path} onSelect={open}
-      actions={<FileActions key={file.id} projectId={projectId} file={file} text={text} onChanged={replace} onMessage={setMessage} />}
+      actions={<FileActions key={file.id} projectId={projectId} analyzed={analyzed} file={file} text={text} onChanged={replace} onMessage={setMessage} />}
     >
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       {problem && text === undefined ? <Notice tone="error">{problem}</Notice> : <FileText>{text}</FileText>}
@@ -126,7 +126,7 @@ function ProjectFiles({ projectId, project, name }) {
           <Link to="/app/generated-files" className="back-link"><ArrowLeft size={16} aria-hidden="true" />All projects</Link>
           <h1 className="page-title">{name || <SkeletonText width="12rem" />}</h1>
           <p className="page-description">
-            {count > 0 && `${counted(count, 'generated file')}. Pick one to read, copy or regenerate it.`}
+            {count > 0 && `${counted(count, 'generated file')}. Pick one to ${analyzed ? 'read, copy or regenerate' : 'read or copy'} it.`}
             {count === 0 && 'Nothing has been generated for this project yet.'}
             {loading && <SkeletonText width="22rem" />}
           </p>
@@ -141,7 +141,7 @@ function ProjectFiles({ projectId, project, name }) {
       {message && <Notice tone="error">{message}</Notice>}
       {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
       {loading && <div className="ruled-panel"><PanelLoading label="Loading generated files…" rows={6} /></div>}
-      {count > 0 && <><h2 className="sr-only">Files</h2><Files projectId={projectId} files={files} /></>}
+      {count > 0 && <><h2 className="sr-only">Files</h2><Files projectId={projectId} analyzed={analyzed} files={files} /></>}
       {count === 0 && (
         <div className="ruled-panel ruled-panel-empty">
           <p>{analyzed ? 'Open the analysis, choose the files you want and generate them there.' : 'Open the project once and OpsForge writes its files.'}</p>
