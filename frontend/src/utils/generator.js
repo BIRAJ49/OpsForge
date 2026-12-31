@@ -92,8 +92,11 @@ export function saveProject(project) {
   return project
 }
 
-export function deleteProject(projectId) {
-  localStorage.setItem(PROJECTS_KEY, JSON.stringify(getProjects().filter((project) => project.id !== projectId)))
+const serverIdOf = (project) => project.backendProjectId || project.backendId
+
+/** Removes the copy in this browser of a project that is no longer in the account. */
+export function forgetProject(serverId) {
+  localStorage.setItem(PROJECTS_KEY, JSON.stringify(getProjects().filter((project) => serverIdOf(project) !== serverId)))
 }
 
 export function projectsForUser(user) {
@@ -248,7 +251,7 @@ function planDocument(project) {
 }
 
 async function requestDownload(project, format) {
-  const serverId = project.backendProjectId || project.backendId
+  const serverId = serverIdOf(project)
   if (!serverId) return null
   try {
     const { data } = await api.get(`/projects/${serverId}/download/${format}`, { responseType: 'blob' })

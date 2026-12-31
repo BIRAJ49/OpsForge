@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GeneratedFilePreview from '../src/pages/GeneratedFilePreview'
 import GeneratedFiles from '../src/pages/GeneratedFiles'
 import { api } from '../src/services/api'
-import { recordDownloads, refused, response, setUpPage, unreachable } from './page'
+import { later, recordDownloads, refused, response, setUpPage, unreachable } from './page'
 
 const readme = { id: 29, file_name: 'README.md', file_path: 'README.md', file_type: 'docs' }
 const service = { id: 30, file_name: 'service.yaml', file_path: 'k8s/service.yaml', file_type: 'kubernetes', content: 'kind: Service' }
@@ -92,6 +92,31 @@ describe('generated files', () => {
     expect(shown()).toBe('# New')
     await choose('k8s/service.yaml')
     expect(page.find('.notice')).toBeNull()
+  })
+
+  it('keeps a file that is opened while another one is regenerated', async () => {
+    const answer = later({ ...readme, content: '# New' })
+    vi.spyOn(api, 'post').mockReturnValue(answer.promise)
+    const notes = { ...readme, id: 32, file_name: 'DEPLOYMENT.md', file_path: 'DEPLOYMENT.md' }
+    answers['/projects/7/generated-files'] = () => response([readme, notes])
+    answers['/generated-files/32'] = () => response({ ...notes, content: '# Steps' })
+    await open()
+    await choose('README.md')
+    await page.press('Regenerate')
+    await choose('DEPLOYMENT.md')
+    expect(shown()).toBe('# Steps')
+    await answer.arrive()
+    expect(shown()).toBe('# Steps')
+    await choose('README.md')
+    expect(shown()).toBe('# New')
+  })
+
+  it('offers no regenerating for a project that was described, as there is no code to read', async () => {
+    answers['/projects'] = () => response([{ ...shop, has_analysis: false }])
+    await open()
+    expect(page.text()).toContain('3 generated files. Pick one to read or copy it.')
+    expect(page.control('Download')).toBeDefined()
+    expect(page.control('Regenerate')).toBeUndefined()
   })
 
   it('explains what failed and keeps the rest usable', async () => {

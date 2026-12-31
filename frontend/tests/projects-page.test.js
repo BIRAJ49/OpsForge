@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Projects from '../src/pages/Projects'
 import { api } from '../src/services/api'
-import { later, refused, response, setUpPage, unreachable } from './page'
+import { later, refused, response, setUpPage, stubStorage, unreachable } from './page'
 
 const shop = { id: 7, name: 'Shop', stack: 'React + FastAPI', environment: 'prod', deployment_type: 'gitops', has_analysis: true, updated_at: '2026-12-04T12:00:00Z' }
 const plan = { ...shop, id: 8, name: 'Plan', stack: 'Docker', environment: 'dev', has_analysis: false }
@@ -48,6 +48,9 @@ describe('the projects page', () => {
 
   it('deletes only after asking', async () => {
     const remove = vi.spyOn(api, 'delete').mockRejectedValueOnce(unreachable()).mockResolvedValue(response({}))
+    const copies = [{ id: 'local-1', backendProjectId: 7 }, { id: 'local-2', backendProjectId: 8 }]
+    const stored = stubStorage({ opsforge_generated_projects: JSON.stringify(copies) })
+    const copied = () => JSON.parse(stored.get('opsforge_generated_projects')).map(({ id }) => id)
     vi.mocked(confirm).mockReturnValueOnce(false)
     await open()
     await page.press('Delete Shop')
@@ -55,11 +58,14 @@ describe('the projects page', () => {
     await page.press('Delete Shop')
     expect(page.find('[role="alert"]').textContent).toBe('Shop could not be deleted. Try again in a moment.')
     expect(cards()).toHaveLength(2)
+    expect(copied()).toEqual(['local-1', 'local-2'])
     await page.press('Delete Shop')
     expect(confirm.mock.calls[2][0]).toContain('Your GitHub repository and anything already deployed stay as they are.')
     expect(remove).toHaveBeenLastCalledWith('/projects/7')
     expect(page.find('.notice').textContent).toBe('Shop was deleted.')
     expect(cards()).toHaveLength(1)
+    // Otherwise the dashboard would show it again when the server cannot be reached.
+    expect(copied()).toEqual(['local-2'])
     await page.press('Dismiss')
     expect(page.find('.notice')).toBeNull()
   })

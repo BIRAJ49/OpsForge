@@ -5,7 +5,7 @@ import AdminDashboard from '../src/pages/saas/AdminDashboard'
 import UserDashboard from '../src/pages/saas/UserDashboard'
 import { api } from '../src/services/api'
 import { planProject } from '../src/utils/generator'
-import { response, setUpPage, stubStorage, unreachable } from './page'
+import { later, response, setUpPage, stubStorage, unreachable } from './page'
 
 const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000).toISOString()
 
@@ -87,9 +87,26 @@ describe('dashboards', () => {
       expect(page.texts('.row-link strong')).toEqual(['checkout-api', 'photos'])
     })
 
-    it('shows what this browser saved when the server cannot be reached', async () => {
+    function saveCopy() {
       const project = planProject({ projectType: 'Kubernetes', difficulty: 'Intermediate', requirement: 'A FastAPI service with PostgreSQL.', user, generationMode: 'ai' })
       stored.set('opsforge_generated_projects', JSON.stringify([{ ...project, id: 'local-1', downloads: { zip: 2, pdf: 1 } }]))
+    }
+
+    it('does not bring back a deleted project from the copy in this browser', async () => {
+      saveCopy()
+      const answer = later({ total_projects: 0, downloads: 0, recent_projects: [] })
+      get.mockReturnValue(answer.promise)
+      await open()
+      expect(page.all('a.row-link')).toHaveLength(0)
+      expect(page.find('.stat-strip').getAttribute('aria-busy')).toBe('true')
+      await answer.arrive()
+      expect(page.all('.row-link')).toHaveLength(0)
+      expect(page.find('.ruled-panel-empty').textContent).toBe('No projects yet. The first one will appear here.')
+      expect(figures().slice(0, 3)).toEqual(['0', '0', 'None yet'])
+    })
+
+    it('shows what this browser saved when the server cannot be reached', async () => {
+      saveCopy()
       get.mockRejectedValue(unreachable())
       await open()
       expect(page.find('[role="alert"]').textContent).toBe('The server could not be reached. These projects are saved in this browser.')

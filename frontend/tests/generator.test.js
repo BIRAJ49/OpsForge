@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  deleteProject,
   planProject,
   getGuestCount,
+  forgetProject,
   getProjects,
   guestLimitReached,
   incrementGuestCount,
@@ -64,16 +64,18 @@ describe('project generation and local persistence', () => {
     expect(guestLimitReached()).toBe(true)
   })
 
-  it('upserts, filters, and deletes locally stored projects', () => {
+  it('saves projects in this browser and forgets those that were deleted in the account', () => {
     saveProject({ id: 'guest-project', owner: 'guest', title: 'Guest' })
-    saveProject({ id: 'user-project', owner: 'owner@example.com', title: 'First' })
-    saveProject({ id: 'user-project', owner: 'owner@example.com', title: 'Updated' })
+    saveProject({ id: 'user-project', owner: 'owner@example.com', title: 'First', backendProjectId: 7 })
+    saveProject({ id: 'user-project', owner: 'owner@example.com', title: 'Updated', backendProjectId: 7 })
 
     expect(getProjects()).toHaveLength(2)
     expect(projectsForUser(null).map((project) => project.id)).toEqual(['guest-project'])
     expect(projectsForUser({ email: 'owner@example.com' })[0].title).toBe('Updated')
 
-    deleteProject('user-project')
+    forgetProject(8)
+    expect(getProjects()).toHaveLength(2)
+    forgetProject(7)
     expect(getProjects().map((project) => project.id)).toEqual(['guest-project'])
   })
 })
