@@ -100,6 +100,17 @@ describe('generator page', () => {
       expect(page.find('textarea').value).toBe('A shop')
       expect(getProjects()).toEqual([])
     })
+
+    it('names the stack that has no template and does not count the try', async () => {
+      const answer = 'OpsForge has no template for PHP yet. Name one that it knows, such as React.'
+      post.mockRejectedValueOnce(refused('STACK_NOT_SUPPORTED', 409, answer))
+      await open()
+      await page.type('textarea', 'A PHP shop')
+      await page.submit()
+      expect(page.find('[role="alert"]').textContent).toBe(answer)
+      expect(page.text()).toContain('3 of 3 guest generations left.')
+      expect(getProjects()).toEqual([])
+    })
   })
 
   describe('for members', () => {

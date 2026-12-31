@@ -26,9 +26,9 @@ PYTHON_PACKAGES = [
     for line in (REPOSITORY / "backend/requirements.txt").read_text().splitlines()
     if line.startswith(("fastapi==", "uvicorn"))
 ]
-VITE_VERSION = json.loads((REPOSITORY / "frontend/package.json").read_text())[
-    "devDependencies"
-]["vite"]
+FRONTEND = json.loads((REPOSITORY / "frontend/package.json").read_text())
+VITE_VERSION = FRONTEND["devDependencies"]["vite"]
+REACT_VERSION = FRONTEND["dependencies"]["react"]
 
 SAMPLES = {
     "sample-python": {
@@ -145,6 +145,151 @@ SAMPLES["sample-gradle"] = {
 jar { manifest { attributes 'Main-Class': 'Main' } }
 """,
     "app/src/main/java/Main.java": JAVA_SERVER,
+}
+
+
+# One page for every address, so it also answers after a reload.
+SAMPLES["sample-next"] = {
+    "package.json": json.dumps(
+        {
+            "private": True,
+            "scripts": {"build": "next build", "start": "next start"},
+            "dependencies": {
+                "next": "^15.1.0",
+                "react": REACT_VERSION,
+                "react-dom": REACT_VERSION,
+            },
+        }
+    ),
+    "app/layout.js": """export default function Layout({ children }) {
+  return <html lang="en"><body>{children}</body></html>
+}
+""",
+    "app/[[...page]]/page.js": """export default function Page() {
+  return <p>running</p>
+}
+""",
+}
+# Two apps in TypeScript that need a build: the backend on a port of its own, and Angular.
+SAMPLES["sample-nest"] = {
+    "package.json": json.dumps(
+        {
+            "private": True,
+            "scripts": {
+                "build": "nest build",
+                "start": "nest start",
+                "start:prod": "node dist/main",
+            },
+            "dependencies": {
+                "@nestjs/common": "^11.0.0",
+                "@nestjs/core": "^11.0.0",
+                "@nestjs/platform-express": "^11.0.0",
+                "reflect-metadata": "^0.2.2",
+                "rxjs": "^7.8.1",
+            },
+            "devDependencies": {
+                "@nestjs/cli": "^11.0.0",
+                "@types/node": "^22.0.0",
+                "typescript": "^5.7.3",
+            },
+        }
+    ),
+    "tsconfig.json": json.dumps(
+        {
+            "compilerOptions": {
+                "emitDecoratorMetadata": True,
+                "experimentalDecorators": True,
+                "module": "commonjs",
+                "outDir": "dist",
+                "skipLibCheck": True,
+                "target": "ES2022",
+            },
+            "include": ["src"],
+        }
+    ),
+    "src/main.ts": """import { Controller, Get, Module } from '@nestjs/common'
+import { NestFactory } from '@nestjs/core'
+
+@Controller()
+class Home {
+  @Get()
+  status() {
+    return { status: 'running' }
+  }
+}
+
+@Module({ controllers: [Home] })
+class App {}
+
+NestFactory.create(App).then((app) => app.listen(process.env.PORT ?? 4000))
+""",
+    "frontend/package.json": json.dumps(
+        {
+            "private": True,
+            "scripts": {"build": "ng build"},
+            "dependencies": {
+                "@angular/common": "^20.0.0",
+                "@angular/compiler": "^20.0.0",
+                "@angular/core": "^20.0.0",
+                "@angular/platform-browser": "^20.0.0",
+                "rxjs": "^7.8.1",
+                "tslib": "^2.8.1",
+            },
+            "devDependencies": {
+                "@angular/build": "^20.0.0",
+                "@angular/cli": "^20.0.0",
+                "@angular/compiler-cli": "^20.0.0",
+                "typescript": "~5.8.3",
+            },
+        }
+    ),
+    "frontend/angular.json": json.dumps(
+        {
+            "version": 1,
+            "projects": {
+                "web": {
+                    "projectType": "application",
+                    "root": "",
+                    "architect": {
+                        "build": {
+                            "builder": "@angular/build:application",
+                            "options": {
+                                "browser": "src/main.ts",
+                                "index": "src/index.html",
+                                "tsConfig": "tsconfig.json",
+                            },
+                        }
+                    },
+                }
+            },
+        }
+    ),
+    "frontend/tsconfig.json": json.dumps(
+        {
+            "compilerOptions": {
+                "module": "preserve",
+                "moduleResolution": "bundler",
+                "skipLibCheck": True,
+                "strict": True,
+                "target": "ES2022",
+            },
+            "files": ["src/main.ts"],
+        }
+    ),
+    "frontend/src/index.html": """<!doctype html>
+<html lang="en">
+<head><title>running</title></head>
+<body><app-root></app-root></body>
+</html>
+""",
+    "frontend/src/main.ts": """import { Component, provideZonelessChangeDetection } from '@angular/core'
+import { bootstrapApplication } from '@angular/platform-browser'
+
+@Component({ selector: 'app-root', template: 'Sample' })
+class App {}
+
+bootstrapApplication(App, { providers: [provideZonelessChangeDetection()] })
+""",
 }
 
 

@@ -39,6 +39,10 @@ for app in "$work"/apps/*; do
     address=$("${compose[@]}" port "$role" "$port")
     curl --fail --silent --show-error --max-time 5 \
       --retry 20 --retry-delay 1 --retry-all-errors "http://localhost:${address##*:}/" | grep running
+    if [[ $role == frontend ]]; then
+      # Reloading a page of the app must not end in "not found".
+      curl --fail --silent --show-error --max-time 5 "http://localhost:${address##*:}/a/page" | grep running
+    fi
     image=$(yq '.spec.template.spec.containers[0].image' "$manifest")
     docker tag "$name-$role" "$image"
     kind load docker-image "$image" --name "$cluster"

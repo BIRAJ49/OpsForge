@@ -11,7 +11,9 @@ from app.models.project import Environment, Project
 from app.models.project_analysis import ProjectAnalysis
 from app.services.devops_recommendation_service import build_recommendations
 from app.services.generate_from_analysis_service import build_analysis_files
+from app.services.node_app_service import NODE_PORT
 from app.services.project_analyzer_service import build_project_profile
+from app.services.unsupported_stack_service import NoTemplateError, no_template_message
 
 FASTAPI, DJANGO, FLASK = "FastAPI", "Django", "Flask"
 EXPRESS, NESTJS = "Express", "NestJS"
@@ -42,16 +44,27 @@ DATABASES = {
     "SQLite": r"\bsqlite\b",
 }
 ANY_FRONTEND = r"\bfront-?end\b|\bdashboard\b|\bweb ?(site|page|app)\b|\blanding page\b"
-ANY_BACKEND = r"\bback-?end\b|\bapis?\b|\bpython\b|\bmicroservices?\b"
+OWN_BACKEND = r"\bback-?end\b|\bpython\b|\bmicroservices?\b"
+ANY_BACKEND = rf"{OWN_BACKEND}|\bapis?\b"
 ANY_DATABASE = r"\bdatabase\b|\bsql\b"
 CACHE = r"\bredis\b|\bcach(e|ing)\b|\bqueues?\b|\bcelery\b"
+# Names that are also ordinary words, or part of an address, count only as they are written.
 WITHOUT_TEMPLATE = {
-    "PHP": r"\bphp\b|\blaravel\b|\bsymfony\b",
+    "PHP": r"\bphp\b|\blaravel\b|\bsymfony\b|\bwordpress\b",
     "Ruby": r"\bruby\b|\brails\b",
-    ".NET": r"\.net\b|\bc#",
-    "Rust": r"\brust\b",
-    "Elixir": r"\belixir\b|\bphoenix\b",
+    ".NET": r"(?<!\S)\.net\b|\basp\.net\b|\bdotnet\b|\bc#",
+    "Rust": r"(?-i:\bRust\b)",
+    "Elixir": r"\belixir\b",
+    "Fastify": r"\bfastify\b",
+    "Streamlit": r"\bstreamlit\b",
+    "SvelteKit": r"\bsvelte ?kit\b",
+    "Nuxt": r"\bnuxt(\.?js)?\b",
+    "Astro": r"\bastro\.?js\b|(?-i:\bAstro\b)",
 }
+KNOWN_STACKS = (
+    "Name one that it knows, such as React, Next.js, Vue, Angular, FastAPI, Django, "
+    "Flask, Express, NestJS, Java Spring or Go."
+)
 
 PORTS = {FLASK: 5000, EXPRESS: 3000, NESTJS: 3000, "Go": 8080, "Java Maven": 8080}
 PACKAGE_MANAGERS = {
@@ -144,32 +157,38 @@ def _named(patterns: dict[str, str], text: str) -> list[str]:
     return [name for name, pattern in patterns.items() if _has(pattern, text)]
 
 
-def _backend(text: str, frontend: str | None, needs_backend: bool) -> tuple:
-    named = _named(BACKENDS, text)
-    if named:
-        return named[0], []
-    missing = _named(WITHOUT_TEMPLATE, text)
-    if missing:
-        return FASTAPI, [
-            f"OpsForge has no template for {missing[0]} yet. `backend/Dockerfile` is made for FastAPI; replace it, and check the port."
-        ]
-    if frontend and not needs_backend:
-        return None, []
-    return FASTAPI, [
-        "The description names no backend framework, so the files assume FastAPI."
-    ]
+def _needs_backend(text: str, frontend: str | None, data: bool) -> bool:
+    if frontend == NEXT:
+        # Its server answers API requests and reads the database as well.
+        return _has(OWN_BACKEND, text)
+    return data or frontend is None or _has(ANY_BACKEND, text)
+
+
+def _backend_notes(backend: str | None, named: bool) -> list[str]:
+    if backend is None:
+        return []
+    notes = []
+    if not named:
+        notes.append(
+            "The description names no backend framework, so the files assume FastAPI."
+        )
+    notes.append(
+        f"OpsForge does not write the application. Put the backend in `backend/`: {BACKEND_CODE[backend]}."
+    )
+    if backend == DJANGO:
+        notes.append(
+            "Gunicorn does not serve static files. Add WhiteNoise to Django if the admin site or your own pages need them."
+        )
+    return notes
 
 
 def _frontend_notes(frontend: str | None) -> list[str]:
     if frontend is None:
         return []
+    scripts = "`build` and `start` scripts" if frontend == NEXT else "a `build` script"
     notes = [
-        "Put the frontend in `frontend/`: `package.json`, `package-lock.json` and a `build` script."
+        f"Put the frontend in `frontend/`: `package.json`, `package-lock.json` and {scripts}."
     ]
-    if frontend == NEXT:
-        notes.append(
-            "Next.js has to export static files: set `output: 'export'` in its configuration."
-        )
     if frontend == ANGULAR:
         notes.append(
             "Angular builds into a folder of its own: set `outputPath` to `dist` with an empty `browser` folder."
@@ -181,24 +200,29 @@ def read_stack(description: str, stack: str = "") -> Stack:
     """The stack that a description names. `stack` is used when it names nothing."""
     parts = {**BACKENDS, **FRONTENDS, **DATABASES, **WITHOUT_TEMPLATE}
     text = description if _named(parts, description) else f"{description}\n{stack}"
+    named = next(iter(_named(BACKENDS, text)), None)
     frontend = next(iter(_named(FRONTENDS, text)), None)
-    if frontend is None and _has(ANY_FRONTEND, text):
+    missing = [no_template_message(name) for name in _named(WITHOUT_TEMPLATE, text)]
+    if missing and not named and not frontend:
+        raise NoTemplateError(f"{missing[0]} {KNOWN_STACKS}")
+    # Next to a stack without a template, a guess would only put another one in its place.
+    if frontend is None and not missing and _has(ANY_FRONTEND, text):
         frontend = REACT
     databases = _named(DATABASES, text)
     if not databases and _has(ANY_DATABASE, text):
         databases = [POSTGRES]
     redis = _has(CACHE, text)
-    needs_backend = bool(databases) or redis or _has(ANY_BACKEND, text)
-    backend, notes = _backend(text, frontend, needs_backend)
-    if backend:
-        notes.append(
-            f"OpsForge does not write the application. Put the backend in `backend/`: {BACKEND_CODE[backend]}."
-        )
-    if backend == DJANGO:
-        notes.append(
-            "Gunicorn does not serve static files. Add WhiteNoise to Django if the admin site or your own pages need them."
-        )
-    return Stack(backend, frontend, databases, redis, notes + _frontend_notes(frontend))
+    backend = named
+    if not missing and _needs_backend(text, frontend, bool(databases) or redis):
+        backend = named or FASTAPI
+    if backend is None and (missing or frontend != NEXT):
+        databases, redis = [], False
+    notes = [
+        *missing,
+        *_backend_notes(backend, named is not None),
+        *_frontend_notes(frontend),
+    ]
+    return Stack(backend, frontend, databases, redis, notes)
 
 
 def _project_type(stack: Stack) -> str:
@@ -213,6 +237,8 @@ def _analysis(stack: Stack) -> ProjectAnalysis:
     if stack.frontend:
         managers.append("npm")
     ports = {"backend": PORTS.get(stack.backend, 8000)} if stack.backend else {}
+    if stack.frontend == NEXT:
+        ports["frontend"] = NODE_PORT
     facts = {
         "detected_project_type": _project_type(stack),
         "detected_stack": [name for name in (stack.backend, stack.frontend) if name],
@@ -228,8 +254,6 @@ def _analysis(stack: Stack) -> ProjectAnalysis:
         "deployment_notes": stack.notes,
     }
     profile = build_project_profile(facts)
-    if stack.frontend == NEXT:
-        profile["frontend"]["output_dir"] = "out"
     advice = build_recommendations(facts)
     return ProjectAnalysis(
         detected_project_type=facts["detected_project_type"],
