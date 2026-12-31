@@ -4,9 +4,13 @@ import { Button } from '../../components/ui/Button'
 import { absoluteTime } from '../../utils/format'
 import { AnswerText } from './AnswerText'
 import { FileName } from './FileName'
-import { citedNames, missingIn, sourceName, sourceState, sourcesSummary, suggestionsIn } from './evidence'
+import { citedNames, missingIn, sourceName, sourcesIn, sourceState, sourcesSummary, suggestionsIn } from './evidence'
 
-function Fixes({ items, evidence }) {
+function BasedOn({ names }) {
+  return names.length > 0 && <p className="opsmind-quiet">Based on {names.join(' and ')}</p>
+}
+
+function Fixes({ items, sources }) {
   if (items.length === 0) return null
   return (
     <section className="opsmind-fixes">
@@ -17,7 +21,7 @@ function Fixes({ items, evidence }) {
           <li key={`${item.title} ${item.guidance}`}>
             <strong>{item.title}</strong>
             <AnswerText text={item.guidance} />
-            <p className="opsmind-quiet">Based on {citedNames(item.evidence_ids, evidence).join(' and ')}</p>
+            <BasedOn names={citedNames(item.evidence_ids, sources)} />
           </li>
         ))}
       </ul>
@@ -43,7 +47,7 @@ function Source({ item }) {
   )
 }
 
-function Sources({ items = [], missing }) {
+function Sources({ items, missing }) {
   return (
     <div className="opsmind-sources">
       {missing.length > 0 && <p>Could not look at: {missing.join('; ')}</p>}
@@ -82,12 +86,13 @@ function Answer({ turn, disabled, onAskAgain, onRefresh }) {
   }
   const askAgain = { action: 'Ask again', disabled, onAction: () => onAskAgain(question) }
   if (!response) return <Outcome {...askAgain}>This question was interrupted before an answer was ready.</Outcome>
+  const sources = sourcesIn(response)
   return (
     <>
       {status === 'degraded' && <Outcome {...askAgain}>OpsMind could not answer this question.</Outcome>}
       <AnswerText text={response.answer} />
-      <Fixes items={suggestionsIn(response)} evidence={response.evidence} />
-      <Sources items={response.evidence} missing={missingIn(response)} />
+      <Fixes items={suggestionsIn(response)} sources={sources} />
+      <Sources items={sources} missing={missingIn(response)} />
     </>
   )
 }

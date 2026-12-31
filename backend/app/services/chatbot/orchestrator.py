@@ -138,11 +138,6 @@ def answer_question(
             )
     observations.extend(_describe_attachment(entry) for entry, _ in attached)
     observations.extend(_describe(details) for _, details in extra)
-    if references:
-        observations.append(
-            "Matching approved reference documents are listed in the evidence; "
-            "they are not proof of the reported incident or a verified repair."
-        )
     observations.append(
         "The model is unavailable or did not return a usable answer. "
         "This is only what OpsForge found; nothing was run or changed."
