@@ -182,6 +182,9 @@ def test_invalid_zip_rejection(client):
     )
     assert response.status_code == 400
     assert response.json()["error_code"] == "INVALID_UPLOAD"
+    # Nothing is left of it: a project without code would show files that nobody asked for.
+    projects = client.get("/api/projects", headers={"Authorization": f"Bearer {token}"})
+    assert projects.json()["data"] == []
 
 
 def test_path_traversal_zip_rejection(client):

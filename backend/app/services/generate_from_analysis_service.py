@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 import yaml
-from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -23,6 +22,7 @@ from app.services.argocd_service import (
     isolated_app_project_manifest,
 )
 from app.services.compiled_app_service import SPRING_DATABASE_SCHEME
+from app.services.generated_file_service import replace_files
 from app.services.namespace_service import is_isolated_project, user_app_namespace
 from app.services.node_app_service import (
     NEXT_BUILD_FOLDER,
@@ -98,11 +98,7 @@ def generate_from_analysis(
     require_template(analysis, options)
     specs = build_analysis_files(project, analysis, options, github_username)
     specs = _ai_refine_specs(project, analysis, specs)
-    db.execute(delete(GeneratedFile).where(GeneratedFile.project_id == project.id))
-    files = [GeneratedFile(project_id=project.id, **spec) for spec in specs]
-    db.add_all(files)
-    db.flush()
-    return files
+    return replace_files(db, project, specs)
 
 
 def regenerate_one_file(
