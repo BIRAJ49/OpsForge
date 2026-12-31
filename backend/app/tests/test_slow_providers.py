@@ -131,6 +131,23 @@ def test_a_call_can_name_its_own_limit(monkeypatch):
     assert used == [cluster_client.REQUEST_TIMEOUT, 1]
 
 
+@pytest.mark.parametrize("name", ["core", "apps", "networking", "autoscaling"])
+def test_every_cluster_page_has_the_limit(cluster, name):
+    api = getattr(kube.KubernetesService(), name)
+    with pytest.raises(client.ApiException) as failure:
+        api.get_api_resources()
+    assert failure.value.status == 0
+
+
+def test_no_sync_without_access_to_the_cluster(monkeypatch, connect):
+    server = connect(ArgoServer())
+    monkeypatch.setattr(argo, "_custom_api", lambda: None)
+    with pytest.raises(HTTPException) as failure:
+        asyncio.run(argo.sync(PROJECT))
+    assert failure.value.status_code == 503
+    assert server.requests == []
+
+
 @pytest.fixture
 def seen_threads(monkeypatch, connect):
     """Where the cluster is asked, for every function that asks it."""
