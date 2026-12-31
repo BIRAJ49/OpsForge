@@ -77,6 +77,7 @@ const publicErrors = new Map([
   ['PAYLOAD_TOO_LARGE', 'The upload is too large.'],
   ['INVALID_UPLOAD', 'This ZIP could not be read. Check that it opens on your computer, contains your source code and is smaller than 50 MB.'],
   ['ANALYSIS_FAILED', 'Your files arrived, but the analysis did not finish. Try again in a moment.'],
+  ['STACK_NOT_SUPPORTED', 'OpsForge has no template for this project, so there are no files to generate.'],
   ['GITHUB_IMPORT_FAILED', 'The repository could not be imported. Check its address and branch. For a private repository, connect GitHub first.'],
   ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
   ['UPSTREAM_FAILURE', 'An external service failed.'],
@@ -127,7 +128,10 @@ const publicErrors = new Map([
 ])
 
 export function apiErrorMessage(error, fallback = 'Request failed') {
-  return publicErrors.get(error?.response?.data?.error_code) || fallback
+  const { error_code: code, message } = error?.response?.data || {}
+  // Only the server knows which stack it has no template for.
+  if (code === 'STACK_NOT_SUPPORTED' && message) return message
+  return publicErrors.get(code) || fallback
 }
 
 const unreachable = new Set(['SERVICE_UNAVAILABLE', 'UPSTREAM_FAILURE', 'UPSTREAM_TIMEOUT'])

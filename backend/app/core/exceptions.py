@@ -7,6 +7,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.logging import log_failure
 from app.core.response import error_response
+from app.services.unsupported_stack_service import NoTemplateError
 
 ERRORS = {
     400: ("BAD_REQUEST", "Invalid request"),
@@ -256,6 +257,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
         return status_error(422)
+
+    @app.exception_handler(NoTemplateError)
+    async def no_template(_: Request, exc: NoTemplateError) -> JSONResponse:
+        return error_response(str(exc), "STACK_NOT_SUPPORTED", 409)
 
     @app.exception_handler(DBAPIError)
     async def database_error(_: Request, exc: DBAPIError) -> JSONResponse:

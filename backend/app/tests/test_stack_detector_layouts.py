@@ -70,7 +70,10 @@ def test_next_frontend_with_pnpm(tmp_path):
         "build_env": ["NEXT_PUBLIC_API_URL"],
         "install_command": "pnpm install --frozen-lockfile",
         "lockfile": "pnpm-lock.yaml",
+        "output_dir": ".next",
         "package_manager": "pnpm",
+        "port_default": 3000,
+        "server_env": [],
     }
 
 

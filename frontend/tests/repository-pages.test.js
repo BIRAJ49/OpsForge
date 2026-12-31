@@ -251,6 +251,42 @@ describe('pages for a repository', () => {
       expect(page.find('[name="backend.enabled"]').checked).toBe(false)
     })
 
+    describe('without a template', () => {
+      const php = 'OpsForge has no template for PHP yet.'
+      const off = { enabled: false }
+      const show = (projectProfile, files) => {
+        Object.assign(answers[base].analysis_json, { without_template: { backend: php }, project_profile: projectProfile })
+        answers[`${base}/generate/options`] = files
+        return start()
+      }
+      const notices = () => page.texts('output.notice').filter((text) => text.startsWith('OpsForge has'))
+
+      it('says that a project gets no files', async () => {
+        await show({ ...profile, frontend: off, backend: off }, [])
+        expect(notices()).toEqual([`${php} There are no files to generate.`])
+        expect(page.find('.page-description').textContent).toBe('OpsForge read 1,240 files of this project.')
+        expect(page.control('Generate files').disabled).toBe(true)
+      })
+
+      it('says that only a part of the project gets files', async () => {
+        await show({ ...profile, backend: off }, options.slice(0, 1))
+        expect(notices()).toEqual([`${php} The files below are for the rest of the project.`])
+        expect(page.control('Generate 1 file').disabled).toBe(false)
+      })
+
+      it('says nothing once somebody described that part', async () => {
+        await show(profile, options)
+        expect(notices()).toEqual([])
+      })
+
+      it('explains why the server refused', async () => {
+        post.mockRejectedValue(refused('STACK_NOT_SUPPORTED', 409))
+        await start()
+        await page.press('Generate 2 files')
+        expect(page.find('.notice-floating').textContent).toBe('OpsForge has no template for this project, so there are no files to generate.')
+      })
+    })
+
     it('says so when a project has none', async () => {
       answers[base] = refused('NOT_FOUND', 404)
       await start()

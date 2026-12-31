@@ -109,6 +109,19 @@ function Figures({ analysis, profile }) {
   )
 }
 
+/** Messages for the parts of the project that OpsForge cannot write files for. */
+function missingTemplates(details, options) {
+  const parts = Object.entries(details.without_template || {})
+  // Somebody can add a part by hand in the setup, and it then gets its files.
+  return parts.filter(([part]) => !options.length || !details.project_profile?.[part]?.enabled).map(([, text]) => text)
+}
+
+function describeResult(details, missing) {
+  if (!details.file_count) return 'How OpsForge would build and run this project.'
+  const read = `OpsForge read ${counted(details.file_count, 'file')}`
+  return missing.length ? `${read} of this project.` : `${read} and worked out how to build and run this project.`
+}
+
 function AnalysisHeader({ title, description, children }) {
   return (
     <header className="page-intro mb-0">
@@ -131,6 +144,7 @@ function Analysis({ projectId, project, analysis, files, options, onSaved }) {
   const details = analysis.analysis_json || {}
   const profile = details.project_profile || null
   const count = selected.length
+  const missing = missingTemplates(details, options)
 
   async function generate() {
     if (editing) {
@@ -165,11 +179,16 @@ function Analysis({ projectId, project, analysis, files, options, onSaved }) {
   )
   return (
     <>
-      <AnalysisHeader title={project.name} description={details.file_count ? `OpsForge read ${counted(details.file_count, 'file')} and worked out how to build and run this project.` : 'How OpsForge would build and run this project.'}>
+      <AnalysisHeader title={project.name} description={describeResult(details, missing)}>
         <ButtonLink to={`/app/generated-files?project=${projectId}`} variant="secondary" icon={Files}>Generated files</ButtonLink>
         {action}
       </AnalysisHeader>
       {message && <Notice tone={message.tone} onClose={() => setMessage(null)}>{message.text}</Notice>}
+      {missing.length > 0 && (
+        <Notice tone="warning">
+          {missing.join(' ')} {options.length ? 'The files below are for the rest of the project.' : 'There are no files to generate.'}
+        </Notice>
+      )}
       <Figures analysis={analysis} profile={profile} />
       {profile && <DetectedSetup profile={profile} strategy={analysis.recommended_deployment_strategy} editing={editing} onEdit={setEditing} onSave={saveSetup} />}
       <FileSelection options={options} selected={selected} existing={details.existing_paths || []} onChange={setSelected} action={action} />
