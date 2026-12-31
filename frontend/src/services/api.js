@@ -84,6 +84,7 @@ const publicErrors = new Map([
   ['GATEWAY_ERROR', 'The server is busy or took too long to respond. Try again in a moment.'],
   ['INTERNAL_SERVER_ERROR', 'Something went wrong on the server. Try again in a moment.'],
   ['GITHUB_CONNECTION_REQUIRED', 'Connect your GitHub account to continue.'],
+  ['GITHUB_PUSH_RUNNING', 'Another push of this project is still running. Try again when it has finished.'],
   ['GITHUB_NO_GENERATED_FILES', 'Generate project files before pushing.'],
   ['GITHUB_REPO_REQUIRED', 'Enter an existing GitHub repository URL.'],
   ['GITHUB_REPO_INVALID', 'Enter a URL like https://github.com/owner/repo.'],

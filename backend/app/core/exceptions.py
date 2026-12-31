@@ -25,6 +25,10 @@ ERRORS = {
 }
 
 GITHUB_PUSH_ERRORS = {
+    (409, "Another push is running"): (
+        "GITHUB_PUSH_RUNNING",
+        "Another push of this project is still running. Try again when it has finished.",
+    ),
     (409, "GitHub repository is required"): (
         "GITHUB_REPO_REQUIRED",
         "Enter an existing GitHub repository URL.",

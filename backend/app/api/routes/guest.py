@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.permissions import rate_limit
+from app.core.permissions import client_address, rate_limit
 from app.core.response import success_response
 from app.models.guest_usage import GuestUsage
 from app.services.described_project_service import visitor_project
@@ -39,8 +39,7 @@ class VisitorProject(BaseModel):
 
 
 def _guest_key(request: Request, x_guest_id: str | None) -> str:
-    ip = request.client.host if request.client else "unknown"
-    return f"{x_guest_id or 'browser'}:{ip}"
+    return f"{x_guest_id or 'browser'}:{client_address(request) or 'unknown'}"
 
 
 def _usage(count: int) -> dict[str, int]:
@@ -53,10 +52,11 @@ def _usage(count: int) -> dict[str, int]:
 
 def _count_generation(db: Session, request: Request, x_guest_id: str | None) -> dict:
     key = _guest_key(request, x_guest_id)
-    ip = request.client.host if request.client else None
     row = db.scalar(select(GuestUsage).where(GuestUsage.guest_key == key))
     if not row:
-        row = GuestUsage(guest_key=key, ip_address=ip, generation_count=0)
+        row = GuestUsage(
+            guest_key=key, ip_address=client_address(request), generation_count=0
+        )
         db.add(row)
         db.flush()
     if row.generation_count >= GUEST_LIMIT:
