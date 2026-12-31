@@ -5,6 +5,17 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.services import (
+    compiled_app_service,
+    node_app_service,
+    python_app_service,
+    unsupported_stack_service,
+)
+from app.services.compiled_app_service import GO_LISTEN
+from app.services.node_app_service import NODE_PORT, NodePackage
+from app.services.python_app_service import PythonApp
+from app.services.source_files import is_plain_folder, is_test_path, safe_read_text
+
 COMPOSE_FILE = "docker-compose.yml"
 ENV_EXAMPLE = ".env.example"
 HELM_CHART = "Helm chart"
@@ -52,17 +63,17 @@ NODE_STACK_PACKAGES = {
     "vue",
 }
 
-PYTHON_MANIFESTS = {
-    REQUIREMENTS_TXT,
-    PYPROJECT_TOML,
-    "Pipfile",
-    "setup.py",
-    "manage.py",
-}
+SETUP_PY = "setup.py"
+MANAGE_PY = "manage.py"
+PRISMA_SUFFIX = ".prisma"
+# The files that list the packages of a Python app.
+PYTHON_PACKAGE_FILES = (REQUIREMENTS_TXT, PYPROJECT_TOML, "Pipfile", SETUP_PY)
+PYTHON_MANIFESTS = {*PYTHON_PACKAGE_FILES, MANAGE_PY}
 PYTHON_ENTRYPOINTS = {"main.py", "app.py"}
 PREFERRED_BACKEND_DIRS = ("backend", "api", "server")
-PREFERRED_APP_MODULES = ("main", "app", "api", "server", "asgi")
 SOURCE_SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
+COMPILED_SUFFIXES = {".go", ".java", ".kt", PRISMA_SUFFIX}
+SPRING_SETTINGS = re.compile(r"application(?:-[\w-]{1,40})?\.(?:properties|ya?ml)")
 MAX_SOURCE_FILES = 400
 SOURCE_FILE_LIMIT = 200_000
 DEFAULT_PYTHON_VERSION = (3, 12)
@@ -93,8 +104,22 @@ NODE_ENV_PATTERN = re.compile(
     r"""|process\.env\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]"""
 )
 PUBLIC_ENV_PATTERN = re.compile(
-    r"(?:import\.meta\.env|process\.env)\.((?:VITE|REACT_APP|NEXT_PUBLIC)_[A-Z0-9_]+)"
+    r"(?:import\.meta\.env|process\.env)\.((?:VITE|REACT_APP|NEXT_PUBLIC|VUE_APP)_[A-Z0-9_]+)"
 )
+PUBLIC_ENV_PREFIXES = ("VITE_", "REACT_APP_", "NEXT_PUBLIC_", "VUE_APP_")
+JAVA_ENV_PATTERN = re.compile(
+    r"""System\.getenv\(\s{0,9}"([A-Z][A-Z0-9_]{0,80})"|\$\{([A-Z][A-Z0-9_]{0,80})"""
+)
+ENV_PATTERNS = {
+    ".py": PY_ENV_PATTERN,
+    ".go": re.compile(r"""os\.(?:Getenv|LookupEnv)\("([A-Z][A-Z0-9_]{0,80})"\)"""),
+    PRISMA_SUFFIX: re.compile(r"""\benv\("([A-Z][A-Z0-9_]{0,80})"\)"""),
+    ".java": JAVA_ENV_PATTERN,
+    ".kt": JAVA_ENV_PATTERN,
+    ".properties": JAVA_ENV_PATTERN,
+    ".yml": JAVA_ENV_PATTERN,
+    ".yaml": JAVA_ENV_PATTERN,
+}
 DATABASE_URL_PATTERNS = {
     "PostgreSQL": re.compile(
         r"postgres(?:ql)?(?:\+\w+)?://|django\.db\.backends\.postgresql"
@@ -122,12 +147,15 @@ PYTHON_FRAMEWORK_PORTS = (("FastAPI", 8000), ("Flask", 5000), ("Django", 8000))
 PYTHON_LOCKFILES = ((REQUIREMENTS_TXT, "pip"), (POETRY_LOCK, "poetry"), (UV_LOCK, "uv"))
 NODE_LOCKFILES = ((PACKAGE_LOCK, "npm"), (YARN_LOCK, "yarn"), (PNPM_LOCK, "pnpm"))
 NODE_DATABASE_PACKAGES = {
-    "PostgreSQL": ("pg", "postgres", "prisma"),
+    "PostgreSQL": ("pg", "postgres"),
     "MySQL": ("mysql", "mysql2"),
     "MongoDB": ("mongodb", "mongoose"),
 }
 NODE_CACHE_PACKAGES = ("redis", "ioredis")
-NODE_UI_LIBRARIES = (("vue", "Vue"), ("@angular/core", "Angular"))
+NODE_UI_LIBRARIES = (("vue", "Vue"), (node_app_service.ANGULAR, "Angular"))
+NODE_SERVERS = {"@nestjs/core": "NestJS", "express": "Express"}
+PRISMA_PACKAGES = ("prisma", "@prisma/client")
+NGINX_START = "nginx -g 'daemon off;'"
 OTHER_LANGUAGE_MARKERS = {
     "go.mod": ("Go", "go modules"),
     "pom.xml": ("Java Maven", "maven"),
@@ -150,12 +178,10 @@ OLDEST_GO_MINOR = 23
 GO_PACKAGE = re.compile(r"[\w./-]+", re.ASCII)
 GO_MAIN = re.compile(r"^package main\b", re.M)
 GO_MAIN_FUNCTION = re.compile(r"^func main\(\)", re.M)
-# Listening on ":8080", and reading PORT with a default like that.
-GO_LISTEN = re.compile(r"""["'`](?:0\.0\.0\.0)?:(\d{4,5})["'`]""")
 PREFERRED_GO_COMMANDS = ("server", "api", "web", "app", "main")
 SERVER_PORT = re.compile(
-    r"^\s*server\.port\s*[=:]\s*(?:\$\{\w+:)?(\d{2,5})"
-    r"|^server:\s*\n(?:[ \t]+.*\n)*?[ \t]+port:\s*(?:\$\{\w+:)?(\d{2,5})",
+    r"^[ \t]*server\.port\s*[=:]\s*(?:\$\{\w+:)?(\d{2,5})"
+    r"|^server:[ \t\r]*\n(?:[ \t\r].*\n|\n)*?[ \t]+port:\s*(?:\$\{\w+:)?(\d{2,5})",
     re.M,
 )
 # Folder prefix, required file suffixes (empty for any), and the DevOps file it counts as.
@@ -175,8 +201,6 @@ PROJECT_TYPES = {
 
 UVICORN_RUN = re.compile(r"""uvicorn\.run\(\s*["']([\w.]+:\w+)["']""")
 UVICORN_CLI = re.compile(r"\buvicorn\s+([\w.]+:\w+)")
-FASTAPI_ASSIGN = re.compile(r"^(\w+)\s*(?::[^=\n]+)?=\s*FastAPI\(", re.M)
-FLASK_ASSIGN = re.compile(r"^(\w+)\s*(?::[^=\n]+)?=\s*Flask\(", re.M)
 WSGI_SETTING = re.compile(r"""WSGI_APPLICATION\s*=\s*["']([\w.]+)\.application["']""")
 PYTHON_VERSION = re.compile(r"(?:python-?)?(3\.\d{1,2})")
 REQUIRES_PYTHON_BOUND = re.compile(r"(>=|~=|\^|==|>|<=|<)\s*(3\.\d{1,2})")
@@ -184,15 +208,6 @@ REQUIRES_PYTHON_BOUND = re.compile(r"(>=|~=|\^|==|>|<=|<)\s*(3\.\d{1,2})")
 
 def is_ignored_path(path: Path) -> bool:
     return any(part in IGNORED_DIRS for part in path.parts)
-
-
-def safe_read_text(path: Path, limit: int = 300_000) -> str:
-    if path.stat().st_size > limit:
-        return ""
-    try:
-        return path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return ""
 
 
 def image_fingerprint(dockerfile: str) -> str:
@@ -231,6 +246,13 @@ class _Scan:
     dependency_text: str = ""
     python_sources: dict[Path, str] = field(default_factory=dict)
     source_text: dict[Path, str] = field(default_factory=dict)
+    node_server: NodePackage | None = None
+    next_app: NodePackage | None = None
+    uses_prisma: bool = False
+    # The folders of apps in a language without a template.
+    languages: dict[Path, str] = field(default_factory=dict)
+    # What was recognised as a frontend or a backend without having a template.
+    unsupported: dict[str, str] = field(default_factory=dict)
 
     @property
     def frontend_dir(self) -> Path | None:
@@ -244,7 +266,12 @@ def detect_project(root: Path) -> dict:
         if p.is_file() and not is_ignored_path(p.relative_to(root))
     ]
     rels = [p.relative_to(root).as_posix() for p in files]
-    scan = _Scan(root=root, files=files, by_name={p.name: p for p in files})
+    scan = _Scan(
+        root=root,
+        files=files,
+        by_name={p.name: p for p in files},
+        languages=unsupported_stack_service.languages_by_folder(files),
+    )
 
     for package_file in (p for p in files if p.name == "package.json"):
         _scan_node_package(scan, package_file)
@@ -252,12 +279,8 @@ def detect_project(root: Path) -> dict:
         manager for lockfile, manager in NODE_LOCKFILES if lockfile in scan.by_name
     ]
 
-    source_files = [
-        p
-        for p in files
-        if p.suffix in SOURCE_SUFFIXES and p.stat().st_size <= SOURCE_FILE_LIMIT
-    ][:MAX_SOURCE_FILES]
-    scan.source_text = {p: safe_read_text(p, SOURCE_FILE_LIMIT) for p in source_files}
+    scan.source_text = _source_text(root, files)
+    _finish_node_apps(scan)
 
     py_files = [p for p in files if p.name in PYTHON_MANIFESTS | PYTHON_ENTRYPOINTS]
     if py_files:
@@ -270,24 +293,17 @@ def detect_project(root: Path) -> dict:
     _scan_go(scan)
 
     _scan_service_urls(scan)
-    if (
-        py_files
-        and scan.backend_runtime.get("python_version")
-        and "PostgreSQL" in scan.databases
-    ):
+    if "PostgreSQL" in scan.databases:
         _set_postgres_scheme(scan)
     port = _first_configured_port(files)
     if port is not None:
         scan.ports.setdefault("detected", port)
-    if scan.databases == {"SQLite"} and scan.backend_path is not None:
-        scan.deployment_notes.append(
-            "SQLite stores data inside the backend container, so OpsForge runs a single "
-            "backend replica without autoscaling. Move to PostgreSQL to scale out."
-        )
+    _note_sqlite(scan)
     if scan.frontend_dir is not None and scan.frontend_runtime:
         scan.frontend_runtime["build_env"] = _frontend_build_env(scan)
 
     existing = _existing_devops_files(rels)
+    without_template = _without_template(scan, py_files)
     return {
         "detected_project_type": PROJECT_TYPES[
             (scan.frontend_path is not None, scan.backend_path is not None)
@@ -304,9 +320,8 @@ def detect_project(root: Path) -> dict:
         "node_packages": scan.node_packages,
         "backend_runtime": scan.backend_runtime,
         "frontend_runtime": scan.frontend_runtime,
-        "code_env_vars": _code_env_vars(
-            root, scan.backend_path, scan.frontend_dir, scan.source_text
-        ),
+        "without_template": without_template,
+        "code_env_vars": _code_env_vars(scan),
         "committed_env_files": sorted(
             rel for rel in rels if _is_committed_env_file(Path(rel).name)
         ),
@@ -327,6 +342,67 @@ def detect_project(root: Path) -> dict:
         "file_count": len(files),
         "total_size": sum(p.stat().st_size for p in files),
     }
+
+
+def _is_source(path: Path) -> bool:
+    if path.suffix in SOURCE_SUFFIXES:
+        return True
+    settings = SPRING_SETTINGS.fullmatch(path.name)
+    return bool(path.suffix in COMPILED_SUFFIXES or settings) and not is_test_path(path)
+
+
+def _note_sqlite(scan: _Scan) -> None:
+    # Next.js without a backend next to it stores the data itself.
+    part = "backend" if scan.backend_path is not None else "frontend"
+    has_server = part == "backend" or "server_env" in scan.frontend_runtime
+    if scan.databases == {"SQLite"} and has_server:
+        scan.deployment_notes.append(
+            f"SQLite stores data inside the {part} container, so OpsForge runs a single "
+            f"{part} replica without autoscaling. Move to PostgreSQL to scale out."
+        )
+
+
+def _source_text(root: Path, files: list[Path]) -> dict[Path, str]:
+    paths = [
+        path
+        for path in files
+        if _is_source(path.relative_to(root))
+        and path.stat().st_size <= SOURCE_FILE_LIMIT
+    ]
+    return {
+        path: safe_read_text(path, SOURCE_FILE_LIMIT)
+        for path in paths[:MAX_SOURCE_FILES]
+    }
+
+
+def _without_template(scan: _Scan, py_files: list[Path]) -> dict[str, str]:
+    """A message for the parts of the repository that get no files."""
+    found = {
+        "frontend": scan.frontend_path is not None,
+        "backend": scan.backend_path is not None,
+    }
+    names = {
+        "backend": next(iter(scan.languages.values()), None),
+        "frontend": None,
+        **scan.unsupported,
+    }
+    named = {part: name for part, name in names.items() if name and not found[part]}
+    scan.stack += named.values()
+    if not named and not any(found.values()):
+        return _nothing_to_generate(scan, py_files)
+    message = unsupported_stack_service.no_template_message
+    return {part: message(name) for part, name in named.items()}
+
+
+def _nothing_to_generate(scan: _Scan, py_files: list[Path]) -> dict[str, str]:
+    message = unsupported_stack_service.no_template_message
+    if scan.node_packages:
+        return {"backend": message(unsupported_stack_service.OTHER_NODE_APP)}
+    if py_files:
+        return {"backend": message(unsupported_stack_service.OTHER_PYTHON_APP)}
+    if "index.html" in scan.by_name:
+        return {"frontend": message(unsupported_stack_service.PLAIN_HTML)}
+    return {"backend": unsupported_stack_service.NOTHING_FOUND}
 
 
 def _package_json(path: Path) -> dict | None:
@@ -364,44 +440,179 @@ def _scan_node_package(scan: _Scan, package_file: Path) -> None:
             and re.fullmatch(r"[0-9A-Za-z.^~<>=*|+ -]{1,64}", version)
         },
     }
-    _detect_node_frontend(scan, package_file, rel_parent, deps)
-    if "express" in deps or "@nestjs/core" in deps:
-        scan.stack.append("Express" if "express" in deps else "NestJS")
+    package = NodePackage(
+        package_file.parent,
+        deps,
+        {name: text for name, text in scripts.items() if isinstance(text, str)},
+        data["main"] if isinstance(data.get("main"), str) else "",
+    )
+    server = unsupported_stack_service.first_named(NODE_SERVERS, deps)
+    _detect_node_frontend(scan, package, rel_parent)
+    # Next.js with a server of its own is one app, not a frontend and a backend.
+    if server and "next" not in deps:
+        scan.stack.append(server)
         scan.backend_path = rel_parent
-        scan.ports["backend"] = 3000
-        scan.start_commands["backend"] = scripts.get("start", "npm start")
-        scan.backend_runtime = {
-            **_node_runtime(package_file.parent),
-            "start_command": scan.start_commands["backend"],
-        }
+        scan.ports["backend"] = NODE_PORT
+        scan.node_server = package
+    elif not server:
+        _note_unsupported(scan, package)
     for database, names in NODE_DATABASE_PACKAGES.items():
         if any(name in deps for name in names):
             scan.databases.add(database)
     if any(name in deps for name in NODE_CACHE_PACKAGES):
         scan.cache.add("Redis")
+    if any(name in deps for name in PRISMA_PACKAGES):
+        scan.uses_prisma = True
 
 
-def _detect_node_frontend(
-    scan: _Scan, package_file: Path, rel_parent: str, deps: dict
-) -> None:
-    if "vite" in deps or (package_file.parent / "vite.config.js").exists():
-        scan.stack.extend(["React" if "react" in deps else "Frontend", "Vite"])
-        scan.frontend_path = rel_parent
-        scan.ports["frontend"] = 5173
-        scan.build_commands["frontend"] = "npm run build"
-        scan.start_commands["frontend"] = "nginx -g 'daemon off;'"
-        scan.frontend_runtime = _node_runtime(package_file.parent)
+def _note_unsupported(scan: _Scan, package: NodePackage) -> None:
+    for part, names in (
+        ("frontend", unsupported_stack_service.NODE_FRONTENDS),
+        ("backend", unsupported_stack_service.NODE_SERVERS),
+    ):
+        name = unsupported_stack_service.first_named(names, package.dependencies)
+        if name:
+            scan.unsupported.setdefault(part, name)
+
+
+def _detect_node_frontend(scan: _Scan, package: NodePackage, rel_parent: str) -> None:
+    deps = package.dependencies
+    other = unsupported_stack_service.first_named(
+        unsupported_stack_service.NODE_FRONTENDS, deps
+    )
+    # Laravel and Rails use Vite for the scripts of the pages that they serve themselves.
+    if other or package.directory in scan.languages:
+        return
     if "next" in deps:
         scan.stack.append("Next.js")
         scan.frontend_path = rel_parent
-        scan.ports["frontend"] = 3000
-        scan.frontend_runtime = _node_runtime(package_file.parent)
+        scan.ports["frontend"] = NODE_PORT
+        scan.next_app = package
+    elif _is_angular_app(package):
+        _use_static_frontend(
+            scan,
+            package,
+            node_app_service.ANGULAR_PORT,
+            node_app_service.angular_output_folder(package.directory),
+            node_app_service.NPM_BUILD,
+        )
+    elif "vite" in deps or (package.directory / "vite.config.js").exists():
+        scan.stack.extend(["React" if "react" in deps else "Frontend", "Vite"])
+        scan.frontend_path = rel_parent
+        scan.ports["frontend"] = 5173
+        scan.build_commands["frontend"] = node_app_service.NPM_BUILD
+        scan.start_commands["frontend"] = NGINX_START
+        scan.frontend_runtime = _node_runtime(package.directory)
+    else:
+        _detect_webpack_frontend(scan, package)
     scan.stack += [label for name, label in NODE_UI_LIBRARIES if name in deps]
+
+
+def _is_angular_app(package: NodePackage) -> bool:
+    return node_app_service.ANGULAR in package.dependencies and (
+        "@angular/cli" in package.dependencies
+        or (package.directory / "angular.json").is_file()
+    )
+
+
+def _detect_webpack_frontend(scan: _Scan, package: NodePackage) -> None:
+    for tool, label, folder, port in node_app_service.STATIC_FRONTENDS:
+        if tool in package.dependencies:
+            scan.stack.append(label)
+            build = node_app_service.static_build_command(package, tool)
+            _use_static_frontend(scan, package, port, folder, build)
+
+
+def _use_static_frontend(
+    scan: _Scan, package: NodePackage, port: int, folder: str, build: str
+) -> None:
+    if scan.frontend_path is not None:
+        return  # The repository has another frontend, which is already in use.
+    scan.frontend_path = _relative_dir(scan.root, package.directory)
+    scan.ports["frontend"] = port
+    scan.build_commands["frontend"] = build
+    scan.start_commands["frontend"] = NGINX_START
+    scan.frontend_runtime = {**_node_runtime(package.directory), "output_dir": folder}
+
+
+def _finish_node_apps(scan: _Scan) -> None:
+    """Add what the code and not only package.json tells about the Node apps."""
+    if scan.uses_prisma:
+        schemas = [
+            text
+            for path, text in scan.source_text.items()
+            if path.suffix == PRISMA_SUFFIX
+        ]
+        scan.databases |= (
+            node_app_service.prisma_databases(schemas) if schemas else {"PostgreSQL"}
+        )
+    if scan.node_server is not None:
+        _finish_node_server(scan, scan.node_server)
+    if scan.next_app is not None and scan.next_app.directory == scan.frontend_dir:
+        _finish_next_app(scan, scan.next_app)
+
+
+def _finish_node_server(scan: _Scan, package: NodePackage) -> None:
+    sources = node_app_service.server_sources(package, _backend_sources(scan))
+    port = node_app_service.find_port(package, sources)
+    prisma = _generates_prisma_client(scan, package)
+    build = node_app_service.build_command(package, prisma=prisma)
+    if build:
+        scan.build_commands["backend"] = build
+    scan.ports["backend"] = port.number
+    scan.start_commands["backend"] = node_app_service.start_command(package)
+    scan.backend_runtime = {
+        **_node_runtime(package.directory),
+        "start_command": scan.start_commands["backend"],
+        **node_app_service.server_runtime(package, port, build, prisma=prisma),
+    }
+    if not port.found:
+        scan.deployment_notes.append(
+            f"The port of the backend was not found, so the files use {NODE_PORT}."
+        )
+
+
+def _finish_next_app(scan: _Scan, package: NodePackage) -> None:
+    prisma = _generates_prisma_client(scan, package)
+    build = node_app_service.next_build_command(package, prisma=prisma)
+    scan.build_commands["frontend"] = build
+    runtime = _node_runtime(package.directory)
+    if node_app_service.exports_static_files(package):
+        scan.start_commands["frontend"] = NGINX_START
+        scan.frontend_runtime = {
+            **runtime,
+            "output_dir": node_app_service.NEXT_EXPORT_FOLDER,
+        }
+        return
+    sources = {
+        path: text
+        for path, text in scan.source_text.items()
+        if path.is_relative_to(package.directory)
+    }
+    port = node_app_service.next_port(
+        package, node_app_service.server_sources(package, sources)
+    )
+    names = {name for path, text in sources.items() for name in _env_names(path, text)}
+    scan.ports["frontend"] = port.number
+    scan.start_commands["frontend"] = node_app_service.next_start_command(package)
+    scan.frontend_runtime = {
+        **runtime,
+        "output_dir": node_app_service.NEXT_BUILD_FOLDER,
+        "server_env": _private_env_names(names),
+        **node_app_service.server_runtime(package, port, "", prisma=prisma),
+    }
+
+
+def _generates_prisma_client(scan: _Scan, package: NodePackage) -> bool:
+    return any(name in package.dependencies for name in PRISMA_PACKAGES) and any(
+        path.suffix == PRISMA_SUFFIX and path.is_relative_to(package.directory)
+        for path in scan.source_text
+    )
 
 
 def _scan_python(scan: _Scan, py_files: list[Path]) -> None:
     backend_dir = _python_root(scan.root, py_files)
-    scan.dependency_text = _python_dependency_text(backend_dir)
+    scan.dependency_text = _python_dependency_text(scan.root, backend_dir)
     py_text = scan.dependency_text + "\n".join(safe_read_text(p) for p in py_files[:12])
     scan.package_managers.append(
         next(
@@ -420,15 +631,18 @@ def _scan_python(scan: _Scan, py_files: list[Path]) -> None:
         scan.backend_runtime = {
             **_python_dependencies(backend_dir),
             "python_version": _python_version(scan.root, backend_dir),
-            "start_command": _python_start_command(
-                framework, backend_dir, scan.python_sources, scan.dependency_text
-            ),
+            "start_command": _python_start_command(framework, backend_dir, scan),
         }
+        packages = python_app_service.system_packages(scan.dependency_text)
+        if packages:
+            scan.backend_runtime["system_packages"] = packages
         scan.build_commands["backend"] = scan.backend_runtime["install_command"]
         scan.start_commands["backend"] = scan.backend_runtime["start_command"]
         scan.deployment_notes.extend(
             _python_app_notes(framework, scan.root, scan.python_sources)
         )
+    else:
+        _note_python_app(scan)
     for database, packages in PYTHON_DATABASE_PACKAGES.items():
         if any(_has_package(scan.dependency_text, name) for name in packages):
             scan.databases.add(database)
@@ -436,11 +650,17 @@ def _scan_python(scan: _Scan, py_files: list[Path]) -> None:
         scan.cache.add("Redis")
 
 
+def _note_python_app(scan: _Scan) -> None:
+    for package, name in unsupported_stack_service.PYTHON_APPS.items():
+        if _has_package(scan.dependency_text, package):
+            scan.unsupported.setdefault("backend", name)
+
+
 def _python_framework(scan: _Scan, py_text: str) -> str | None:
     found = {
         "FastAPI": bool(re.search(r"fastapi|FastAPI", py_text)),
         "Flask": bool(re.search(r"flask|Flask", py_text)),
-        "Django": "manage.py" in scan.by_name
+        "Django": MANAGE_PY in scan.by_name
         or bool(re.search(r"django", py_text, re.I)),
     }
     framework = None
@@ -485,6 +705,12 @@ def _scan_java(scan: _Scan) -> None:
         "start_command": scan.start_commands["backend"],
         "java_version": _java_version(safe_read_text(build_file)),
     }
+    scan.dependency_text = "\n".join(
+        safe_read_text(path)
+        for path in scan.files
+        if path.name in JAVA_MARKERS and path.is_relative_to(directory)
+    )
+    scan.databases |= compiled_app_service.java_databases(scan.dependency_text)
     scan.deployment_notes.append(
         "The build has to create a JAR that runs with `java -jar`, as Spring Boot does."
     )
@@ -498,24 +724,37 @@ def _scan_go(scan: _Scan) -> None:
     directory = module.parent
     commands = _go_commands(scan, directory)
     package = _go_package(commands, directory.name)
-    source = commands.get(package, "")
-    port = GO_LISTEN.search(source)
+    module_text = safe_read_text(module)
+    packages = [
+        text
+        for path, text in scan.source_text.items()
+        if path.suffix == ".go"
+        and path.is_relative_to(directory)
+        and not GO_MAIN.search(text)
+    ]
+    port = compiled_app_service.go_port(commands.get(package, ""), packages)
+    scan.databases |= compiled_app_service.go_databases(module_text)
+    if compiled_app_service.go_uses_redis(module_text):
+        scan.cache.add("Redis")
     scan.backend_path = _relative_dir(scan.root, directory)
-    scan.ports["backend"] = int(port.group(1)) if port else GO_PORT
+    scan.ports["backend"] = port or GO_PORT
     scan.build_commands["backend"] = f"go build -o /app/server {package}"
     scan.start_commands["backend"] = "./server"
     scan.backend_runtime = {
         "package_manager": "go",
         "install_command": scan.build_commands["backend"],
         "start_command": scan.start_commands["backend"],
-        "go_version": _go_version(safe_read_text(module)),
+        "go_version": _go_version(module_text),
+        **compiled_app_service.go_runtime(
+            directory, [commands.get(package, ""), *packages], port
+        ),
     }
     if len(commands) > 1:
         scan.deployment_notes.append(
             f"The repository has {len(commands)} Go programs. The image runs `{package}`; "
             "change the build command in the Dockerfile to run another one."
         )
-    if port is None:
+    if port is None and "port_default" not in scan.backend_runtime:
         scan.deployment_notes.append(
             f"The port of the Go program was not found, so the files use {GO_PORT}."
         )
@@ -595,6 +834,19 @@ def _scan_service_urls(scan: _Scan) -> None:
 
 
 def _set_postgres_scheme(scan: _Scan) -> None:
+    """How the backend expects the address of its database to start."""
+    if "python_version" in scan.backend_runtime:
+        _set_python_postgres_scheme(scan)
+    elif (
+        "java_version" in scan.backend_runtime
+        and compiled_app_service.SPRING in scan.dependency_text
+    ):
+        scan.backend_runtime["database_url_scheme"] = (
+            compiled_app_service.SPRING_DATABASE_SCHEME
+        )
+
+
+def _set_python_postgres_scheme(scan: _Scan) -> None:
     scheme = _postgres_url_scheme(scan.dependency_text, scan.python_sources)
     scan.backend_runtime["database_url_scheme"] = scheme
     if scheme == "postgresql" and any(
@@ -638,14 +890,36 @@ def _python_root(root: Path, candidates: list[Path]) -> Path:
         preferred = any(part in PREFERRED_BACKEND_DIRS for part in rel.parts)
         return (not preferred, len(rel.parts), rel.as_posix())
 
-    return min(manifests, key=rank).parent
+    chosen = min(manifests, key=rank).parent
+    # The packages can be listed further out than the code, for example in the top folder.
+    folders = [chosen, *chosen.parents]
+    return next(
+        (
+            folder
+            for folder in folders[: folders.index(root) + 1]
+            if _lists_python_packages(folder)
+        ),
+        chosen,
+    )
 
 
-def _python_dependency_text(backend_dir: Path) -> str:
+def _lists_python_packages(directory: Path) -> bool:
+    return (
+        any((directory / name).is_file() for name in PYTHON_PACKAGE_FILES)
+        or python_app_service.requirements_file(directory) is not None
+    )
+
+
+def _python_dependency_text(root: Path, backend_dir: Path) -> str:
+    paths = [backend_dir / name for name in PYTHON_PACKAGE_FILES]
+    if not paths[0].is_file():
+        paths.append(python_app_service.requirements_file(backend_dir) or paths[0])
     return "\n".join(
-        safe_read_text(backend_dir / name)
-        for name in (REQUIREMENTS_TXT, PYPROJECT_TOML, "Pipfile", "setup.py")
-        if (backend_dir / name).is_file()
+        python_app_service.requirements_text(path, root)
+        if path.suffix == ".txt"
+        else safe_read_text(path)
+        for path in paths
+        if path.is_file()
     )
 
 
@@ -660,11 +934,7 @@ def _python_dependencies(backend_dir: Path) -> dict:
         return (backend_dir / name).is_file()
 
     if has(REQUIREMENTS_TXT):
-        return {
-            "package_manager": "pip",
-            "dependency_files": [REQUIREMENTS_TXT],
-            "install_command": "pip install --no-cache-dir -r requirements.txt",
-        }
+        return _pip_dependencies(backend_dir, backend_dir / REQUIREMENTS_TXT)
     if has(PYPROJECT_TOML) and has(UV_LOCK):
         return {
             "package_manager": "uv",
@@ -685,6 +955,13 @@ def _python_dependencies(backend_dir: Path) -> dict:
             "install_command": "pip install --no-cache-dir pipenv && pipenv install --system"
             + (" --deploy" if locked else ""),
         }
+    requirements = python_app_service.requirements_file(backend_dir)
+    # Without dependencies, pyproject.toml only holds the settings of tools.
+    listed = has(PYPROJECT_TOML) and "dependencies" in safe_read_text(
+        backend_dir / PYPROJECT_TOML
+    )
+    if requirements is not None and not listed:
+        return _pip_dependencies(backend_dir, requirements)
     if has(PYPROJECT_TOML):
         return {
             "package_manager": "pyproject",
@@ -692,6 +969,19 @@ def _python_dependencies(backend_dir: Path) -> dict:
             "install_command": "pip install --no-cache-dir uv && uv pip install --system --no-cache -r pyproject.toml",
         }
     return {"package_manager": "pip", "dependency_files": [], "install_command": ""}
+
+
+def _pip_dependencies(backend_dir: Path, requirements: Path) -> dict:
+    name = requirements.relative_to(backend_dir).as_posix()
+    dependencies = {
+        "package_manager": "pip",
+        "dependency_files": [name],
+        "install_command": f"pip install --no-cache-dir -r {name}",
+    }
+    in_a_folder = requirements.parent != backend_dir
+    if in_a_folder or python_app_service.needs_source(safe_read_text(requirements)):
+        dependencies |= {"dependency_files": [], "install_with_source": True}
+    return dependencies
 
 
 def _python_version(root: Path, backend_dir: Path) -> str:
@@ -769,60 +1059,45 @@ def _requirement_bounds(requirement: str) -> tuple:
     return None, lower, highest
 
 
-def _module_name(path: Path, base: Path) -> str | None:
-    parts = list(path.relative_to(base).with_suffix("").parts)
-    if parts and parts[-1] == "__init__":
-        parts = parts[:-1]
-    if not parts or not all(part.isidentifier() for part in parts):
-        return None
-    return ".".join(parts)
-
-
-def _is_test_path(path: Path) -> bool:
-    return (
-        any(part in {"test", "tests"} for part in path.parts)
-        or path.name.startswith("test_")
-        or path.name.endswith("_test.py")
-    )
-
-
-def _ranked_app_files(backend_dir: Path, sources: dict[Path, str]) -> list[Path]:
-    return sorted(
-        (path for path in sources if not _is_test_path(path)),
-        key=lambda path: (
-            path.stem not in PREFERRED_APP_MODULES,
-            len(path.relative_to(backend_dir).parts),
-            path.as_posix(),
-        ),
-    )
-
-
-def _python_start_command(
-    framework: str, backend_dir: Path, sources: dict[Path, str], dependency_text: str
-) -> str:
-    has_gunicorn = _has_package(dependency_text, "gunicorn")
+def _python_start_command(framework: str, backend_dir: Path, scan: _Scan) -> str:
+    has_gunicorn = _has_package(scan.dependency_text, "gunicorn")
     if framework == "FastAPI":
-        target = _fastapi_target(backend_dir, sources)
-        return f"uvicorn {target} --host 0.0.0.0 --port 8000"
+        return _fastapi_start_command(backend_dir, scan)
     if framework == "Django":
-        return _django_start_command(backend_dir, sources, has_gunicorn)
+        return _django_start_command(backend_dir, scan, has_gunicorn)
     if framework == "Flask":
-        return _flask_start_command(backend_dir, sources, has_gunicorn)
+        return _flask_start_command(backend_dir, scan, has_gunicorn)
     return ""
 
 
-def _django_start_command(
-    backend_dir: Path, sources: dict[Path, str], has_gunicorn: bool
-) -> str:
+def _django_start_command(backend_dir: Path, scan: _Scan, has_gunicorn: bool) -> str:
+    sources = scan.python_sources
+    manage = [
+        path.parent
+        for path in scan.files
+        if path.name == MANAGE_PY and path.is_relative_to(backend_dir)
+    ]
+    folder = min(manage, key=lambda path: (len(path.parts), path), default=backend_dir)
     settings_text = next(
         (text for text in sources.values() if WSGI_SETTING.search(text)), ""
     )
     wsgi = WSGI_SETTING.search(settings_text)
     module = wsgi.group(1) if wsgi else None
     if module is None:
-        wsgi_file = next((path for path in sources if path.name == "wsgi.py"), None)
-        module = _module_name(wsgi_file, backend_dir) if wsgi_file else None
-    steps = ["python manage.py migrate --noinput"]
+        wsgi_file = next(
+            (
+                path
+                for path in sources
+                if path.name == "wsgi.py" and path.is_relative_to(folder)
+            ),
+            None,
+        )
+        module = (
+            python_app_service.module_name(wsgi_file, folder) if wsgi_file else None
+        )
+    relative = folder.relative_to(backend_dir).as_posix()
+    steps = [f"cd {relative}"] if relative != "." and is_plain_folder(relative) else []
+    steps.append("python manage.py migrate --noinput")
     if "STATIC_ROOT" in settings_text:
         steps.append("python manage.py collectstatic --noinput")
     if has_gunicorn and module:
@@ -832,40 +1107,43 @@ def _django_start_command(
     return " && ".join(steps)
 
 
-def _flask_start_command(
-    backend_dir: Path, sources: dict[Path, str], has_gunicorn: bool
-) -> str:
-    target = next(
-        (
-            f"{module}:{match.group(1)}"
-            for path in _ranked_app_files(backend_dir, sources)
-            if (match := FLASK_ASSIGN.search(sources[path]))
-            and (module := _module_name(path, backend_dir))
-        ),
-        "app:app",
-    )
+def _flask_start_command(backend_dir: Path, scan: _Scan, has_gunicorn: bool) -> str:
+    app = python_app_service.find_app(
+        backend_dir, scan.python_sources, scan.dependency_text, "Flask"
+    ) or PythonApp(backend_dir, "app:app")
     if has_gunicorn:
-        return f"gunicorn {target} --bind 0.0.0.0:5000"
-    return f"flask --app {target} run --host 0.0.0.0 --port 5000"
+        target = f"'{app.target}()'" if app.factory else app.target
+        command = f"gunicorn {target} --bind 0.0.0.0:5000"
+    else:
+        command = f"flask --app {app.target} run --host 0.0.0.0 --port 5000"
+    return python_app_service.in_folder(command, app, backend_dir)
 
 
-def _fastapi_target(backend_dir: Path, sources: dict[Path, str]) -> str:
-    for text in sources.values():
-        match = UVICORN_RUN.search(text)
+def _fastapi_start_command(backend_dir: Path, scan: _Scan) -> str:
+    app = _fastapi_app(backend_dir, scan)
+    factory = " --factory" if app.factory else ""
+    command = f"uvicorn {app.target}{factory} --host 0.0.0.0 --port 8000"
+    return python_app_service.in_folder(command, app, backend_dir)
+
+
+def _fastapi_app(backend_dir: Path, scan: _Scan) -> PythonApp:
+    sources = scan.python_sources
+    commands = [(UVICORN_RUN, text) for text in sources.values()]
+    commands += [
+        (UVICORN_CLI, safe_read_text(backend_dir / name, 20_000))
+        for name in ("Procfile", "start.sh", "entrypoint.sh", "run.sh")
+        if (backend_dir / name).is_file()
+    ]
+    for pattern, text in commands:
+        match = pattern.search(text)
         if match:
-            return match.group(1)
-    for name in ("Procfile", "start.sh", "entrypoint.sh", "run.sh"):
-        path = backend_dir / name
-        if path.is_file():
-            match = UVICORN_CLI.search(safe_read_text(path, 20_000))
-            if match:
-                return match.group(1)
-    for path in _ranked_app_files(backend_dir, sources):
-        match = FASTAPI_ASSIGN.search(sources[path])
-        module = _module_name(path, backend_dir) if match else None
-        if module:
-            return f"{module}:{match.group(1)}"
-    return "main:app" if (backend_dir / "main.py").is_file() else "app.main:app"
+            return python_app_service.app_of_command(
+                backend_dir, sources, match.group(1)
+            )
+    default = "main:app" if (backend_dir / "main.py").is_file() else "app.main:app"
+    return python_app_service.find_app(
+        backend_dir, sources, scan.dependency_text, "FastAPI"
+    ) or PythonApp(backend_dir, default)
 
 
 def _postgres_url_scheme(dependency_text: str, sources: dict[Path, str]) -> str:
@@ -905,7 +1183,7 @@ def _django_settings_notes(rel: str, text: str) -> list[str]:
         notes.append(
             f"SECRET_KEY is hard-coded in {rel}; move it to an environment variable and rotate it."
         )
-    hosts = re.search(r"^ALLOWED_HOSTS\s*=\s*\[(.*?)\]", text, re.M | re.S)
+    hosts = re.search(r"^ALLOWED_HOSTS\s*=\s*\[([^\[\]]*)\]", text, re.M)
     if hosts and not re.search(r"\*|os\.|env", hosts.group(1)):
         notes.append(
             f"ALLOWED_HOSTS is a fixed list in {rel}; add your Ingress host or read it from the environment."
@@ -914,7 +1192,7 @@ def _django_settings_notes(rel: str, text: str) -> list[str]:
 
 
 def _cors_notes(rel: str, text: str) -> list[str]:
-    origins = re.search(r"allow_origins\s*=\s*\[(.*?)\]", text, re.S)
+    origins = re.search(r"allow_origins\s*=\s*\[([^\[\]]*)\]", text)
     values = re.findall(r"""["']([^"']+)["']""", origins.group(1)) if origins else []
     if values and "*" not in values:
         return [
@@ -923,27 +1201,31 @@ def _cors_notes(rel: str, text: str) -> list[str]:
     return []
 
 
-def _code_env_vars(
-    root: Path,
-    backend_path: str | None,
-    frontend_dir: Path | None,
-    source_text: dict[Path, str],
-) -> list[str]:
-    if backend_path is None:
-        return []
-    backend_dir = root / backend_path
-    nested_frontend = _nested_frontend(backend_dir, frontend_dir)
-    names: set[str] = set()
-    for path, text in source_text.items():
-        in_backend = path.is_relative_to(backend_dir)
-        if in_backend and not (
-            nested_frontend and path.is_relative_to(nested_frontend)
-        ):
-            names.update(_env_names(path, text))
+def _backend_sources(scan: _Scan) -> dict[Path, str]:
+    """The code of the backend, without a frontend in one of its folders."""
+    backend_dir = scan.root / scan.backend_path
+    nested_frontend = _nested_frontend(backend_dir, scan.frontend_dir)
+    return {
+        path: text
+        for path, text in scan.source_text.items()
+        if path.is_relative_to(backend_dir)
+        and not (nested_frontend and path.is_relative_to(nested_frontend))
+    }
+
+
+def _code_env_vars(scan: _Scan) -> list[str]:
+    names = set(scan.frontend_runtime.get("server_env") or [])
+    if scan.backend_path is not None:
+        for path, text in _backend_sources(scan).items():
+            names |= _env_names(path, text)
+    return _private_env_names(names)
+
+
+def _private_env_names(names: set[str]) -> list[str]:
     return sorted(
         name
         for name in names - PLATFORM_ENV_NAMES
-        if not name.startswith(("VITE_", "REACT_APP_", "NEXT_PUBLIC_"))
+        if not name.startswith(PUBLIC_ENV_PREFIXES)
     )
 
 
@@ -954,8 +1236,8 @@ def _nested_frontend(backend_dir: Path, frontend_dir: Path | None) -> Path | Non
 
 
 def _env_names(path: Path, text: str) -> set[str]:
-    pattern = PY_ENV_PATTERN if path.suffix == ".py" else NODE_ENV_PATTERN
-    names = {name for groups in pattern.findall(text) for name in groups if name}
+    pattern = ENV_PATTERNS.get(path.suffix, NODE_ENV_PATTERN)
+    names = {match[match.lastindex] for match in pattern.finditer(text)}
     if path.suffix == ".py" and "dj_database_url.config(" in text:
         names.add("DATABASE_URL")
     return names

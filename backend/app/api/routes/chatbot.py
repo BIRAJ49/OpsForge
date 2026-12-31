@@ -20,11 +20,20 @@ from app.services.chatbot import attachments
 from app.services.chatbot.context import conversation_scope, redact, resolve_scope
 from app.services.chatbot.inference import model_configured
 from app.services.chatbot.orchestrator import answer_question
+from app.services.chatbot.quick_replies import quick_reply
 from app.services.chatbot.tools.operations import collect_records
 from app.services.chatbot.tools.external import collect_external
 from app.services.chatbot.tools.ci import resolve_ci_access
 
 router = APIRouter(tags=["OpsMind"])
+TURN_ENDED = "Turn is no longer active"
+MESSAGE_ERRORS = {
+    400: {"description": "The question needs a project"},
+    403: {"description": "The account may no longer use OpsMind"},
+    404: {"description": "The conversation or a selected record does not exist"},
+    409: {"description": "Another question is running, or this one was already sent"},
+    503: {"description": "OpsMind could not answer"},
+}
 
 
 def _enabled():
@@ -275,6 +284,40 @@ def _history(db: Session, conversation_id: str) -> list[dict]:
     ]
 
 
+def _answer(
+    db: Session,
+    current_user: User,
+    conversation_id: str,
+    question: str,
+    history: list[dict],
+    context: ContextRequest,
+    attachment: dict | None,
+) -> dict:
+    """A reply that is ready, otherwise the answer of the model. Ends the transaction."""
+    conversation = _owned(db, current_user, conversation_id)
+    project, file = conversation_scope(db, current_user, conversation)
+    attached = attachment or _recent_attachment(db, conversation_id, context.source)
+    # A file that comes with the message is there to be read, even with only a "hello".
+    if attachment is None:
+        ready = quick_reply(
+            question,
+            history,
+            general=context.source == "configuration" and not (file or attached),
+        )
+        if ready is not None:
+            db.rollback()
+            return ready
+    records, ci_access = _operational_inputs(db, project, current_user, context)
+    # Eagerly load all required attributes before exiting the DB transaction.
+    for obj in (project, file):
+        if obj is not None:
+            db.expunge(obj)
+    db.rollback()
+    return answer_question(
+        question, project, file, history, context, records, ci_access, attached
+    )
+
+
 def _save_answer(
     db: Session, current_user: User, conversation_id: str, turn_id: str, result: dict
 ) -> ChatTurn:
@@ -284,7 +327,7 @@ def _save_answer(
     if not current_user.is_active or not current_user.is_verified:
         raise HTTPException(403, "Access revoked")
     if conversation.active_turn_id != turn_id:
-        raise HTTPException(409, "Turn is no longer active")
+        raise HTTPException(409, TURN_ENDED)
     finished = datetime.now(UTC)
     released = db.execute(
         update(ChatConversation)
@@ -298,10 +341,10 @@ def _save_answer(
         .execution_options(synchronize_session=False)
     )
     if released.rowcount != 1:
-        raise HTTPException(409, "Turn is no longer active")
+        raise HTTPException(409, TURN_ENDED)
     turn = db.get(ChatTurn, turn_id)
     if turn is None or turn.status != "running":
-        raise HTTPException(409, "Turn is no longer active")
+        raise HTTPException(409, TURN_ENDED)
     turn.status = result["status"]
     turn.response = result
     turn.completed_at = finished
@@ -314,6 +357,7 @@ def _save_answer(
         Depends(_enabled),
         Depends(rate_limit("chatbot-turn", 15, 60)),
     ],
+    responses=MESSAGE_ERRORS,
 )
 def post_message(
     conversation_id: UUID,
@@ -324,7 +368,7 @@ def post_message(
 ):
     conversation = _owned(db, current_user, conversation_id)
     conversation_key = conversation.id
-    project, file = conversation_scope(db, current_user, conversation)
+    project, _ = conversation_scope(db, current_user, conversation)
     question = redact(payload.message)
     client_key = str(payload.client_message_id)
     context_request = payload.context.model_dump()
@@ -400,28 +444,14 @@ def post_message(
 
     # Load fresh, scoped evidence; release the database transaction before inference.
     try:
-        conversation = _owned(db, current_user, conversation_key)
-        project, file = conversation_scope(db, current_user, conversation)
-        records, ci_access = _operational_inputs(
-            db, project, current_user, payload.context
-        )
-        attached = attachment or _recent_attachment(
-            db, conversation_key, payload.context.source
-        )
-        # Eagerly load all required attributes before exiting the DB transaction.
-        for obj in (project, file):
-            if obj is not None:
-                db.expunge(obj)
-        db.rollback()
-        result = answer_question(
+        result = _answer(
+            db,
+            current_user,
+            conversation_key,
             question,
-            project,
-            file,
             history,
             payload.context,
-            records,
-            ci_access,
-            attached,
+            attachment,
         )
     except HTTPException:
         _release_failed_turn(db, conversation_key, turn_key)

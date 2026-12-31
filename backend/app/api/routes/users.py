@@ -100,7 +100,7 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
             "name": project.name,
             "title": project.name.replace("-", " ").title(),
             "project_type": project.deployment_type.value,
-            "difficulty": "Intermediate",
+            "difficulty": project.depth,
             "has_analysis": project.id in analyzed,
             "created_at": project.created_at,
             "downloads": db.scalar(

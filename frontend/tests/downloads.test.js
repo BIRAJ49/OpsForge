@@ -135,8 +135,10 @@ describe('download of a project', () => {
   it('leaves out chapters without content', async () => {
     await downloadProject({ id: 'old', title: 'Old', requirement: 'Saved long ago', projectType: 'Docker', difficulty: 'Beginner' }, 'pdf')
     expect((await readPdf(saved[0].blob)).flat()).toEqual(['Old', 'Saved long ago', 'Type: Docker', 'Depth: Beginner'])
+    await downloadProject({ id: 'older', title: 'Older', requirement: 'No depth was saved', projectType: 'Docker', difficulty: null }, 'pdf')
+    expect((await readPdf(saved[1].blob)).flat()).toEqual(['Older', 'No depth was saved', 'Type: Docker'])
     await downloadProject({ id: 'old', title: '!!!' }, 'zip')
-    expect(saved[1].name).toBe('generated-project.zip')
+    expect(saved[2].name).toBe('generated-project.zip')
   })
 
   it('takes the file of the server for a saved project, or makes it here when the server fails', async () => {

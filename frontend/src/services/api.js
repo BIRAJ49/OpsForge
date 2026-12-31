@@ -77,6 +77,7 @@ const publicErrors = new Map([
   ['PAYLOAD_TOO_LARGE', 'The upload is too large.'],
   ['INVALID_UPLOAD', 'This ZIP could not be read. Check that it opens on your computer, contains your source code and is smaller than 50 MB.'],
   ['ANALYSIS_FAILED', 'Your files arrived, but the analysis did not finish. Try again in a moment.'],
+  ['STACK_NOT_SUPPORTED', 'OpsForge has no template for this project, so there are no files to generate.'],
   ['GITHUB_IMPORT_FAILED', 'The repository could not be imported. Check its address and branch. For a private repository, connect GitHub first.'],
   ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
   ['UPSTREAM_FAILURE', 'An external service failed.'],
@@ -84,6 +85,7 @@ const publicErrors = new Map([
   ['GATEWAY_ERROR', 'The server is busy or took too long to respond. Try again in a moment.'],
   ['INTERNAL_SERVER_ERROR', 'Something went wrong on the server. Try again in a moment.'],
   ['GITHUB_CONNECTION_REQUIRED', 'Connect your GitHub account to continue.'],
+  ['GITHUB_PUSH_RUNNING', 'Another push of this project is still running. Try again when it has finished.'],
   ['GITHUB_NO_GENERATED_FILES', 'Generate project files before pushing.'],
   ['GITHUB_REPO_REQUIRED', 'Enter an existing GitHub repository URL.'],
   ['GITHUB_REPO_INVALID', 'Enter a URL like https://github.com/owner/repo.'],
@@ -126,7 +128,10 @@ const publicErrors = new Map([
 ])
 
 export function apiErrorMessage(error, fallback = 'Request failed') {
-  return publicErrors.get(error?.response?.data?.error_code) || fallback
+  const { error_code: code, message } = error?.response?.data || {}
+  // Only the server knows which stack it has no template for.
+  if (code === 'STACK_NOT_SUPPORTED' && message) return message
+  return publicErrors.get(code) || fallback
 }
 
 const unreachable = new Set(['SERVICE_UNAVAILABLE', 'UPSTREAM_FAILURE', 'UPSTREAM_TIMEOUT'])

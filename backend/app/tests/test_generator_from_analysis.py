@@ -382,7 +382,7 @@ def test_frontend_serves_from_an_unprivileged_port(tmp_path):
         ),
         (
             {"package.json": '{"dependencies": {"express": "^5"}}'},
-            "COPY --chown=node:node . .",
+            "RUN chown node:node /app",
             "USER node",
             1000,
         ),

@@ -1,15 +1,18 @@
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from secrets import compare_digest, token_urlsafe
 from urllib.parse import urlencode
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from jwt import PyJWTError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.logging import log_failure
 from app.core.permissions import get_current_user, require_admin, request_meta
 from app.core.response import success_response
 from app.models.user import User
@@ -26,30 +29,87 @@ from app.services.integration_service import (
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
 
+# The browser that starts the connection keeps this cookie until GitHub sends it back.
+OAUTH_COOKIE = "opsforge_github_oauth"
+OAUTH_MINUTES = 10
 
-def _github_oauth_state(user_id: int) -> str:
+
+def _oauth_cookie_scope() -> dict:
+    return {
+        "path": f"{settings.API_PREFIX}/integrations/github/oauth",
+        "secure": settings.GITHUB_OAUTH_REDIRECT_URI.startswith("https://"),
+        "httponly": True,
+        # GitHub's redirect back is a link from another site, which "strict" would refuse.
+        "samesite": "lax",
+    }
+
+
+def _github_oauth_state(user_id: int, browser: str) -> str:
     payload = {
         "sub": str(user_id),
         "type": "github_oauth_state",
-        "exp": datetime.now(UTC) + timedelta(minutes=10),
+        "browser": sha256(browser.encode()).hexdigest(),
+        "exp": datetime.now(UTC) + timedelta(minutes=OAUTH_MINUTES),
     }
     return jwt.encode(
         payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM
     )
 
 
-def _decode_github_oauth_state(state: str) -> int:
+def _github_oauth_user(state: str, browser: str) -> int | None:
+    """The user who started the connection, only if it was in this same browser."""
     try:
         payload = jwt.decode(
             state, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
         )
-    except PyJWTError as exc:
-        raise HTTPException(
-            status_code=400, detail="Invalid GitHub OAuth state"
-        ) from exc
+    except PyJWTError:
+        return None
     if payload.get("type") != "github_oauth_state":
-        raise HTTPException(status_code=400, detail="Invalid GitHub OAuth state")
-    return int(payload["sub"])
+        return None
+    same_browser = compare_digest(
+        str(payload.get("browser")), sha256(browser.encode()).hexdigest()
+    )
+    return int(payload["sub"]) if same_browser else None
+
+
+async def _github_access(code: str) -> tuple[str, str | None] | None:
+    """Exchange GitHub's one-time code for a token and the name of the account."""
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            token_response = await client.post(
+                "https://github.com/login/oauth/access_token",
+                headers={"Accept": "application/json"},
+                data={
+                    "client_id": settings.GITHUB_OAUTH_CLIENT_ID,
+                    "client_secret": settings.GITHUB_OAUTH_CLIENT_SECRET,
+                    "code": code,
+                    "redirect_uri": settings.GITHUB_OAUTH_REDIRECT_URI,
+                },
+            )
+            token = token_response.json().get("access_token")
+            if not token:
+                return None
+            account = await client.get(
+                "https://api.github.com/user",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                },
+            )
+            known = account.status_code == 200
+            return token, account.json().get("login") if known else None
+    except (httpx.HTTPError, ValueError) as exc:
+        log_failure("GitHub connection failed", exc)
+        return None
+
+
+def _back_to_page(result: str) -> RedirectResponse:
+    response = RedirectResponse(
+        f"{settings.FRONTEND_URL}/app/connect-github?github={result}"
+    )
+    # Each connection works once.
+    response.delete_cookie(OAUTH_COOKIE, **_oauth_cookie_scope())
+    return response
 
 
 @router.get("")
@@ -147,19 +207,24 @@ def github_oauth_start(current_user=Depends(get_current_user)):
         raise HTTPException(
             status_code=503, detail="Integration temporarily unavailable"
         )
+    browser = token_urlsafe(32)
     query = urlencode(
         {
             "client_id": settings.GITHUB_OAUTH_CLIENT_ID,
             "redirect_uri": settings.GITHUB_OAUTH_REDIRECT_URI,
             "scope": "repo workflow write:packages read:packages",
-            "state": _github_oauth_state(current_user.id),
+            "state": _github_oauth_state(current_user.id, browser),
             "allow_signup": "true",
         }
     )
-    return success_response(
+    response = success_response(
         "GitHub OAuth URL created",
         {"auth_url": f"https://github.com/login/oauth/authorize?{query}"},
     )
+    response.set_cookie(
+        OAUTH_COOKIE, browser, max_age=OAUTH_MINUTES * 60, **_oauth_cookie_scope()
+    )
+    return response
 
 
 @router.delete("/github/user")
@@ -191,44 +256,23 @@ def github_user_disconnect(
 
 @router.get("/github/oauth/callback")
 async def github_oauth_callback(
-    code: str, state: str, request: Request, db: Session = Depends(get_db)
+    request: Request,
+    code: str = "",
+    state: str = "",
+    browser: str = Cookie(default="", alias=OAUTH_COOKIE),
+    db: Session = Depends(get_db),
 ):
     if not settings.GITHUB_OAUTH_CLIENT_ID or not settings.GITHUB_OAUTH_CLIENT_SECRET:
         raise HTTPException(
             status_code=503, detail="Integration temporarily unavailable"
         )
-    user_id = _decode_github_oauth_state(state)
-    async with httpx.AsyncClient(timeout=30) as client:
-        token_response = await client.post(
-            "https://github.com/login/oauth/access_token",
-            headers={"Accept": "application/json"},
-            data={
-                "client_id": settings.GITHUB_OAUTH_CLIENT_ID,
-                "client_secret": settings.GITHUB_OAUTH_CLIENT_SECRET,
-                "code": code,
-                "redirect_uri": settings.GITHUB_OAUTH_REDIRECT_URI,
-            },
-        )
-    token_data = token_response.json()
-    access_token = token_data.get("access_token")
-    if not access_token:
-        return RedirectResponse(
-            f"{settings.FRONTEND_URL}/app/connect-github?github=failed"
-        )
-    login = None
-    async with httpx.AsyncClient(timeout=30) as client:
-        user_response = await client.get(
-            "https://api.github.com/user",
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Accept": "application/vnd.github+json",
-            },
-        )
-        if user_response.status_code == 200:
-            login = user_response.json().get("login")
-    user = db.get(User, user_id)
-    if not user:
-        return RedirectResponse(f"{settings.FRONTEND_URL}/login?github=failed")
+    user_id = _github_oauth_user(state, browser)
+    user = db.get(User, user_id) if user_id else None
+    # Without a code, access was refused on GitHub's page.
+    access = await _github_access(code) if user and code else None
+    if not access:
+        return _back_to_page("failed")
+    access_token, login = access
     upsert_user_integration(
         db, "github", access_token, {"method": "oauth", "login": login}, user
     )
@@ -243,9 +287,7 @@ async def github_oauth_callback(
         user_agent=ua,
     )
     db.commit()
-    return RedirectResponse(
-        f"{settings.FRONTEND_URL}/app/connect-github?github=connected"
-    )
+    return _back_to_page("connected")
 
 
 @router.post("/ghcr/connect")

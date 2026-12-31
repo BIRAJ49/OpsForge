@@ -26,6 +26,24 @@ To use it in the cluster, create a ConfigMap from that file, mount it read-only 
 backend, and set `CHATBOT_KNOWLEDGE_ENABLED=true` and `CHATBOT_KNOWLEDGE_PATH` to the
 mounted file. Keep the approvals and the index out of Git.
 
+### Answers without the model
+
+Some messages do not need the model, so they are answered at once:
+
+- **Small talk**, such as "hello", "thanks" or "what can you do", gets a fixed reply from
+  `backend/app/services/chatbot/small_talk.py`. The replies to a greeting, "how are you"
+  and "thanks" take turns.
+- **Common questions**, such as "my pod keeps restarting", get their approved guide as it
+  is. `backend/app/services/chatbot/common_questions.py` lists the questions of each
+  guide. Asked again, OpsMind asks for the error or the log, and after that the model
+  answers.
+
+Misspelled words and short forms, such as "restaring" and "how r u", are understood too.
+Both only apply when the whole message is clear. Everything else goes to the model, and so
+does every message that comes with a file. A guide is also not shown when the conversation
+is about a file or looks at records such as logs. To add a question, add it to the list of
+its guide. The guide itself stays unchanged, so it does not need a new review.
+
 The rest of this page is about other sources, such as an audited collection of
 configuration files.
 

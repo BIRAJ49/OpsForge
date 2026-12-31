@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_DEBUG: bool = False
     API_PREFIX: str = "/api"
+    # The header in which a proxy tells the visitor's address, such as CF-Connecting-IP.
+    # Set it only when every request comes through that proxy.
+    CLIENT_IP_HEADER: str = ""
 
     DATABASE_URL: str = Field(min_length=1)
 
