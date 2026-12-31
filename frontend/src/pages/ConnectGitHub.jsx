@@ -65,7 +65,8 @@ export default function ConnectGitHub() {
   async function connect() {
     setMessage(null)
     try {
-      const { auth_url: address } = unwrap(await api.post('/integrations/github/oauth/start'))
+      // The answer sets a cookie, so that only this browser can finish the connection.
+      const { auth_url: address } = unwrap(await api.post('/integrations/github/oauth/start', null, { withCredentials: true }))
       if (state?.from) sessionStorage.setItem(RETURN_TO, state.from)
       window.location.assign(address)
     } catch (error) {

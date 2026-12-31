@@ -460,13 +460,12 @@ def test_oauth_unavailable_and_invalid_state(client, admin_token, monkeypatch):
         client.post("/api/integrations/github/oauth/start", headers=headers).status_code
         == 200
     )
-    assert (
-        client.get(
-            "/api/integrations/github/oauth/callback",
-            params={"code": "example", "state": "invalid"},
-        ).status_code
-        == 400
+    refused = client.get(
+        "/api/integrations/github/oauth/callback",
+        params={"code": "example", "state": "invalid"},
+        follow_redirects=False,
     )
+    assert refused.headers["location"].endswith("/app/connect-github?github=failed")
 
 
 def test_integration_configuration_routes(client, admin_token):
