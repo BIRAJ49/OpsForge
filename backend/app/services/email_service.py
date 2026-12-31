@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.email import emit_email_code
 from app.core.security import hash_password, verify_password
 from app.models.email_token import EmailToken
+from app.models.emailed_code import EmailedCode
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
 from app.utils.token import generate_code
@@ -16,8 +17,6 @@ CODE_LIFETIME = timedelta(minutes=15)
 CODES_PER_HOUR = 5
 # Enough for some typing mistakes. Resetting a password checks the right code twice.
 TRIES_PER_CODE = 8
-
-EmailedCode = EmailToken | PasswordResetToken
 
 
 def _send_code(

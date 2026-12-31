@@ -5,6 +5,7 @@ from app.services.chatbot import inference
 from app.services.chatbot.attachments import collect_attachment
 from app.services.chatbot.knowledge.retrieval import retrieve
 from app.services.chatbot.context import collect_context, redact
+from app.services.chatbot.small_talk import without_small_talk
 from app.services.chatbot.tools.runtime import (
     collect_runtime,
     collect_runtime_diagnosis,
@@ -110,7 +111,7 @@ def answer_question(
         if entry["status"] in WITHHELD
     )
     missing.extend(knowledge_missing)
-    result = inference.get_answer(question, context, history)
+    result = inference.get_answer(question, context, without_small_talk(history))
     if result is not None:
         return {
             **result.model_dump(),
