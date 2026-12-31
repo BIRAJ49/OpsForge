@@ -81,6 +81,7 @@ const publicErrors = new Map([
   ['SETUP_FOLDER_INVALID', 'Check the folder. It starts at the top of your repository, such as apps/web, and can have letters, digits, spaces and . _ - @ + ( ).'],
   ['SETUP_VARIABLE_INVALID', 'Check the environment variables. A name can only have letters, digits and _ . -'],
   ['GITHUB_IMPORT_FAILED', 'The repository could not be imported. Check its address and branch. For a private repository, connect GitHub first.'],
+  ['GITHUB_IMPORT_BRANCH_NOT_FOUND', 'This repository has no branch with that name. Check the spelling, or leave the field empty for the default branch.'],
   ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
   ['UPSTREAM_FAILURE', 'An external service failed.'],
   ['UPSTREAM_TIMEOUT', 'An external service timed out.'],

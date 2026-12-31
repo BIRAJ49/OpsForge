@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import GeneratorPage from '../src/pages/saas/GeneratorPage'
 import ResultPage from '../src/pages/saas/ResultPage'
 import { api } from '../src/services/api'
 import { recordDownloads, refused, response, setUpPage, stubStorage, unreachable } from './page'
@@ -12,6 +13,7 @@ const plan = {
   tools: ['React', 'FastAPI'], steps: ['Review the files', 'Deploy'],
   files: { Dockerfile: 'FROM scratch\nUSER app', 'README.md': '# Shop' },
 }
+const member = { id: 11, role: 'USER', name: 'Alex', email: 'alex@example.com' }
 const saved = { ...plan, id: 'local-1', title: 'Guest shop', downloads: { zip: 1, pdf: 0 } }
 
 describe('the generated project', () => {
@@ -98,6 +100,30 @@ describe('the generated project', () => {
     storage.set('opsforge_user', JSON.stringify({ email: 'alex@example.com' }))
     await section('Tools')
     expect(page.control('Create an account')).toBeUndefined()
+    expect(page.control('Open it in the generator').getAttribute('href')).toBe('/generate')
+  })
+
+  it.each([
+    ['Create an account', '/signup', { generationMode: 'ai' }, 'A shop with GitOps'],
+    ['Create an account', '/signup', { generationMode: 'template', projectType: 'Docker', requirement: 'Generated from the Docker template.' }, ''],
+    ['Open it in the generator', '/generate', { generationMode: 'template', projectType: 'Docker' }, 'A shop with GitOps'],
+  ])('takes the project along to an account %#', async (link, address, entered, text) => {
+    sessionStorage.clear()
+    storage.set('opsforge_generated_projects', JSON.stringify([{ ...saved, ...entered }]))
+    if (address === '/generate') storage.set('opsforge_user', JSON.stringify(member))
+    await open('local-1')
+    await page.press(link)
+    expect(page.address()).toBe(address)
+    vi.spyOn(api, 'get').mockResolvedValue(response({}))
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response({ id: 12 }))
+    await page.show(createElement(GeneratorPage, { user: member }), '/generate')
+    expect(page.find('output.notice').textContent).toBe('Your description and choices are still here. Generate the project to save it in your account.')
+    expect(page.find('textarea').value).toBe(text)
+    await page.submit()
+    expect(post.mock.calls[0]).toEqual(['/projects', expect.objectContaining({
+      depth: 'Advanced', template: entered.generationMode === 'template' ? 'Docker' : null,
+    })])
+    expect(sessionStorage).toHaveLength(0)
   })
 
   it('copes with a plan that has gaps', async () => {

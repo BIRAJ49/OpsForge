@@ -90,6 +90,11 @@ describe('pages for a repository', () => {
       }))
       expect(page.find('[role="alert"]').textContent).toBe('The repository could not be imported. Check its address and branch. For a private repository, connect GitHub first.')
       expect(page.find('.form-footer output').textContent).toBe('')
+      post.mockRejectedValue(refused('GITHUB_IMPORT_BRANCH_NOT_FOUND', 404))
+      await page.type('[name="branch_name"]', 'mian')
+      await page.submit()
+      expect(post.mock.lastCall[1].branch_name).toBe('mian')
+      expect(page.find('[role="alert"]').textContent).toBe('This repository has no branch with that name. Check the spelling, or leave the field empty for the default branch.')
       await page.press('Connect GitHub')
       expect(page.address()).toBe('/app/connect-github')
     })
@@ -142,6 +147,8 @@ describe('pages for a repository', () => {
       { file_path: '.github/workflows/ci-cd.yml', file_type: 'github_actions' },
     ]
     const box = (path) => page.all('.analysis-group label').find((node) => node.textContent.includes(path)).querySelector('input')
+    const generated = (...paths) => { answers['/projects/7/generated-files'] = paths.map((path) => ({ file_path: path })) }
+    const keepOthers = () => page.all('label').find((node) => node.textContent.startsWith('Also keep'))
     const checked = () => page.all('.analysis-group label:not(.analysis-group-head) input').map((node) => node.checked)
 
     beforeEach(() => Object.assign(answers, {
@@ -153,6 +160,7 @@ describe('pages for a repository', () => {
       },
       [`${base}/files`]: [{ id: 1, file_path: 'api/main.py', language: 'Python', summary: 'Starts the server' }],
       [`${base}/generate/options`]: options,
+      '/projects/7/generated-files': [],
     }))
     const start = () => open('/app/projects/7/analysis')
 
@@ -189,6 +197,41 @@ describe('pages for a repository', () => {
       expect(checked()).toEqual([true, true, false])
     })
 
+    it('leaves out files that the repository has already', async () => {
+      Object.assign(answers[base].analysis_json, { existing_paths: ['web/Dockerfile'], dockerfiles: { 'api/Dockerfile': 'digest' } })
+      await start()
+      expect(checked()).toEqual([false, false, false])
+      expect(page.texts('.analysis-group small')).toEqual([
+        'Your repository already has this file. Pushing this one replaces it.',
+        'Your repository already has this file. Pushing this one replaces it.',
+        'Optional. Builds and publishes your images on GitHub once you push it.',
+      ])
+      await page.press('All')
+      await page.press('Recommended')
+      expect(checked()).toEqual([false, false, false])
+    })
+
+    it('keeps the files of an earlier visit, unless somebody does not want them', async () => {
+      post.mockResolvedValue(response([]))
+      generated('web/Dockerfile', 'api/Dockerfile', 'old/Dockerfile')
+      await start()
+      expect(keepOthers()).toBeUndefined()
+      await page.click(box('api/Dockerfile'))
+      expect(keepOthers().textContent).toContain('Also keep 1 file generated earlier')
+      await page.press('None')
+      await page.click(box('ci-cd.yml'))
+      expect(keepOthers().textContent).toContain('Also keep 2 files generated earlier')
+      await page.press('Generate 1 file')
+      const sent = { selected_file_paths: ['.github/workflows/ci-cd.yml'], keep_other_files: true, project_profile: profile }
+      expect(post).toHaveBeenLastCalledWith('/projects/7/generate-from-analysis', sent)
+      await open('/app/projects/7/analysis?again')
+      await page.press('None')
+      await page.click(box('ci-cd.yml'))
+      await page.click(keepOthers().querySelector('input'))
+      await page.press('Generate 1 file')
+      expect(post).toHaveBeenLastCalledWith('/projects/7/generate-from-analysis', { ...sent, keep_other_files: false })
+    })
+
     it('writes the chosen files and opens them', async () => {
       post.mockRejectedValueOnce(unreachable()).mockResolvedValue(response([]))
       await start()
@@ -197,7 +240,9 @@ describe('pages for a repository', () => {
       await page.press('Dismiss')
       expect(page.find('.notice-floating')).toBeNull()
       await page.press('Generate 2 files')
-      expect(post).toHaveBeenLastCalledWith('/projects/7/generate-from-analysis', { selected_file_paths: ['web/Dockerfile', 'api/Dockerfile'], project_profile: profile })
+      expect(post).toHaveBeenLastCalledWith('/projects/7/generate-from-analysis', {
+        selected_file_paths: ['web/Dockerfile', 'api/Dockerfile'], keep_other_files: true, project_profile: profile,
+      })
       expect(page.address()).toBe('/app/generated-files?project=7')
     })
 
@@ -221,6 +266,17 @@ describe('pages for a repository', () => {
       expect(page.find('.notice-floating').textContent).toBe('Setup saved. The files to generate are up to date with it.')
       expect(page.find('form')).toBeNull()
       expect(page.control('Generate 1 file')).toBeDefined()
+    })
+
+    it('keeps the choice of files when the setup changes', async () => {
+      vi.spyOn(api, 'put').mockResolvedValue(response({ analysis_json: { project_profile: profile } }))
+      await start()
+      await page.click(box('web/Dockerfile'))
+      await page.click(box('ci-cd.yml'))
+      await page.press('Edit setup')
+      answers[`${base}/generate/options`] = [{ file_path: 'server/Dockerfile', file_type: 'docker' }, ...options]
+      await page.submit()
+      expect(checked()).toEqual([true, false, true, true])
     })
 
     it('can leave out a part of the project', async () => {

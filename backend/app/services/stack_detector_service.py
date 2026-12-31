@@ -77,8 +77,35 @@ SPRING_SETTINGS = re.compile(r"application(?:-[\w-]{1,40})?\.(?:properties|ya?ml
 MAX_SOURCE_FILES = 400
 SOURCE_FILE_LIMIT = 200_000
 DEFAULT_PYTHON_VERSION = (3, 12)
-PRESERVED_FILE_NAMES = {ENV_EXAMPLE, ".dockerignore"}
 DOCKERFILE_NAMES = {"Dockerfile", "Dockerfile.frontend"}
+# OpsForge writes files with these names into the folder of an app,
+GENERATED_NAMES = {ENV_EXAMPLE, ".dockerignore", *DOCKERFILE_NAMES}
+MANIFESTS = (
+    "backend-deployment",
+    "frontend-deployment",
+    "services",
+    "postgres-redis",
+    "configmap",
+    "ingress-hpa",
+)
+# and these files into the repository.
+GENERATED_PATHS = {
+    COMPOSE_FILE,
+    "DEPLOYMENT.md",
+    ".github/workflows/ci-cd.yml",
+    "argocd/application.yaml",
+    "docs/deployment-plan.md",
+    "docs/risk-report.md",
+    "helm/Chart.yaml",
+    "helm/values.yaml",
+    "k8s/namespace.yaml",
+    "security/trivy.yaml",
+    "terraform/terraform.tfvars.example",
+    *(f"k8s/{name}.yaml" for name in MANIFESTS),
+    *(f"helm/templates/{name}.yaml" for name in MANIFESTS),
+    *(f"terraform/{name}.tf" for name in ("main", "outputs", "providers", "variables")),
+}
+MAX_EXISTING_PATHS = 100
 IMAGE_USER_LINE = re.compile(
     r"(?im)^[ \t]*(?:FROM|USER|RUN[ \t]+(?:useradd|adduser))[ \t][^\r\n]*"
 )
@@ -325,12 +352,7 @@ def detect_project(root: Path) -> dict:
         "committed_env_files": sorted(
             rel for rel in rels if _is_committed_env_file(Path(rel).name)
         ),
-        "existing_paths": sorted(
-            rel
-            for rel in rels
-            if Path(rel).name in PRESERVED_FILE_NAMES
-            or ("/" not in rel and rel.lower().startswith("readme"))
-        )[:100],
+        "existing_paths": _existing_paths(rels),
         "dockerfiles": {
             rel: image_fingerprint(safe_read_text(path))
             for rel, path in zip(rels, files)
@@ -342,6 +364,19 @@ def detect_project(root: Path) -> dict:
         "file_count": len(files),
         "total_size": sum(p.stat().st_size for p in files),
     }
+
+
+def _existing_paths(rels: list[str]) -> list[str]:
+    """The files at a path that OpsForge may write to, and the README."""
+    existing = [
+        rel
+        for rel in rels
+        if Path(rel).name in GENERATED_NAMES
+        or rel in GENERATED_PATHS
+        or ("/" not in rel and rel.lower().startswith("readme"))
+    ]
+    # With very many of them, those near the top of the repository count.
+    return sorted(existing, key=lambda rel: (rel.count("/"), rel))[:MAX_EXISTING_PATHS]
 
 
 def _is_source(path: Path) -> bool:
