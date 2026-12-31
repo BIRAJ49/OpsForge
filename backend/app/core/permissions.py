@@ -46,9 +46,12 @@ def _visitor(request: Request) -> str:
 
 
 def _forget_old_visitors(now: datetime) -> None:
-    for key, bucket in list(_rate_store.items()):
-        if not bucket or bucket[-1] < now - LONGEST_WINDOW:
-            del _rate_store[key]
+    oldest = now - LONGEST_WINDOW
+    gone = [
+        key for key, times in _rate_store.items() if not times or times[-1] < oldest
+    ]
+    for key in gone:
+        del _rate_store[key]
 
 
 def _count_request(key: str, limit: int, window_seconds: int) -> None:
