@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+MAX_ATTACHMENT_CHARS = 200 * 1024
+
 ShortText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
 ]
@@ -53,11 +55,20 @@ class ContextRequest(BaseModel):
         return self
 
 
+class MessageAttachment(BaseModel):
+    """A text file, already decoded by the browser."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+    content: Annotated[str, StringConstraints(max_length=MAX_ATTACHMENT_CHARS)]
+
+
 class MessageCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     client_message_id: UUID
     message: QuestionText
     context: ContextRequest = Field(default_factory=ContextRequest)
+    attachment: MessageAttachment | None = None
 
 
 class RepairSuggestion(BaseModel):

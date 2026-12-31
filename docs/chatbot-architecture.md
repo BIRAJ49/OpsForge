@@ -550,6 +550,18 @@ For this first delivery, message pagination uses bounded offset/limit; the UI sh
 
 Phase 1 must not be considered deployed or production-certified solely because local tests pass. The first model check must use a private authorized inference endpoint, with model weights/adapter selected through evaluation.
 
+### Attached files
+
+A question can come with one text file, such as a log, a YAML file or a Dockerfile. The page has an **Attach file** button, and a file can also be dropped on the message box or pasted into it.
+
+1. The browser reads the file and refuses pictures, other binary files and empty files. Of a file over 200 KB it sends the last 200 KB. The text goes to `POST /messages` as `attachment: {"name", "content"}`; the field is optional.
+2. `services/chatbot/attachments.py` removes terminal colors, cuts lines after 600 characters and leaves out files that mostly hold secrets, such as `.env`, `*.pem` or a Kubernetes `Secret`. Nothing of those is stored or sent to the model.
+3. In every other file, recognized passwords, tokens and private keys are replaced by `[REDACTED]`. This is a best effort: an unusual secret can remain, so people should still remove secrets themselves.
+4. The model reads a part of the file that takes at most 60% of `CHATBOT_MODEL_INPUT_BYTES`. The latest line of each kind of error comes first, with the lines around it, then lines with rare words of the question. The rest is filled from the end of a log, or from the top of any other file. Gaps are marked as `[n lines left out]`.
+5. The answer lists the file as a source, and says how many of its lines were read.
+
+The turn keeps the redacted part, at most 20,000 bytes, in `chatbot_turns.attachment`, so the next three questions can be about the same file. Looking at something else, such as deployments, ends that. Deleting the conversation deletes it too. The API returns only the name, the state and the number of lines.
+
 ## 17. Phase 2 — operational evidence implementation notes
 
 The cumulative Phase 1+2 patch extends the same chatbot module. Each message selects one allowlisted source and optional bounded lookback (15, 30, or 60 minutes); deployment, incident, scan and CI-run requests may include an exact numeric record ID. Context is bound to the conversation project and is part of the idempotency contract. A new additive migration retains the safe context request; raw model tool payloads are not persisted in the evidence metadata. Existing AI and normal page workflows remain independent.

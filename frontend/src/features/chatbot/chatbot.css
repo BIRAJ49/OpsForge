@@ -39,7 +39,14 @@
 
 .opsmind-thread { display: grid; flex: 1; align-content: start; gap: 2.5rem; padding-block: 1.5rem 2rem; }
 .opsmind-thread > article { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; scroll-margin-top: calc(var(--forge-topbar-height) + 1.25rem); }
-.opsmind-question { width: fit-content; max-width: min(100%, 34rem); margin-left: auto; padding: .625rem .9rem; border-radius: var(--forge-radius); background: var(--forge-surface-raised); overflow-wrap: anywhere; white-space: pre-wrap; }
+.opsmind-question { width: fit-content; max-width: min(100%, 34rem); margin-left: auto; padding: .625rem .9rem; border-radius: var(--forge-radius); background: var(--forge-surface-raised); overflow-wrap: anywhere; }
+.opsmind-question p { white-space: pre-wrap; }
+.opsmind-question .opsmind-file { margin-top: .375rem; }
+
+/* The first part of a name gives way when there is no room for all of it. */
+.opsmind-file { display: flex; min-width: 0; align-items: center; color: var(--forge-muted); font-size: .8125rem; white-space: nowrap; }
+.opsmind-file svg { flex: none; margin-right: .35rem; }
+.opsmind-file > span:last-of-type { overflow: hidden; text-overflow: ellipsis; }
 
 /* Answers read as plain text; only commands get a surface of their own. */
 .opsmind-text { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: .875rem; line-height: 1.65; overflow-wrap: anywhere; }
@@ -80,9 +87,10 @@ article[data-status="degraded"] > .opsmind-text { color: var(--forge-muted); fon
 .opsmind-queue p { color: var(--forge-muted); font-size: .8125rem; }
 .opsmind-queue ul { max-height: 7rem; overflow-y: auto; }
 .opsmind-queue li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-.opsmind-queue li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opsmind-queue button { display: grid; flex: none; width: 2rem; height: 2rem; place-items: center; border-radius: 6px; color: var(--forge-muted); }
-.opsmind-queue button:hover { background: var(--forge-control-hover); color: var(--forge-text); }
+.opsmind-queue li > span:first-child { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opsmind-queue .opsmind-file { max-width: 45%; }
+.opsmind-queue button, .opsmind-attached button { display: grid; flex: none; width: 2rem; height: 2rem; place-items: center; border-radius: 6px; color: var(--forge-muted); }
+.opsmind-queue button:hover, .opsmind-attached button:hover { background: var(--forge-control-hover); color: var(--forge-text); }
 
 /* The message box: what to ask on top, what it is about underneath. */
 .opsmind-composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; padding-block: .5rem max(1rem, env(safe-area-inset-bottom)); }
@@ -91,6 +99,13 @@ article[data-status="degraded"] > .opsmind-text { color: var(--forge-muted); fon
 .opsmind-box { border: 1px solid var(--forge-field-border); border-radius: var(--forge-radius); background: var(--forge-surface); }
 .opsmind-box:hover { border-color: var(--forge-muted); }
 .opsmind-box:has(textarea:focus-visible) { outline: 2px solid var(--forge-focus); outline-offset: -1px; }
+.opsmind-box[data-over] { border-color: var(--forge-focus); background: var(--forge-control-hover); }
+.opsmind-attached { display: flex; width: fit-content; max-width: calc(100% - 1rem); align-items: center; gap: .6rem; margin: .5rem .5rem 0; padding-left: .6rem; border-radius: 6px; background: var(--forge-surface-raised); color: var(--forge-muted); font-size: .8125rem; }
+.opsmind-attached .opsmind-file { color: var(--forge-text); }
+.opsmind-attached > span:nth-child(2) { flex: none; }
+.opsmind-attach { position: relative; display: flex; height: 2.25rem; align-items: center; gap: .4rem; padding-inline: .4rem; border-radius: 6px; color: var(--forge-muted); cursor: pointer; font-size: .875rem; }
+.opsmind-attach:hover { background: var(--forge-control-hover); color: var(--forge-text); }
+.opsmind-attach:has(:focus-visible) { outline: 2px solid var(--forge-focus); }
 .opsmind-box textarea { display: block; width: 100%; max-height: 40svh; padding: .8rem .9rem .4rem; border: 0; background: transparent; color: var(--forge-text); field-sizing: content; line-height: 1.5; outline: 0; resize: none; }
 .opsmind-box-row { display: flex; align-items: end; justify-content: space-between; gap: .5rem; padding: .25rem .5rem .5rem; }
 .opsmind-box-row > .forge-button { flex: none; }

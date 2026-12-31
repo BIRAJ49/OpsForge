@@ -2,14 +2,19 @@
 
 from app.schemas.chatbot import ContextRequest
 from app.services.chatbot import inference
+from app.services.chatbot.attachments import collect_attachment
 from app.services.chatbot.knowledge.retrieval import retrieve
-from app.services.chatbot.context import collect_context
+from app.services.chatbot.context import collect_context, redact
 from app.services.chatbot.tools.runtime import (
     collect_runtime,
     collect_runtime_diagnosis,
 )
 from app.services.chatbot.tools.ci import collect_ci
 
+WITHHELD = {
+    "sensitive_file": "it may hold passwords or keys",
+    "empty_file": "it is empty",
+}
 LIVE_SOURCES = {"gitops", "kubernetes", "monitoring", "logs"}
 
 
@@ -47,6 +52,18 @@ def _describe(entry):
     return f"{name}: {state}."
 
 
+def _describe_attachment(entry):
+    if entry["status"] in WITHHELD:
+        return (
+            f"Attached file: {entry['name']}, not read because "
+            f"{WITHHELD[entry['status']]}."
+        )
+    return (
+        f"Attached file: {entry['name']}, {entry['lines_read']} of "
+        f"{entry['line_count']} lines read."
+    )
+
+
 def answer_question(
     question: str,
     project,
@@ -55,12 +72,19 @@ def answer_question(
     request: ContextRequest | None = None,
     records: list[tuple[dict, dict]] | None = None,
     ci_access=None,
+    attachment: dict | None = None,
 ) -> dict:
     request = request or ContextRequest()
     # Do not retrieve raw file content for operational evidence turns.
     evidence, context = collect_context(
         project, file if request.source == "configuration" else None
     )
+    attached = collect_attachment(attachment, question)
+    # In front: when space is short, the file that the question is about stays.
+    evidence = [
+        entry for entry, _ in attached if entry["status"] not in WITHHELD
+    ] + evidence
+    context = [details for _, details in attached] + context
     references, retrieved_context, knowledge_missing = retrieve(question)
     evidence.extend(references)
     context.extend(retrieved_context)
@@ -80,6 +104,11 @@ def answer_question(
         for metadata, _ in extra
         if metadata["status"] != "ok"
     ]
+    missing.extend(
+        f"{entry['name']}, because {WITHHELD[entry['status']]}"
+        for entry, _ in attached
+        if entry["status"] in WITHHELD
+    )
     missing.extend(knowledge_missing)
     result = inference.get_answer(question, context, history)
     if result is not None:
@@ -96,7 +125,7 @@ def answer_question(
     observations = []
     if project is not None:
         observations.append(
-            f"Selected project: {evidence[0]['name']} ({evidence[0]['environment']})."
+            f"Selected project: {redact(project.name)[:120]} ({project.environment.value})."
         )
     if file is not None and request.source == "configuration":
         file_evidence = next(item for item in evidence if item["id"] == "file")
@@ -106,6 +135,7 @@ def answer_question(
             observations.append(
                 "File content was withheld because it is sensitive, too large, or contains possible secrets."
             )
+    observations.extend(_describe_attachment(entry) for entry, _ in attached)
     observations.extend(_describe(details) for _, details in extra)
     if references:
         observations.append(

@@ -20,12 +20,13 @@ function keepCopy() {
   const { attempt, queue } = state
   const messages = [attempt, ...queue]
     .filter(message => message?.conversation)
-    .map(({ key, text, context, conversation }) => ({ key, text, context, conversationId: conversation.id }))
+    .map(({ key, text, context, attachment, conversation }) => ({ key, text, context, attachment, conversationId: conversation.id }))
   try {
+    // First out with the old copy: when the new one does not fit, the queue only lasts until the page is reloaded.
+    sessionStorage.removeItem(SAVED)
     if (messages.length) sessionStorage.setItem(SAVED, JSON.stringify(messages))
-    else sessionStorage.removeItem(SAVED)
   } catch {
-    // Without storage the queue only lasts until the page is reloaded.
+    // The same when the browser allows no storage at all.
   }
 }
 
@@ -68,6 +69,7 @@ export async function deliver(message, begin) {
     change({ attempt: sent })
     const turn = await chatbotApi.send(conversation.id, {
       message: message.text, client_message_id: message.key, context: message.context,
+      ...(message.attachment && { attachment: message.attachment }),
     })
     if (started !== round) return
     change({ attempt: null }, { conversation, turn })
