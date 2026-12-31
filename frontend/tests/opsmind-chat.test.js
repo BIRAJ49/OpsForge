@@ -413,6 +413,21 @@ describe('OpsMind chat', () => {
     expect(text()).toContain('From Dec 28, 2026')
   })
 
+  it('names what it found in the project and not the guides of OpsForge', async () => {
+    const guide = { id: 'kb-1', name: 'Pod stays Pending', source_type: 'knowledge', status: 'ok', license_spdx: 'LicenseRef-Operator-Owned', source_uri: 'repo://opsforge/docs/pending-pod.md' }
+    const fixes = [{ title: 'Add memory', guidance: 'Raise the limit.', evidence_ids: ['kb-1', 'pods'] }, { title: 'Wait', guidance: 'It may pass.', evidence_ids: ['kb-1'] }]
+    const reply = evidence => answered('turn', 'Why?', 'No node has room.', { response: { answer: 'No node has room.', evidence, repair_suggestions: fixes } })
+    send.mockResolvedValueOnce(reply([guide, { id: 'pods', name: 'Pods', status: 'ok', origin: 'live' }])).mockResolvedValueOnce(reply([guide]))
+    await render()
+    await type('Why?')
+    await press()
+    expect([...container.querySelectorAll('.opsmind-fixes li')].map(node => node.textContent)).toEqual(['Add memoryRaise the limit.Based on Pods', 'WaitIt may pass.'])
+    expect(container.querySelector('.opsmind-sources').textContent).toBe('Looked at PodsPodsLive data')
+    await type('And in general?')
+    await press()
+    expect([...container.querySelectorAll('article')].at(-1).textContent).not.toMatch(/Looked at|kb-1|Pending/)
+  })
+
   it('opens the conversation list in a drawer on small screens', async () => {
     chatbotApi.list.mockResolvedValue([{ id: 'saved', title: 'Saved', project_id: 99 }])
     vi.spyOn(chatbotApi, 'messages').mockResolvedValue([answered('turn', 'Question', 'Answer.')])

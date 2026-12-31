@@ -1,12 +1,12 @@
 """Save the files of a project that was described instead of uploaded."""
 
-from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.services.described_project_service import build_described_files
 from app.services.generate_from_analysis_service import require_template
+from app.services.generated_file_service import replace_files
 from app.services.project_analyzer_service import latest_analysis
 
 
@@ -46,8 +46,4 @@ def generate_files(
         if unsupported:
             raise UnsupportedGeneratedFile("Unsupported generated file")
 
-    db.execute(delete(GeneratedFile).where(GeneratedFile.project_id == project.id))
-    files = [GeneratedFile(project_id=project.id, **file_spec) for file_spec in specs]
-    db.add_all(files)
-    db.flush()
-    return files
+    return replace_files(db, project, specs)

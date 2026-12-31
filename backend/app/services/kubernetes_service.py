@@ -12,11 +12,13 @@ from app.core.config import settings
 from app.core.logging import log_failure
 from app.core.telemetry import public_telemetry
 from app.services.ai_service import (
+    ai_deadline,
     ai_runtime_status,
     sanitize_ai_text,
     suggest_detailed_kubernetes_fix,
     suggest_kubernetes_fix,
 )
+from app.services.cluster_client import cluster_client
 from app.services.rule_based_ai_service import analyze_text
 
 
@@ -46,19 +48,19 @@ class KubernetesService:
 
     @cached_property
     def core(self):
-        return client.CoreV1Api()
+        return client.CoreV1Api(cluster_client())
 
     @cached_property
     def apps(self):
-        return client.AppsV1Api()
+        return client.AppsV1Api(cluster_client())
 
     @cached_property
     def networking(self):
-        return client.NetworkingV1Api()
+        return client.NetworkingV1Api(cluster_client())
 
     @cached_property
     def autoscaling(self):
-        return client.AutoscalingV2Api()
+        return client.AutoscalingV2Api(cluster_client())
 
     def _age(self, created_at) -> str:
         if not created_at:
@@ -545,6 +547,8 @@ class KubernetesService:
             ai_summary.update(
                 {"attempted": False, "assisted_incidents": 0, "last_error": None}
             )
+            # One limit for all pods, as the page waits for the whole list.
+            deadline = ai_deadline()
             unhealthy_statuses = {
                 "CrashLoopBackOff",
                 "ImagePullBackOff",
@@ -615,7 +619,7 @@ class KubernetesService:
                 }
                 ai_diagnostics = {}
                 ai_fix = suggest_kubernetes_fix(
-                    incident_payload, analysis, ai_diagnostics
+                    incident_payload, analysis, ai_diagnostics, deadline
                 )
                 if ai_diagnostics.get("attempted"):
                     ai_summary["attempted"] = True

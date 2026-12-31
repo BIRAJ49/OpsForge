@@ -1,4 +1,5 @@
 import { Component, startTransition, Suspense, useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ActivityBar } from './components/layout/ActivityBar'
 import { AppNav } from './components/layout/AppNav'
@@ -12,7 +13,7 @@ import { adminNavItems, navigationPath, needsAccount, userNavGroups } from './co
 import * as pages from './config/pages'
 import { usePageStart } from './hooks/usePageStart'
 import { api, unwrap } from './services/api'
-import { clearSession, endSession, startPage, storedUser } from './utils/session'
+import { clearSession, endSession, followOtherTabs, startPage, storedUser } from './utils/session'
 
 /* The shape of a workspace page, for the moment before its code has arrived. */
 function PageLoading() {
@@ -250,6 +251,8 @@ function AppShell() {
       if (!localStorage.getItem('opsforge_access_token')) return
       try {
         const current = unwrap(await api.get('/auth/me'))
+        // Whoever logged out in the meantime stays logged out.
+        if (!localStorage.getItem('opsforge_access_token')) return
         // Kept in memory only: what is stored comes from logging in or from the settings.
         setUser((known) => JSON.stringify(known) === JSON.stringify(current) ? known : current)
       } catch (error) {
@@ -262,6 +265,9 @@ function AppShell() {
     void confirmSession()
     return () => window.removeEventListener('opsforge:session-ended', forgetUser)
   }, [])
+
+  // At once, so that nothing of one account is still open when the next one logs in.
+  useEffect(() => followOtherTabs((current) => flushSync(() => setUser(current))), [])
 
   function logout() {
     void endSession()

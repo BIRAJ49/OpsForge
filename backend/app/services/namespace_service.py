@@ -8,6 +8,7 @@ from kubernetes import client
 from kubernetes.client import ApiException
 
 from app.core.config import settings
+from app.services.cluster_client import cluster_client
 
 PLATFORM_NAMESPACE = "opsforge-system"
 # deploy/k8s/projects/project-limits.yaml
@@ -321,7 +322,7 @@ def ensure_project_namespace(project) -> str:
     core, networking = _cluster_apis()
     target = project.namespace
     try:
-        _require_project_limits(client.AdmissionregistrationV1Api())
+        _require_project_limits(client.AdmissionregistrationV1Api(cluster_client()))
         namespace = _read_or_create(
             lambda: core.read_namespace(target),
             lambda body: core.create_namespace(body=body),

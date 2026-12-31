@@ -1,6 +1,8 @@
 // The server lists the model itself as missing when it gave no answer; the page already says so.
 const MODEL_MISSING = 'A configured and responsive OpsMind model'
 
+const OWN_GUIDE = 'LicenseRef-Operator-Owned'
+
 // Early answers copied "..." from the model's instructions. Those entries say nothing.
 const hasWords = text => /[\p{L}\p{N}]/u.test(text || '')
 
@@ -16,11 +18,14 @@ export function sourceName(item) {
   return item.path || item.name || item.source_type
 }
 
-export function citedNames(ids, evidence = []) {
-  return ids.map(id => {
-    const item = evidence.find(source => source.id === id)
-    return item ? sourceName(item) : id
-  })
+/** What the person is told an answer is based on. The guides of OpsForge are general advice and say nothing about
+    the project, so they are left out. The license of other people's material asks to name it. */
+export function sourcesIn(response) {
+  return (response.evidence ?? []).filter(item => item.license_spdx !== OWN_GUIDE)
+}
+
+export function citedNames(ids, sources) {
+  return sources.filter(item => ids.includes(item.id)).map(item => sourceName(item))
 }
 
 export function sourcesSummary(items) {
