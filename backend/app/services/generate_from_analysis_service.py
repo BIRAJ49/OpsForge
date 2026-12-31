@@ -33,6 +33,7 @@ from app.services.node_app_service import (
     NPM_START,
 )
 from app.services.project_analyzer_service import PLATFORM_ENV_VARS
+from app.services.setup_values import clean_folder, clean_setup
 from app.services.stack_detector_service import image_fingerprint
 from app.services.unsupported_stack_service import NOTHING_FOUND, NoTemplateError
 
@@ -322,7 +323,7 @@ def build_analysis_files(
 
 def _profile(analysis: ProjectAnalysis, options: dict) -> dict:
     known = (analysis.analysis_json or {}).get("project_profile")
-    return options.get("project_profile") or known or {}
+    return clean_setup(options.get("project_profile") or known or {})
 
 
 def _without_template(analysis: ProjectAnalysis) -> dict[str, str]:
@@ -407,10 +408,10 @@ def _components(
     frontend_profile = profile.get("frontend") or {}
     backend_profile = profile.get("backend") or {}
     enabled = _enabled_parts(analysis, profile)
-    frontend_root = _clean_root(
+    frontend_root = clean_folder(
         frontend_profile.get("root") or analysis.frontend_path or "frontend"
     )
-    backend_root = _clean_root(
+    backend_root = clean_folder(
         backend_profile.get("root") or analysis.backend_path or "."
     )
     backend = (
@@ -622,17 +623,6 @@ def image_repositories(project: Project, github_username: str | None) -> list[st
         for owner in owners
         for role in ("backend", "frontend")
     ]
-
-
-def _clean_root(value: str) -> str:
-    parts = [
-        part
-        for part in str(value).strip().replace("\\", "/").split("/")
-        if part not in {"", "."}
-    ]
-    if any(part == ".." for part in parts):
-        return "."
-    return "/".join(parts) or "."
 
 
 def _join(root: str, name: str) -> str:

@@ -186,7 +186,7 @@ def test_verifying_an_address_has_the_same_limit(client, codes):
     def verify(code):
         permissions._rate_store.clear()
         return client.post(
-            "/api/auth/verify-email", json={"email": account["email"], "code": code}
+            "/api/auth/verify-email", json={**account, "code": code}
         ).status_code
 
     assert {verify(WRONG_CODE) for _ in range(TRIES_PER_CODE)} == {400}

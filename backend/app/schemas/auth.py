@@ -25,6 +25,9 @@ class LogoutRequest(BaseModel):
 class VerifyEmailRequest(BaseModel):
     email: EmailStr
     code: str = Field(min_length=6, max_length=6)
+    # The password and name of the person who has the code.
+    password: str = Field(min_length=8, max_length=128)
+    name: str | None = Field(default=None, min_length=2, max_length=255)
 
 
 class ForgotPasswordRequest(BaseModel):

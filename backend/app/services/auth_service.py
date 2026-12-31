@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
@@ -9,7 +10,7 @@ from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
-from app.schemas.auth import RegisterRequest
+from app.schemas.auth import RegisterRequest, VerifyEmailRequest
 from app.services.email_service import (
     create_email_code,
     create_reset_code,
@@ -17,6 +18,8 @@ from app.services.email_service import (
     verify_reset_code,
 )
 from app.utils.token import generate_refresh_token
+
+RESET_CODE_INVALID = "Invalid or expired reset code"
 
 
 def _hash_token(token: str) -> str:
@@ -50,30 +53,30 @@ def end_logins(db: Session, user: User) -> None:
     )
 
 
-def register(db: Session, payload: RegisterRequest) -> User:
-    existing = db.scalar(select(User).where(User.email == payload.email.lower()))
-    if existing:
-        if existing.is_verified:
-            return existing
-        existing.name = payload.name
-        existing.password_hash = hash_password(payload.password)
-        create_email_code(db, existing)
-        return existing
-    user = User(
-        name=payload.name,
-        email=payload.email.lower(),
-        password_hash=hash_password(payload.password),
-        role=UserRole.USER,
-    )
-    db.add(user)
+def _account(db: Session, email: str) -> User | None:
+    return db.scalar(select(User).where(User.email == email.lower()))
+
+
+def register(db: Session, payload: RegisterRequest, later: Callable) -> User:
+    """Anybody can enter any address here, so nothing counts until somebody confirms it."""
+    password_hash = hash_password(payload.password)
+    user = _account(db, payload.email)
+    if user and user.is_verified:
+        create_email_code(db, None, later)
+        return user
+    if not user:
+        user = User(email=payload.email.lower(), role=UserRole.USER)
+        db.add(user)
+    user.name = payload.name
+    user.password_hash = password_hash
     db.flush()
-    create_email_code(db, user)
+    create_email_code(db, user, later)
     return user
 
 
 def login(db: Session, email: str, password: str) -> tuple[User, dict]:
-    user = db.scalar(select(User).where(User.email == email.lower()))
-    if not user or not verify_password(password, user.password_hash):
+    user = _account(db, email)
+    if not verify_password(password, user and user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="User is disabled")
@@ -108,34 +111,40 @@ def logout(db: Session, refresh_token: str) -> None:
         token.revoked = True
 
 
-def verify_email(db: Session, email: str, code: str) -> User:
-    user = db.scalar(select(User).where(User.email == email.lower()))
-    if not user or not verify_email_code(db, user, code):
+def _unverified(user: User | None) -> User | None:
+    return user if user and not user.is_verified else None
+
+
+def verify_email(db: Session, payload: VerifyEmailRequest) -> User:
+    """Somebody else may have registered this address as well, with a password of their own.
+
+    Only its owner has the code, so the password that comes with the code is the right one.
+    """
+    password_hash = hash_password(payload.password)
+    user = _unverified(_account(db, payload.email))
+    if not verify_email_code(db, user, payload.code):
         raise HTTPException(
             status_code=400, detail="Invalid or expired verification code"
         )
+    user.password_hash = password_hash
+    user.name = payload.name or user.name
     return user
 
 
-def resend_verification(db: Session, email: str) -> None:
-    user = db.scalar(select(User).where(User.email == email.lower()))
-    if user and not user.is_verified:
-        create_email_code(db, user)
+def resend_verification(db: Session, email: str, later: Callable) -> None:
+    create_email_code(db, _unverified(_account(db, email)), later)
 
 
-def forgot_password(db: Session, email: str) -> None:
-    user = db.scalar(select(User).where(User.email == email.lower()))
-    if user and user.is_active:
-        create_reset_code(db, user)
+def forgot_password(db: Session, email: str, later: Callable) -> None:
+    user = _account(db, email)
+    create_reset_code(db, user if user and user.is_active else None, later)
 
 
 def reset_password(db: Session, email: str, code: str, new_password: str) -> User:
-    user = db.scalar(select(User).where(User.email == email.lower()))
-    if not user:
-        raise HTTPException(status_code=400, detail="Invalid or expired reset code")
+    user = _account(db, email)
     reset_token = verify_reset_code(db, user, code)
     if not reset_token:
-        raise HTTPException(status_code=400, detail="Invalid or expired reset code")
+        raise HTTPException(status_code=400, detail=RESET_CODE_INVALID)
     reset_token.used = True
     user.password_hash = hash_password(new_password)
     end_logins(db, user)
@@ -143,14 +152,14 @@ def reset_password(db: Session, email: str, code: str, new_password: str) -> Use
 
 
 def verify_password_reset_code(db: Session, email: str, code: str) -> User:
-    user = db.scalar(select(User).where(User.email == email.lower()))
-    if not user or not verify_reset_code(db, user, code):
-        raise HTTPException(status_code=400, detail="Invalid or expired reset code")
+    user = _account(db, email)
+    if not verify_reset_code(db, user, code):
+        raise HTTPException(status_code=400, detail=RESET_CODE_INVALID)
     return user
 
 
 def seed_admin(db: Session) -> None:
-    admin = db.scalar(select(User).where(User.email == settings.ADMIN_EMAIL.lower()))
+    admin = _account(db, settings.ADMIN_EMAIL)
     if admin:
         admin.name = settings.ADMIN_NAME
         if admin.role != UserRole.ADMIN:
