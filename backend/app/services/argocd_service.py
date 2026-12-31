@@ -8,10 +8,12 @@ from kubernetes import client, config
 from kubernetes.client import ApiException
 
 from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.logging import log_failure
 from app.models.project import Project
+from app.services.cluster_client import cluster_client
 from app.services.namespace_service import (
     ensure_project_namespace,
     is_isolated_project,
@@ -135,7 +137,7 @@ def _load_kubernetes_config() -> bool:
 def _custom_api():
     if not _load_kubernetes_config():
         return None
-    return client.CustomObjectsApi()
+    return client.CustomObjectsApi(cluster_client())
 
 
 def _application_from_crd(data: dict) -> dict:
@@ -523,7 +525,7 @@ async def list_applications() -> dict:
     try:
         return {
             "mode": "kubernetes_crd",
-            "items": list_applications_from_kubernetes(),
+            "items": await run_in_threadpool(list_applications_from_kubernetes),
             "error": fallback_error,
         }
     except ApiException as exc:
@@ -554,7 +556,7 @@ async def status(project: Project) -> dict:
                 "mode": "argocd_api",
                 "message": "Argo CD status loaded from API",
             }
-    app = _get_application_from_kubernetes(name)
+    app = await run_in_threadpool(_get_application_from_kubernetes, name)
     if app:
         _require_owned_application(app, project)
         return {
@@ -599,6 +601,14 @@ def _require_syncable(
         )
 
 
+def _verify_isolated_target(project: Project) -> None:
+    verify_project_namespace(project)
+    api = _custom_api()
+    if not api:
+        raise HTTPException(503, GITOPS_UNAVAILABLE)
+    _ensure_isolated_app_project(api, project)
+
+
 async def sync(
     project: Project, *, require_failed: bool = False, revision: str | None = None
 ) -> dict:
@@ -607,11 +617,7 @@ async def sync(
     application = await status(project)
     _require_syncable(project, application, require_failed, revision)
     if is_isolated_project(project):
-        verify_project_namespace(project)
-        api = _custom_api()
-        if not api:
-            raise HTTPException(503, GITOPS_UNAVAILABLE)
-        _ensure_isolated_app_project(api, project)
+        await run_in_threadpool(_verify_isolated_target, project)
     # Argo CD refuses a pinned revision while auto-sync is on: it resolves the
     # tracked branch itself and reports the commit it started.
     pinned = revision is not None and not application.get("auto_sync")

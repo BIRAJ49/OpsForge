@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.services import argocd_service as argo
@@ -173,6 +174,15 @@ def _change_type(file, current, previous) -> str:
     return "modified"
 
 
+def _verify_target(project, app_name: str) -> None:
+    verify_project_namespace(project)
+    api = argo._custom_api()
+    if not api:
+        raise HTTPException(503, argo.GITOPS_UNAVAILABLE)
+    argo._ensure_isolated_app_project(api, project)
+    _require_unshared_repository(project.github_repo_url, app_name)
+
+
 async def proposal_context(project):
     """Require a settled application that alone deploys the linked repository."""
     if not is_isolated_project(project):
@@ -190,12 +200,7 @@ async def proposal_context(project):
         "helm",
     }:
         raise HTTPException(409, "Application source is not supported for changes")
-    verify_project_namespace(project)
-    api = argo._custom_api()
-    if not api:
-        raise HTTPException(503, "GitOps unavailable")
-    argo._ensure_isolated_app_project(api, project)
-    _require_unshared_repository(project.github_repo_url, app["app_name"])
+    await run_in_threadpool(_verify_target, project, app["app_name"])
     return app
 
 
