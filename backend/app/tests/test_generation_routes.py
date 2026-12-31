@@ -2,6 +2,9 @@ from unittest.mock import Mock
 
 from fastapi import HTTPException
 from app.api.routes import project_analysis
+from app.services.github_repo_analyzer_service import BRANCH_INVALID, BRANCH_NOT_FOUND
+
+IMPORT_FAILED = "GITHUB_IMPORT_FAILED"
 
 
 def create_project(client, headers):
@@ -79,9 +82,11 @@ def test_analysis_missing_and_import_failures(client, admin_token, monkeypatch):
         == 404
     )
     assert client.get(f"{base}/upload-status", headers=headers).status_code == 404
-    for failure, expected in (
-        (HTTPException(403, "internal diagnostic"), 403),
-        (RuntimeError("internal diagnostic"), 500),
+    for failure, expected, code in (
+        (HTTPException(403, "internal diagnostic"), 403, IMPORT_FAILED),
+        (RuntimeError("internal diagnostic"), 500, IMPORT_FAILED),
+        (HTTPException(404, BRANCH_NOT_FOUND), 404, "GITHUB_IMPORT_BRANCH_NOT_FOUND"),
+        (HTTPException(400, BRANCH_INVALID), 400, "GITHUB_BRANCH_INVALID"),
     ):
         monkeypatch.setattr(
             project_analysis, "clone_github_repo", Mock(side_effect=failure)
@@ -94,7 +99,7 @@ def test_analysis_missing_and_import_failures(client, admin_token, monkeypatch):
                 "github_repo_url": "https://github.com/example/project",
             },
         )
-        assert result.status_code == expected
+        assert (result.status_code, result.json()["error_code"]) == (expected, code)
         assert "internal diagnostic" not in result.text
 
 

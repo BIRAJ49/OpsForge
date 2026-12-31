@@ -79,6 +79,7 @@ const publicErrors = new Map([
   ['ANALYSIS_FAILED', 'Your files arrived, but the analysis did not finish. Try again in a moment.'],
   ['STACK_NOT_SUPPORTED', 'OpsForge has no template for this project, so there are no files to generate.'],
   ['GITHUB_IMPORT_FAILED', 'The repository could not be imported. Check its address and branch. For a private repository, connect GitHub first.'],
+  ['GITHUB_IMPORT_BRANCH_NOT_FOUND', 'This repository has no branch with that name. Check the spelling, or leave the field empty for the default branch.'],
   ['SERVICE_UNAVAILABLE', 'Service temporarily unavailable.'],
   ['UPSTREAM_FAILURE', 'An external service failed.'],
   ['UPSTREAM_TIMEOUT', 'An external service timed out.'],

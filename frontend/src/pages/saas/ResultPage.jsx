@@ -11,7 +11,7 @@ import { PanelError, PanelLoading, SkeletonText } from '../../components/ui/Pane
 import { useLoad } from '../../hooks/useLoad'
 import { api, unwrap } from '../../services/api'
 import { absoluteTime, counted, projectTypeLabel, relativeTime } from '../../utils/format'
-import { downloadProject, getProjects } from '../../utils/generator'
+import { downloadProject, draftAgain, getProjects } from '../../utils/generator'
 import { storedUser } from '../../utils/session'
 
 function savedInBrowser(id) {
@@ -188,10 +188,11 @@ function NoResult() {
 
 function PushAccess({ project }) {
   if (project.backendProjectId) return <GitHubPushLink projectId={project.backendProjectId} className="w-full" />
+  const [text, address] = storedUser() ? ['Open it in the generator', '/generate'] : ['Create an account', '/signup']
   return (
     <p className="max-w-72 text-sm text-slate-400">
       Saved in this browser only. To push the files to GitHub, generate the project from your account.{' '}
-      {!storedUser() && <Link to="/signup" state={{ from: '/generate' }} className="text-link">Create an account</Link>}
+      <Link to={address} state={{ from: '/generate' }} className="text-link" onClick={() => draftAgain(project)}>{text}</Link>
     </p>
   )
 }

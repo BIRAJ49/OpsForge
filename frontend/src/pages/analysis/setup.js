@@ -53,7 +53,21 @@ export function readSetup(form, profile) {
   return next
 }
 
-/** Everything except the workflow, which runs in the user's own repository. */
-export function recommendedFiles(options) {
-  return options.filter(({ file_type: type }) => type !== 'github_actions').map(({ file_path: path }) => path)
+/** The files that the repository has at a path of OpsForge. Older analyses only know the Dockerfiles. */
+export function filesInRepository({ existing_paths: paths = [], dockerfiles = {} }) {
+  return [...paths, ...Object.keys(dockerfiles)]
+}
+
+/** Everything except the workflow, which runs in the user's own repository, and files that would replace theirs. */
+export function recommendedFiles(options, existing) {
+  return options
+    .filter(({ file_type: type, file_path: path }) => type !== 'github_actions' && !existing.includes(path))
+    .map(({ file_path: path }) => path)
+}
+
+/** The choice after the setup changed: it stays, and only files that were not possible before are recommended. */
+export function updatedChoice(selected, options, nextOptions, existing) {
+  const known = new Set(options.map(({ file_path: path }) => path))
+  const added = new Set(recommendedFiles(nextOptions, existing).filter((path) => !known.has(path)))
+  return nextOptions.map(({ file_path: path }) => path).filter((path) => selected.includes(path) || added.has(path))
 }

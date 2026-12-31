@@ -9,11 +9,14 @@ import { api, apiErrorMessage, unwrap } from '../../services/api'
 import {
   DIFFICULTIES,
   PROJECT_TYPES,
+  clearDraft,
   fileChoice,
   generateForVisitor,
   getGuestCount,
   guestLimitReached,
   planProject,
+  readDraft,
+  saveDraft,
   saveProject,
 } from '../../utils/generator'
 
@@ -40,7 +43,12 @@ const templateDetails = {
 }
 
 const MAX_GUEST_PROJECTS = 3
-const DRAFT = 'opsforge_generator_draft'
+const emptyForm = { requirement: '', projectType: 'Kubernetes', difficulty: 'Intermediate', generationMode: 'ai' }
+
+function startForm() {
+  const known = Object.entries(readDraft()).filter(([, value]) => value)
+  return { ...emptyForm, ...Object.fromEntries(known) }
+}
 
 const modes = [
   ['ai', 'Describe it', 'OpsForge reads your description and picks the stack, files and steps.'],
@@ -73,10 +81,8 @@ function savedText(user, loading, guestRemaining) {
 
 export default function GeneratorPage({ user }) {
   const navigate = useNavigate()
-  const [projectType, setProjectType] = useState('Kubernetes')
-  const [difficulty, setDifficulty] = useState('Intermediate')
-  const [generationMode, setGenerationMode] = useState('ai')
-  const [requirement, setRequirement] = useState(() => sessionStorage.getItem(DRAFT) || '')
+  const [form, setForm] = useState(startForm)
+  const { projectType, difficulty, generationMode, requirement } = form
   const description = useRef(null)
   const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState('')
@@ -99,10 +105,11 @@ export default function GeneratorPage({ user }) {
     return () => { active = false }
   }, [user])
 
-  function describe(text) {
-    setRequirement(text)
+  function change(entered) {
+    const next = { ...form, ...entered }
+    setForm(next)
     setNotice('')
-    sessionStorage.setItem(DRAFT, text)
+    saveDraft(next)
   }
 
   /** Saves the project and its files in the account. The server saves both or nothing, so trying again is safe. */
@@ -139,7 +146,7 @@ export default function GeneratorPage({ user }) {
       const input = { projectType, difficulty, requirement, user, generationMode }
       const project = await (user ? generateForAccount(input) : generateForVisitor(input))
       saveProject(project)
-      sessionStorage.removeItem(DRAFT)
+      clearDraft()
       void navigate(`/result/${project.id}`)
     } catch (error) {
       setNotice(apiErrorMessage(error, 'The project could not be generated. Try again.'))
@@ -163,10 +170,11 @@ export default function GeneratorPage({ user }) {
       {limitReached && <GuestLimit />}
 
       <form className="ruled-panel" onSubmit={submit}>
-        <ModeChoice label="How to generate" modes={modes} value={generationMode} onChange={setGenerationMode} />
+        <ModeChoice label="How to generate" modes={modes} value={generationMode} onChange={(mode) => change({ generationMode: mode })} />
 
         <div className="grid gap-6 p-5 sm:p-6">
           {notice && <Notice tone="error">{notice}</Notice>}
+          {user && form.again && !notice && <Notice>Your description and choices are still here. Generate the project to save it in your account.</Notice>}
 
           <label className="grid gap-2">
             <span className="forge-label">{generationMode === 'template' ? 'Your stack (optional)' : 'What are you building?'}</span>
@@ -175,7 +183,7 @@ export default function GeneratorPage({ user }) {
               rows={generationMode === 'template' ? 4 : 7}
               maxLength={8000}
               value={requirement}
-              onChange={(event) => describe(event.target.value)}
+              onChange={(event) => change({ requirement: event.target.value })}
               placeholder={generationMode === 'template'
                 ? 'Django with PostgreSQL and Redis'
                 : 'A React and FastAPI dashboard with login, PostgreSQL and Redis, deployed to Kubernetes through GitHub Actions.'}
@@ -202,7 +210,7 @@ export default function GeneratorPage({ user }) {
                   <li key={example}>
                     <button
                       type="button"
-                      onClick={() => describe(example)}
+                      onClick={() => change({ requirement: example })}
                       className="w-full px-3.5 py-2.5 text-left text-sm leading-6 text-slate-300 transition-colors hover:bg-slate-950 hover:text-white"
                     >
                       {example}
@@ -222,7 +230,7 @@ export default function GeneratorPage({ user }) {
                       <button
                         key={type}
                         type="button"
-                        onClick={() => setProjectType(type)}
+                        onClick={() => change({ projectType: type })}
                         aria-pressed={active}
                         className="grid gap-0.5 rounded-md border border-slate-800 px-3.5 py-3 text-left transition-colors hover:border-slate-700"
                       >
@@ -243,7 +251,7 @@ export default function GeneratorPage({ user }) {
                     <button
                       key={level}
                       type="button"
-                      onClick={() => setDifficulty(level)}
+                      onClick={() => change({ difficulty: level })}
                       aria-pressed={difficulty === level}
                       className={`min-h-9 rounded px-3 text-left text-sm font-medium transition-colors ${difficulty === level ? 'text-white' : 'text-slate-300 hover:text-white'}`}
                     >

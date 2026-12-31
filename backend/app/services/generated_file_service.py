@@ -1,5 +1,7 @@
 """Save the generated files of a project in place of the ones it has."""
 
+from collections.abc import Collection
+
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
@@ -9,11 +11,15 @@ from app.models.project import Project
 
 
 def replace_files(
-    db: Session, project: Project, specs: list[dict[str, str]]
+    db: Session,
+    project: Project,
+    specs: list[dict[str, str]],
+    staying: Collection[str] = (),
 ) -> list[GeneratedFile]:
     """A file that is there again keeps its row, and with it the OpsMind chats about it.
 
-    Chats about a file that is gone go on as chats about the project.
+    Files at the paths in `staying` are left alone. Chats about a file that is gone go
+    on as chats about the project.
     """
     stored = select(GeneratedFile).where(GeneratedFile.project_id == project.id)
     known = {file.file_path: file for file in db.scalars(stored)}
@@ -29,6 +35,7 @@ def replace_files(
     db.flush()
 
     kept = [file.id for file in files]
+    kept += [known[path].id for path in staying if path in known]
     gone = db.scalars(
         select(GeneratedFile.id).where(
             GeneratedFile.project_id == project.id, GeneratedFile.id.not_in(kept)

@@ -85,6 +85,8 @@ EXPORTED_PAGES_RULE = "try_files $uri $uri.html $uri/ =404;"
 NGINX_SITE = "/etc/nginx/conf.d/default.conf"
 ENV_EXAMPLE = ".env.example"
 AUTOSCALER_FILE = "ingress-hpa.yaml"
+# The types of the files that start an image, and so depend on its user and port.
+STARTS_IMAGES = {"compose", "kubernetes", "helm"}
 STEP_WITH = "        with:"
 TRIVY_CONFIG = "scan:\n  scanners:\n    - vuln\n    - secret\n    - misconfig\nseverity:\n  - HIGH\n  - CRITICAL\n"
 
@@ -98,9 +100,39 @@ def generate_from_analysis(
 ) -> list[GeneratedFile]:
     options = {"generate_github_actions": False, **(options or {})}
     require_template(analysis, options)
+    staying = _staying_files(project, analysis, options, github_username)
+    options["stored_files"] = _content_to_match(project, staying)
     specs = build_analysis_files(project, analysis, options, github_username)
     specs = _ai_refine_specs(project, analysis, specs)
-    return replace_files(db, project, specs)
+    return replace_files(db, project, specs, [file.file_path for file in staying])
+
+
+def _staying_files(
+    project: Project,
+    analysis: ProjectAnalysis,
+    options: dict,
+    github_username: str | None,
+) -> list[GeneratedFile]:
+    """The files from before that nobody chose now, unless the setup has no place for them."""
+    if not options.get("keep_other_files"):
+        return []
+    setup = {"project_profile": options.get("project_profile")}
+    others = {
+        spec["file_path"]
+        for spec in build_analysis_files(project, analysis, setup, github_username)
+        if not _selected(spec, options)
+    }
+    return [file for file in project.generated_files if file.file_path in others]
+
+
+def _content_to_match(project: Project, staying: list[GeneratedFile]) -> dict[str, str]:
+    """The files that new ones have to fit, by path."""
+    files = staying
+    if any(file.file_type in STARTS_IMAGES for file in staying):
+        # They were written for the Dockerfiles from before.
+        dockerfiles = [f for f in project.generated_files if f.file_type == "docker"]
+        files = [*staying, *dockerfiles]
+    return {file.file_path: file.content for file in files}
 
 
 def regenerate_one_file(
@@ -112,18 +144,14 @@ def regenerate_one_file(
 ) -> GeneratedFile:
     # The file has to keep matching the project's other files, which stay as they are.
     stored = {item.file_path: item.content for item in project.generated_files}
-    specs = {
-        spec["file_path"]: spec
-        for spec in build_analysis_files(
-            project, analysis, {"stored_files": stored}, github_username
-        )
-    }
-    if file_path not in specs:
+    options = {"selected_file_paths": [file_path], "stored_files": stored}
+    specs = build_analysis_files(project, analysis, options, github_username)
+    if not specs:
         raise ValueError("Unsupported generated file")
     existing = next(
         (f for f in project.generated_files if f.file_path == file_path), None
     )
-    spec = _ai_refine_specs(project, analysis, [specs[file_path]])[0]
+    spec = _ai_refine_specs(project, analysis, specs)[0]
     if existing:
         for key, value in spec.items():
             setattr(existing, key, value)
@@ -466,11 +494,11 @@ def _runs_generated_image(
 ) -> bool:
     path = component.dockerfile_path
     generated = image_fingerprint(_dockerfile(component))
-    stored = options.get("stored_files")
-    if stored is None and _selected(_file("", path, "docker", ""), options):
-        return True
-    if stored and path in stored:
+    stored = options.get("stored_files") or {}
+    if path in stored:
         return image_fingerprint(stored[path]) == generated
+    if _selected(_file("", path, "docker", ""), options):
+        return True
     if recorded is None:
         return False  # The analysis is older than this check, so nothing is known.
     return recorded.get(path, generated) == generated
@@ -1340,10 +1368,8 @@ def _autoscaled(plan: _Plan, path: str, file_type: str) -> bool:
     """Whether this file with the backend's autoscaler is part of the project."""
     if not plan.backend or plan.single_replica:
         return False
-    stored = plan.options.get("stored_files")
-    if stored is not None:
-        return path in stored
-    return _selected(_file("", path, file_type, ""), plan.options)
+    stored = plan.options.get("stored_files") or {}
+    return path in stored or _selected(_file("", path, file_type, ""), plan.options)
 
 
 def _k8s_values(plan: _Plan) -> _Values:
