@@ -5,7 +5,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.permissions import get_current_user, project_for_user, request_meta
+from app.core.permissions import (
+    get_current_user,
+    project_for_user,
+    request_meta,
+    user_rate_limit,
+)
 from app.core.logging import log_failure
 from app.core.response import error_response, success_response
 from app.models.project import AppType, DeploymentType, Environment
@@ -40,9 +45,11 @@ from app.services.upload_service import cleanup_upload_path, extract_zip_upload
 from app.schemas.project import ProjectCreate
 
 router = APIRouter(prefix="/projects", tags=["project-analysis"])
+# Reading a whole code base is the most work a request can ask for.
+READS_CODE = [Depends(user_rate_limit("project-analysis", 20, 600))]
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=READS_CODE)
 def upload_project(
     request: Request,
     project_name: str = Form(...),
@@ -162,7 +169,7 @@ def upload_status(
     )
 
 
-@router.post("/import-from-github")
+@router.post("/import-from-github", dependencies=READS_CODE)
 def import_from_github(
     payload: GithubImportRequest,
     request: Request,
@@ -239,7 +246,7 @@ def import_from_github(
             cleanup_upload_path(root)
 
 
-@router.post("/{project_id}/analyze-github-repo")
+@router.post("/{project_id}/analyze-github-repo", dependencies=READS_CODE)
 def analyze_github_repo(
     project_id: int,
     payload: AnalyzeGithubRequest,
