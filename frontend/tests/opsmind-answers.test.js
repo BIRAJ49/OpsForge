@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answerBlocks, inlineParts } from '../src/features/chatbot/answerBlocks'
-import { citedNames, missingIn, sourceState, sourcesSummary, suggestionsIn } from '../src/features/chatbot/evidence'
+import { citedNames, missingIn, sourcesIn, sourceState, sourcesSummary, suggestionsIn } from '../src/features/chatbot/evidence'
 import {
   NO_CONTEXT, contextFromLink, contextHint, contextOf, contextRequest, conversationTitle, examplesFor, groupByDay,
 } from '../src/features/chatbot/chatbotContext'
@@ -48,12 +48,19 @@ describe('what an answer is based on', () => {
     expect(missingIn({})).toEqual([])
   })
 
+  it('leaves out the guides of OpsForge, but not the material of other people', () => {
+    const own = { id: 'kb-1', name: 'Pod stays Pending', source_type: 'knowledge', license_spdx: 'LicenseRef-Operator-Owned' }
+    const others = { ...own, id: 'kb-2', name: 'Helm examples', license_spdx: 'Apache-2.0' }
+    const logs = { id: 'logs', name: 'Logs' }
+    expect(sourcesIn({ evidence: [own, others, logs] })).toEqual([others, logs])
+    expect(sourcesIn({})).toEqual([])
+  })
+
   it('names the sources and says how far they can be trusted', () => {
     const file = { id: 'file', path: 'Dockerfile', status: 'ok' }
     expect(sourcesSummary([{ name: 'shop' }, file])).toBe('Looked at shop and Dockerfile')
     expect(sourcesSummary([file, file, file])).toBe('Looked at 3 sources')
-    expect(citedNames(['file', 'unknown'], [file])).toEqual(['Dockerfile', 'unknown'])
-    expect(citedNames(['file'])).toEqual(['file'])
+    expect(citedNames(['file', 'unknown'], [file, { id: 'project', name: 'shop' }])).toEqual(['Dockerfile'])
     expect(sourceState(file)).toBe('Saved in OpsForge')
     expect(sourceState({ status: 'ok', origin: 'live' })).toBe('Live data')
     expect(sourceState({ status: 'sensitive_file' })).toBe('Sensitive file')

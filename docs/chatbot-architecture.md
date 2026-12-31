@@ -108,7 +108,7 @@ flowchart LR
 - An optional collapsible context panel or drawer opened with **Ask OpsMind** from existing pages. Do not replace their normal workflow, charts, forms, or existing AI actions.
 - Project picker on standalone chat; project-scoped conversation after selection. Contextless chat can answer general knowledge questions but cannot read private files or runtime tools.
 - A clear context strip displays project, environment, selected artifact or workload, and time range. Changes of project/environment start a new scoped conversation or require explicit context change and reauthorization.
-- Show citations to source files, logs, alert and deployment records, timestamps, and knowledge documents. Labels distinguish verified observations, proposed explanations, unavailable evidence, and pending validation.
+- Show citations to source files, logs, alert and deployment records, timestamps, and reference material of other people. The guides of OpsForge itself are not listed: they are general advice and say nothing about the project. Labels distinguish verified observations, proposed explanations, unavailable evidence, and pending validation.
 - File repairs show a side-by-side diff, affected paths, risk, validation status and, later, request-approval action. Never render unsanitized HTML or automatically run code from a chat response.
 - Display loading, cancellation, timeout, provider unavailable, no integration, stale evidence, and partial-evidence states accessibly. Context should be keyboard accessible; preserve mobile usability and existing OpsForge visual language.
 
