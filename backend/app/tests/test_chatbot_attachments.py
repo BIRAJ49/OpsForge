@@ -99,7 +99,8 @@ def test_long_log_is_cut_down_to_its_errors_and_its_end(small_model):
     assert "08:00:08 connection 8 to db:5432 refused" in lines
     assert "08:00:01 connection 1 to db:5432 refused" not in lines
     assert lines[-1] == "shutting down with code 137"
-    assert len(lines[-20:]) == 20 and "left out" not in "".join(lines[-20:])
+    assert len(lines) > 20
+    assert "left out" not in "".join(lines[-20:])
     assert "\x1b" not in details["content"]
 
 

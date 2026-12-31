@@ -45,7 +45,8 @@ _NAMED_SECRET = re.compile(
     r"[\"']?\s*[:=].*"
 )
 _SENSITIVE_NAME = re.compile(
-    r"(?i)^\.env|secret|credential|kubeconfig|id_rsa|dockerconfig|\.(?:pem|key|p12|pfx)$"
+    r"(?i)(?:^\.env)|secret|credential|kubeconfig|id_rsa|dockerconfig"
+    r"|(?:\.(?:pem|key|p12|pfx)$)"
 )
 
 

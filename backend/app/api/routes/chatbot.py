@@ -255,6 +255,59 @@ def _recent_attachment(db: Session, conversation_id: str, source: str) -> dict |
     )
 
 
+def _history(db: Session, conversation_id: str) -> list[dict]:
+    """The last answered questions, oldest first."""
+    history_rows = db.scalars(
+        select(ChatTurn)
+        .where(
+            ChatTurn.conversation_id == conversation_id,
+            ChatTurn.status.in_(["completed", "degraded"]),
+        )
+        .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc())
+        .limit(3)
+    ).all()
+    return [
+        {
+            "question": redact(row.question)[:1000],
+            "answer": redact((row.response or {}).get("answer", ""))[:1500],
+        }
+        for row in reversed(history_rows)
+    ]
+
+
+def _save_answer(
+    db: Session, current_user: User, conversation_id: str, turn_id: str, result: dict
+) -> ChatTurn:
+    """Store the answer, unless access or the lease ended in the meantime."""
+    conversation = _owned(db, current_user, conversation_id)
+    conversation_scope(db, current_user, conversation)
+    if not current_user.is_active or not current_user.is_verified:
+        raise HTTPException(403, "Access revoked")
+    if conversation.active_turn_id != turn_id:
+        raise HTTPException(409, "Turn is no longer active")
+    finished = datetime.now(UTC)
+    released = db.execute(
+        update(ChatConversation)
+        .where(
+            ChatConversation.id == conversation_id,
+            ChatConversation.owner_id == current_user.id,
+            ChatConversation.active_turn_id == turn_id,
+            ChatConversation.lease_until > finished,
+        )
+        .values(active_turn_id=None, lease_until=None, updated_at=finished)
+        .execution_options(synchronize_session=False)
+    )
+    if released.rowcount != 1:
+        raise HTTPException(409, "Turn is no longer active")
+    turn = db.get(ChatTurn, turn_id)
+    if turn is None or turn.status != "running":
+        raise HTTPException(409, "Turn is no longer active")
+    turn.status = result["status"]
+    turn.response = result
+    turn.completed_at = finished
+    return turn
+
+
 @router.post(
     "/conversations/{conversation_id}/messages",
     dependencies=[
@@ -289,22 +342,7 @@ def post_message(
 
     if project is None and payload.context.source != "configuration":
         raise HTTPException(400, "Select a project for operational evidence")
-    history_rows = db.scalars(
-        select(ChatTurn)
-        .where(
-            ChatTurn.conversation_id == conversation_key,
-            ChatTurn.status.in_(["completed", "degraded"]),
-        )
-        .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc())
-        .limit(3)
-    ).all()
-    history = [
-        {
-            "question": redact(row.question)[:1000],
-            "answer": redact((row.response or {}).get("answer", ""))[:1500],
-        }
-        for row in reversed(history_rows)
-    ]
+    history = _history(db, conversation_key)
     now = datetime.now(UTC)
     turn_key = str(uuid4())
     claim = db.execute(
@@ -395,32 +433,7 @@ def post_message(
     # Recheck permissions and lease after the network call. A deleted/revoked
     # conversation or superseded lease cannot accept a late answer.
     try:
-        conversation = _owned(db, current_user, conversation_key)
-        conversation_scope(db, current_user, conversation)
-        if not current_user.is_active or not current_user.is_verified:
-            raise HTTPException(403, "Access revoked")
-        if conversation.active_turn_id != turn_key:
-            raise HTTPException(409, "Turn is no longer active")
-        finished = datetime.now(UTC)
-        released = db.execute(
-            update(ChatConversation)
-            .where(
-                ChatConversation.id == conversation_key,
-                ChatConversation.owner_id == current_user.id,
-                ChatConversation.active_turn_id == turn_key,
-                ChatConversation.lease_until > finished,
-            )
-            .values(active_turn_id=None, lease_until=None, updated_at=finished)
-            .execution_options(synchronize_session=False)
-        )
-        if released.rowcount != 1:
-            raise HTTPException(409, "Turn is no longer active")
-        turn = db.get(ChatTurn, turn_key)
-        if turn is None or turn.status != "running":
-            raise HTTPException(409, "Turn is no longer active")
-        turn.status = result["status"]
-        turn.response = result
-        turn.completed_at = finished
+        turn = _save_answer(db, current_user, conversation_key, turn_key, result)
         _audit(
             db,
             request,
