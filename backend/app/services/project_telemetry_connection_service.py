@@ -5,9 +5,10 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.models.app_alert import AppAlert
 from app.models.project import Project
 from app.models.project_telemetry import ProjectTelemetryConnection
 from app.schemas.project_telemetry import ExternalTelemetry
@@ -54,6 +55,8 @@ def revoke(db: Session, project: Project) -> None:
     connection = db.get(ProjectTelemetryConnection, project.id)
     if connection is not None:
         db.delete(connection)
+        # Its silence is wanted, so nobody gets an email about it.
+        db.execute(delete(AppAlert).where(AppAlert.project_id == project.id))
         db.flush()
 
 

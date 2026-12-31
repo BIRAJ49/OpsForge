@@ -14,7 +14,7 @@ The server derives these conditions from the existing bounded numeric report. Ze
 
 ## Manual incident review
 
-The project owner explicitly confirms **Record external incident**; the backend verifies the latest report and rejects outdated observation IDs. A repeated recording of the same report is idempotent, and a still-open or investigating incident is reused for subsequent reports of the same condition. The original recorded numeric evidence is retained; after resolving a record, a newer observation can open another. Disconnecting or rotating the reporter does not erase historical incident records. No automatic resolution or automatic incident generation occurs.
+The project owner explicitly confirms **Record external incident**; the backend verifies the latest report and rejects outdated observation IDs. A repeated recording of the same report is idempotent, and a still-open or investigating incident is reused for subsequent reports of the same condition. The original recorded numeric evidence is retained; after resolving a record, a newer observation can open another. Disconnecting or rotating the reporter does not erase historical incident records. No automatic resolution or automatic incident generation occurs. The owner can get an [email](email-alerts.md) about the same reports.
 
 - Read: GET `/api/monitoring/projects/{project_id}/external-alerts`, authorized project access only.
 - Record: POST `/api/monitoring/projects/{project_id}/external-alerts/{alert_id}/incident`, project owner only; returns 201 for newly recorded or 200 for reused incident.

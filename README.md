@@ -19,6 +19,7 @@ Generated files need review before use.
 | Run the backend, configure integrations or test the API | [Backend development](backend/README.md) |
 | Find API methods and paths | [API reference](docs/api-reference.md) |
 | Restart, scale or roll back a project's workload | [Healing actions](docs/healing-actions.md) |
+| Get an email when an app goes down | [Email alerts](docs/email-alerts.md) |
 | Scan a project's code, files or images | [Security scans](docs/security-scans.md) |
 | Understand AI assistance, dataset collection and model evaluation | [AI and datasets](docs/ai-and-dataset.md) |
 | Promote an OpsForge release | [Release and promotion procedure](docs/release-process.md) |

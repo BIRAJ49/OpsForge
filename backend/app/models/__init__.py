@@ -1,3 +1,4 @@
+from app.models.app_alert import AppAlert
 from app.models.audit_log import AuditLog
 from app.models.chatbot import ChatConversation, ChatTurn
 from app.models.deployment import Deployment
@@ -24,6 +25,7 @@ from app.models.security_scan import SecurityScan
 from app.models.user import User, UserRole
 
 __all__ = [
+    "AppAlert",
     "AuditLog",
     "ChatConversation",
     "ChatTurn",
