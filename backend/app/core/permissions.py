@@ -16,16 +16,20 @@ bearer_scheme = HTTPBearer(auto_error=False)
 _rate_store: dict[str, deque[datetime]] = defaultdict(deque)
 
 
+def _count_request(key: str, limit: int, window_seconds: int) -> None:
+    now = datetime.now(UTC)
+    bucket = _rate_store[key]
+    while bucket and bucket[0] < now - timedelta(seconds=window_seconds):
+        bucket.popleft()
+    if len(bucket) >= limit:
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    bucket.append(now)
+
+
 def rate_limit(name: str, limit: int, window_seconds: int) -> Callable:
     def dependency(request: Request) -> None:
-        key = f"{name}:{request.client.host if request.client else 'unknown'}"
-        now = datetime.now(UTC)
-        bucket = _rate_store[key]
-        while bucket and bucket[0] < now - timedelta(seconds=window_seconds):
-            bucket.popleft()
-        if len(bucket) >= limit:
-            raise HTTPException(status_code=429, detail="Rate limit exceeded")
-        bucket.append(now)
+        address = request.client.host if request.client else "unknown"
+        _count_request(f"{name}:{address}", limit, window_seconds)
 
     return dependency
 
@@ -45,6 +49,15 @@ def get_current_user(
     if not user.is_verified:
         raise HTTPException(status_code=403, detail="Email verification required")
     return user
+
+
+def user_rate_limit(name: str, limit: int, window_seconds: int) -> Callable:
+    """Limit each signed-in user, however many people share an address."""
+
+    def dependency(current_user: User = Depends(get_current_user)) -> None:
+        _count_request(f"{name}:user:{current_user.id}", limit, window_seconds)
+
+    return dependency
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
