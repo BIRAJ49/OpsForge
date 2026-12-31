@@ -6,6 +6,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
+# What belongs to a project is deleted together with it.
+WITH_THE_PROJECT = "all, delete-orphan"
+
 
 class AppType(str, enum.Enum):
     frontend = "frontend"
@@ -72,14 +75,14 @@ class Project(Base):
 
     owner = relationship("User", back_populates="projects")
     generated_files = relationship(
-        "GeneratedFile", back_populates="project", cascade="all, delete-orphan"
+        "GeneratedFile", back_populates="project", cascade=WITH_THE_PROJECT
     )
     deployments = relationship(
-        "Deployment", back_populates="project", cascade="all, delete-orphan"
+        "Deployment", back_populates="project", cascade=WITH_THE_PROJECT
     )
     uploaded_projects = relationship(
-        "UploadedProject", back_populates="project", cascade="all, delete-orphan"
+        "UploadedProject", back_populates="project", cascade=WITH_THE_PROJECT
     )
     analyses = relationship(
-        "ProjectAnalysis", back_populates="project", cascade="all, delete-orphan"
+        "ProjectAnalysis", back_populates="project", cascade=WITH_THE_PROJECT
     )
