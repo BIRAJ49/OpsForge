@@ -3,7 +3,7 @@
 import math
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
@@ -167,13 +167,12 @@ def query_expression(question):
     return " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
 
 
-def search(path: str | Path, question: str, top_k=4):
-    """Retrieve only bounded approved evidence from a read-only operator-mounted index."""
-    expression = query_expression(question)
+@contextmanager
+def _opened(path: str | Path):
+    """The read-only index and its version, with a limit on the time of a search."""
     path = Path(path).expanduser().resolve(strict=True)
     if not path.is_file():
         raise ValueError("Knowledge index is not a file")
-    top_k = max(1, min(int(top_k), MAX_RESULTS))
     with closing(
         sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=1.0)
     ) as db:
@@ -186,8 +185,16 @@ def search(path: str | Path, question: str, top_k=4):
             "index_version"
         ):
             raise ValueError("Unsupported knowledge index")
+        yield db, manifest["index_version"]
+
+
+def search(path: str | Path, question: str, top_k=4):
+    """Retrieve only bounded approved evidence from a read-only operator-mounted index."""
+    expression = query_expression(question)
+    top_k = max(1, min(int(top_k), MAX_RESULTS))
+    with _opened(path) as (db, version):
         if not expression:
-            return [], manifest["index_version"]
+            return [], version
         matches = db.execute(
             """
             SELECT c.chunk_id, c.content, c.content_sha256 AS chunk_hash, c.ordinal,
@@ -202,7 +209,25 @@ def search(path: str | Path, question: str, top_k=4):
         """,
             (expression, top_k * 6),
         ).fetchall()
-    return _select_matches(matches, top_k), manifest["index_version"]
+    return _select_matches(matches, top_k), version
+
+
+def find_document(path: str | Path, document_id: str):
+    """One approved document that is short enough to be stored in one piece."""
+    with _opened(path) as (db, version):
+        rows = db.execute(
+            """
+            SELECT c.chunk_id, c.content, c.content_sha256 AS chunk_hash, c.ordinal,
+                   d.document_id,d.title,d.domain,d.kind,d.validation,d.validation_reference,
+                   d.source_uri,d.source_revision,d.license_spdx,d.content_sha256 AS document_hash,
+                   d.notice_hash, 0.0 AS score
+              FROM documents d
+              JOIN chunks c ON c.document_id=d.document_id
+             WHERE d.document_id = ? LIMIT 2
+        """,
+            (document_id,),
+        ).fetchall()
+    return (_select_matches(rows, 1) if len(rows) == 1 else []), version
 
 
 def _validate_match(row):
