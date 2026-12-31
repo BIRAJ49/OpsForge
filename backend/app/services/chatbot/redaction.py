@@ -11,21 +11,30 @@ from app.services.secret_scanner_service import (
 
 REDACTED = "[REDACTED]"
 _BEARER = re.compile(r"(?i)\b(?:Bearer|Basic)\s+[^\s,;\"']+")
-_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
-_PEM = re.compile(
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"
-)
-_UNTERMINATED_PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*")
+# The first group reads each word once, so a long one cannot be tried from every position.
+_JWT = re.compile(r"(?<![\w-])(?>[\w-]*?\beyJ[\w-]+)\.[\w-]+\.[\w-]+\b", re.ASCII)
+_PEM_START = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+_PEM_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
 _SECRET_STRUCTURE = re.compile(
-    r"(?im)(?:^\s*|[,{]\s*)['\"]?(?:kind['\"]?\s*:\s*['\"]?Secret\b|stringData\s*:|"
+    r"(?im)(?:^[^\S\n]*|[,{]\s*)['\"]?(?:kind['\"]?\s*:\s*['\"]?Secret\b|stringData\s*:|"
     r"(?:[\w.-]*(?:password|secret|token|private[_-]?key|api[_-]?key))\s*:\s*[|>])"
 )
 
 
+def _redact_private_keys(value: str) -> str:
+    """Remove every private key. One without an end reaches to the end of the text."""
+    parts = []
+    position = 0
+    while start := _PEM_START.search(value, position):
+        parts += [value[position : start.start()], REDACTED]
+        end = _PEM_END.search(value, start.end())
+        position = end.end() if end else len(value)
+    return "".join([*parts, value[position:]])
+
+
 def redact(value: str) -> str:
     """Best-effort defense; arbitrary secrets cannot be perfectly detected."""
-    value = _PEM.sub(REDACTED, value)
-    value = _UNTERMINATED_PEM.sub(REDACTED, value)
+    value = _redact_private_keys(value)
     for pattern in HIGH_CONFIDENCE_PATTERNS:
         value = pattern.sub(REDACTED, value)
     value = _BEARER.sub(REDACTED, value)
@@ -35,8 +44,6 @@ def redact(value: str) -> str:
     return value
 
 
-_PEM_START = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
-_PEM_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
 _KEY_BODY = re.compile(r"\s*[A-Za-z0-9+/=]+\s*")
 
 # Values that only have a name in front of them, not a recognizable form.
