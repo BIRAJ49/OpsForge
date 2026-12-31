@@ -82,16 +82,39 @@ def _enable_limits(monkeypatch):
             "limits.memory": "2Gi",
             "requests.storage": "1Gi",
             "persistentvolumeclaims": "1",
+            "limits.ephemeral-storage": "1Gi",
         },
     )
     monkeypatch.setattr(
         namespace_service.settings,
         "PROJECT_CONTAINER_LIMITS",
         {
-            "default": {"cpu": "500m", "memory": "256Mi"},
-            "defaultRequest": {"cpu": "100m", "memory": "128Mi"},
+            "default": {
+                "cpu": "500m",
+                "memory": "256Mi",
+                "ephemeral-storage": "256Mi",
+            },
+            "defaultRequest": {
+                "cpu": "100m",
+                "memory": "128Mi",
+                "ephemeral-storage": "64Mi",
+            },
         },
     )
+    admission = Mock()
+    admission.read_validating_admission_policy.return_value = {
+        "spec": {"failurePolicy": "Fail"}
+    }
+    admission.read_validating_admission_policy_binding.return_value = {
+        "spec": {
+            "policyName": namespace_service.PROJECT_LIMITS_POLICY,
+            "validationActions": ["Deny"],
+        }
+    }
+    monkeypatch.setattr(
+        namespace_service.client, "AdmissionregistrationV1Api", lambda: admission
+    )
+    return admission
 
 
 def test_provisioning_requires_operator_approval_and_limits(monkeypatch):

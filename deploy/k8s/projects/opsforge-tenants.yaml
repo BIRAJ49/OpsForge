@@ -1,6 +1,8 @@
 # User applications that OpsForge registers in Argo CD. They may deploy only
 # namespaced workload resources into the user-app namespaces, never
-# cluster-scoped resources such as Namespaces, ClusterRoles or CRDs.
+# cluster-scoped resources such as Namespaces, ClusterRoles or CRDs. They share
+# these namespaces, so none of them has hosts of its own and Ingress is left out.
+# A project with its own namespace may use one, see project-limits.yaml.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -39,8 +41,6 @@ spec:
       kind: Job
     - group: batch
       kind: CronJob
-    - group: networking.k8s.io
-      kind: Ingress
     - group: autoscaling
       kind: HorizontalPodAutoscaler
     - group: policy
