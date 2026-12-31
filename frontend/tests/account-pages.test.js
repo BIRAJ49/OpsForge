@@ -186,7 +186,7 @@ describe('account pages', () => {
 
     it('sends people to GitHub', async () => {
       get.mockResolvedValue(response({ status: 'not_configured' }))
-      vi.spyOn(api, 'post').mockRejectedValueOnce(refused('SERVICE_UNAVAILABLE', 503)).mockResolvedValue(response({ auth_url: 'https://github.com/login/oauth/authorize?x=1' }))
+      const start = vi.spyOn(api, 'post').mockRejectedValueOnce(refused('SERVICE_UNAVAILABLE', 503)).mockResolvedValue(response({ auth_url: 'https://github.com/login/oauth/authorize?x=1' }))
       await open()
       expect(page.find('h2').textContent).toBe('Not connected')
       expect(page.control('Disconnect')).toBeUndefined()
@@ -194,6 +194,8 @@ describe('account pages', () => {
       expect(notice()).toBe('Service temporarily unavailable.')
       await page.press('Connect GitHub')
       expect(assign).toHaveBeenCalledWith('https://github.com/login/oauth/authorize?x=1')
+      // Without this, the browser drops the cookie when the API has another address.
+      expect(start).toHaveBeenLastCalledWith('/integrations/github/oauth/start', null, { withCredentials: true })
       expect(notice()).toBeUndefined()
       expect(sessionStorage).toHaveLength(0)
     })
