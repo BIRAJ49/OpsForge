@@ -49,6 +49,28 @@ ANALYSIS_COLUMNS = (
     "security_warnings",
 )
 NODE_BACKENDS = ("Express", "NestJS")
+# The generated files set these themselves, and neither of them is a secret.
+PLATFORM_ENV_VARS = {"PORT", "NODE_ENV"}
+# What only some apps need, so that the others have a profile without it.
+FRONTEND_RUNTIME_KEYS = (
+    "server_env",
+    "install_with_source",
+    "system_packages",
+    "port_default",
+)
+BACKEND_RUNTIME_KEYS = (
+    "dependency_files",
+    "python_version",
+    "database_url_scheme",
+    "lockfile",
+    "java_version",
+    "go_version",
+    "build_command",
+    "install_with_source",
+    "system_packages",
+    "port_default",
+    "asset_folders",
+)
 
 
 def analyze_project_path(
@@ -70,7 +92,9 @@ def analyze_project_path(
     profile = build_project_profile(detection)
     ai_diagnostics: dict = {}
     ai_profile = suggest_project_profile(detection, profile, ai_diagnostics)
-    detection["project_profile"] = ai_profile or {**profile, "ai_assisted": False}
+    detection["project_profile"] = _only_with_template(
+        ai_profile or {**profile, "ai_assisted": False}, detection["without_template"]
+    )
     detection["project_profile_ai"] = ai_diagnostics
     recs = build_recommendations(detection)
     data = {**detection, **recs}
@@ -86,6 +110,15 @@ def analyze_project_path(
     db.add(analysis)
     db.flush()
     return analysis
+
+
+def _only_with_template(profile: dict, without_template: dict[str, str]) -> dict:
+    """Keep the AI from adding a part that no files can be generated for."""
+    parts = {
+        part: {**(profile.get(part) or {}), "enabled": False}
+        for part in without_template
+    }
+    return {**profile, **parts}
 
 
 def _scan_file(
@@ -152,6 +185,7 @@ def build_project_profile(analysis: dict) -> dict:
             *(analysis.get("code_env_vars") or []),
         }
         - set(frontend_runtime.get("build_env") or [])
+        - PLATFORM_ENV_VARS
     )
     return {
         "project_type": analysis.get("detected_project_type", "unknown"),
@@ -172,7 +206,7 @@ def _frontend_profile(analysis: dict, runtime: dict) -> dict:
     build_commands = analysis.get("build_commands") or {}
     start_commands = analysis.get("start_commands") or {}
     ports = analysis.get("detected_ports") or {}
-    return {
+    frontend = {
         "enabled": enabled,
         "framework": _first_match(
             stack, ["React", "Next.js", "Vue", "Angular", "Vite", "Frontend"]
@@ -190,10 +224,15 @@ def _frontend_profile(analysis: dict, runtime: dict) -> dict:
         "start_command": start_commands.get("frontend", "nginx -g 'daemon off;'")
         if enabled
         else "",
-        "output_dir": _frontend_output_dir(stack),
+        "output_dir": runtime.get("output_dir") or _frontend_output_dir(stack),
         "build_env": runtime.get("build_env") or [],
         "port": int(ports.get("frontend") or 80),
     }
+    return {**frontend, **_picked(runtime, FRONTEND_RUNTIME_KEYS)}
+
+
+def _picked(runtime: dict, keys: tuple[str, ...]) -> dict:
+    return {key: runtime[key] for key in keys if key in runtime}
 
 
 def _frontend_output_dir(stack: list[str]) -> str:
@@ -238,17 +277,7 @@ def _backend_profile(analysis: dict) -> dict:
         "port": int(ports.get("backend") or ports.get("detected") or 8000),
         "health_path": "/health",
     }
-    for key in (
-        "dependency_files",
-        "python_version",
-        "database_url_scheme",
-        "lockfile",
-        "java_version",
-        "go_version",
-    ):
-        if key in runtime:
-            backend[key] = runtime[key]
-    return backend
+    return {**backend, **_picked(runtime, BACKEND_RUNTIME_KEYS)}
 
 
 def _first_match(values: list[str], candidates: list[str]) -> str | None:
@@ -326,6 +355,8 @@ def _profile_confidence(analysis: dict) -> str:
 
 
 def _profile_notes(analysis: dict) -> list[str]:
+    if analysis.get("without_template"):
+        return []  # The missing template says more than these general notes.
     notes = []
     if analysis.get("frontend_path") is None and analysis.get("backend_path") is None:
         notes.append("Neither a frontend nor a backend root was confidently detected.")

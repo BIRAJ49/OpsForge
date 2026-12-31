@@ -225,6 +225,7 @@ def test_postgres_compose_and_example_env_use_an_external_password():
     project = Project(name="orchard-inventory", environment=Environment.dev)
     analysis = ProjectAnalysis(
         detected_stack=["Express"],
+        backend_path=".",
         detected_databases=["PostgreSQL"],
         detected_env_vars={"DATABASE_URL": "********"},
         security_warnings=[],

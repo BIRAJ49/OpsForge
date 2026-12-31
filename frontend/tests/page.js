@@ -6,8 +6,8 @@ import { afterEach, beforeEach, expect, vi } from 'vitest'
 export const response = (data) => ({ data: { data } })
 
 /** An answer of the server that says no, with the public code of the error. */
-export function refused(code, status = 400) {
-  return Object.assign(new Error('private diagnostic'), { response: { status, data: { error_code: code } } })
+export function refused(code, status = 400, message = undefined) {
+  return Object.assign(new Error('private diagnostic'), { response: { status, data: { error_code: code, message } } })
 }
 
 export const unreachable = () => new Error('private diagnostic')

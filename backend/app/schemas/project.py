@@ -1,8 +1,21 @@
 from datetime import datetime
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.project import AppType, DeploymentType, Environment
+
+Template = Literal[
+    "Docker",
+    "Kubernetes",
+    "CI/CD",
+    "Terraform",
+    "AWS Deployment",
+    "Monitoring",
+    "Self-Healing DevOps",
+]
+Depth = Literal["Beginner", "Intermediate", "Advanced"]
+USUAL_DEPTH: Depth = "Intermediate"
 
 
 class ProjectCreate(BaseModel):
@@ -16,6 +29,14 @@ class ProjectCreate(BaseModel):
     security_scan_enabled: bool = True
     ai_assistant_enabled: bool = True
     auto_healing_enabled: bool = False
+    template: Template | None = None
+    depth: Depth | None = None
+
+    @model_validator(mode="after")
+    def template_has_a_depth(self) -> Self:
+        if self.template and not self.depth:
+            self.depth = USUAL_DEPTH
+        return self
 
 
 class ProjectUpdate(BaseModel):

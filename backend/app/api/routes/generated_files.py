@@ -30,58 +30,70 @@ from app.services.pdf_service import Block, build_pdf
 router = APIRouter(tags=["generated-files"])
 
 
-def _tools_for(project: Project) -> list[str]:
-    base = ["Docker", "GitHub Actions", "README"]
-    if project.deployment_type.value in {"kubernetes", "helm", "gitops"}:
-        base.extend(["Kubernetes", "Helm", "Argo CD"])
-    if project.deployment_type.value == "docker":
-        base.append("Docker Compose")
-    if project.security_scan_enabled:
-        base.append("Trivy")
+TOOLS = {
+    "Dockerfile": "Docker",
+    "docker-compose.yml": "Docker Compose",
+    ".github/": "GitHub Actions",
+    "README.md": "README",
+    "k8s/": "Kubernetes",
+    "helm/": "Helm",
+    "argocd/": "Argo CD",
+    "terraform/": "Terraform",
+    "security/": "Trivy",
+}
+CLUSTER_FOLDERS = ("k8s/", "helm/")
+
+
+def _tools_for(project: Project, paths: list[str]) -> list[str]:
+    tools = included(paths, TOOLS)
     if project.monitoring_enabled:
-        base.append("Monitoring")
+        tools.append("Monitoring")
     if project.auto_healing_enabled:
-        base.append("Self-Healing Rules")
-    return list(dict.fromkeys(base))
+        tools.append("Self-Healing Rules")
+    return tools
+
+
+def _steps_for(paths: list[str]) -> list[str]:
+    steps = [
+        "Review generated application and infrastructure files.",
+        "Configure required secrets and environment values.",
+        "Push generated files to the source repository.",
+    ]
+    if any(path.startswith(".github/") for path in paths):
+        steps.append("Run CI/CD to build and publish the container image.")
+    if any(path.startswith(CLUSTER_FOLDERS) for path in paths):
+        steps.append("Deploy through Kubernetes or GitOps and verify health signals.")
+    return steps
 
 
 def _result_for(project: Project, files: list[GeneratedFile]) -> dict:
     title = project.name.replace("-", " ").title()
+    contents = {file.file_path or file.file_name: file.content for file in files}
+    paths = list(contents)
     return {
         "project": {
             "id": project.id,
             "name": project.name,
             "title": title,
             "project_type": project.deployment_type.value,
-            "difficulty": "Intermediate",
+            "difficulty": project.depth,
             "created_at": project.created_at,
         },
         "title": title,
         "projectType": project.deployment_type.value.title(),
-        "difficulty": "Intermediate",
+        "difficulty": project.depth,
         "requirement": project.description
         or "Generated from OpsForge project settings.",
         "overview": project.description
         or f"A production-style DevOps project for {project.name}.",
-        "features": included([file.file_path or file.file_name for file in files]),
-        "architecture": "The project separates application runtime, infrastructure manifests, CI/CD automation, GitOps deployment state, and operational documentation.",
-        "tools": _tools_for(project),
-        "steps": [
-            "Review generated application and infrastructure files.",
-            "Configure required secrets and environment values.",
-            "Push generated files to the source repository.",
-            "Run CI/CD to build and publish the container image.",
-            "Deploy through Kubernetes or GitOps and verify health signals.",
-        ],
+        "features": included(paths),
+        "architecture": "The application code, the files that run it and the files that deploy it are kept apart, so each can change on its own.",
+        "tools": _tools_for(project, paths),
+        "steps": _steps_for(paths),
         "folderStructure": sorted(
-            {
-                file.file_path.split("/")[0] + "/"
-                if "/" in file.file_path
-                else file.file_path
-                for file in files
-            }
+            {path.split("/")[0] + "/" if "/" in path else path for path in paths}
         ),
-        "files": {file.file_path or file.file_name: file.content for file in files},
+        "files": contents,
     }
 
 

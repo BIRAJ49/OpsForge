@@ -9,6 +9,7 @@ import { api, apiErrorMessage, unwrap } from '../../services/api'
 import {
   DIFFICULTIES,
   PROJECT_TYPES,
+  fileChoice,
   generateForVisitor,
   getGuestCount,
   guestLimitReached,
@@ -104,7 +105,7 @@ export default function GeneratorPage({ user }) {
     sessionStorage.setItem(DRAFT, text)
   }
 
-  /** Saves the project in the account. Its files are made and kept on the server. */
+  /** Saves the project and its files in the account. The server saves both or nothing, so trying again is safe. */
   async function generateForAccount(input) {
     const project = planProject(input)
     const created = await api.post('/projects', {
@@ -118,10 +119,9 @@ export default function GeneratorPage({ user }) {
       security_scan_enabled: true,
       ai_assistant_enabled: project.projectType === SELF_HEALING,
       auto_healing_enabled: project.projectType === SELF_HEALING,
+      ...fileChoice(project),
     })
-    const backendProjectId = unwrap(created).id
-    await api.post(`/projects/${backendProjectId}/generate`)
-    return { ...project, backendProjectId }
+    return { ...project, backendProjectId: unwrap(created).id }
   }
 
   async function submit(event) {

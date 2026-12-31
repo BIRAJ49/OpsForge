@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 import yaml
@@ -10,6 +11,8 @@ from app.services.described_project_service import (
     read_stack,
     visitor_project,
 )
+from app.services.unsupported_stack_service import NoTemplateError
+from app.tests.test_chatbot_foundation import token_for
 
 GENERATE = "/api/guest/generate"
 WORKFLOW = ".github/workflows/ci-cd.yml"
@@ -43,6 +46,13 @@ def _files(project: Project, paths: list[str] | None = None) -> dict[str, str]:
         ("NestJS and Angular", ["NestJS", "Angular"]),
         ("A Spring service with a database", ["Java", "PostgreSQL"]),
         ("A Next.js landing page", ["Next.js"]),
+        ("A Next.js shop with an API and Postgres", ["Next.js", "PostgreSQL"]),
+        ("A Next.js site with a Python backend", ["FastAPI", "Next.js"]),
+        ("A React page with a PHP API and MySQL", ["React"]),
+        ("A Next.js page next to our PHP API and MySQL", ["Next.js"]),
+        ("Django instead of our old PHP site", ["Django"]),
+        ("An API for example.net", ["FastAPI"]),
+        ("Tips against rust in old cars", ["FastAPI"]),
         ("A dashboard for my bakery", ["React"]),
         ("A place to share recipes", ["FastAPI"]),
         ("Python service with SQLite", ["FastAPI", "SQLite"]),
@@ -60,8 +70,10 @@ def test_uses_the_saved_stack_when_the_description_names_none():
 
 def test_says_what_was_assumed_and_what_is_missing():
     assert "names no backend framework" in read_stack("A recipe site api").notes[0]
-    assert "no template for PHP" in read_stack("A Laravel shop").notes[0]
-    assert any("output: 'export'" in note for note in read_stack("Next.js").notes)
+    mixed = read_stack("A React page with a Laravel API").notes
+    assert mixed[0] == "OpsForge has no template for PHP yet."
+    assert not any("backend/" in note for note in mixed)
+    assert any("`start`" in note for note in read_stack("Next.js").notes)
     assert any("outputPath" in note for note in read_stack("Angular").notes)
 
 
@@ -80,8 +92,49 @@ def test_dockerfiles_fit_the_described_stack():
     java = _files(_project("A Spring Boot API"))
     assert "RUN mvn -B package -DskipTests" in java["backend/Dockerfile"]
     pages = _files(_project("A Next.js landing page"))
-    assert "/app/out " in pages["frontend/Dockerfile"]
+    assert "EXPOSE 3000" in pages["frontend/Dockerfile"]
+    assert '"npm start"' in pages["frontend/Dockerfile"]
     assert "backend/Dockerfile" not in pages
+
+
+@pytest.mark.parametrize(
+    ("description", "name"),
+    [
+        ("A PHP website with MySQL", "PHP"),
+        ("Rails shop", "Ruby"),
+        ("An ASP.NET API", ".NET"),
+        ("A .NET dashboard", ".NET"),
+        ("A Rust web app", "Rust"),
+        ("A Nuxt site", "Nuxt"),
+    ],
+)
+def test_an_unknown_stack_gets_no_files_of_another_one(client, description, name):
+    with pytest.raises(NoTemplateError, match=f"no template for {re.escape(name)} yet"):
+        read_stack(description)
+    refused = client.post(GENERATE, json={"name": "Shop", "description": description})
+    assert refused.status_code == 409
+    assert refused.json()["error_code"] == "STACK_NOT_SUPPORTED"
+    assert "such as React, Next.js" in refused.json()["message"]
+    usage = client.get("/api/guest/usage").json()["data"]
+    assert usage["count"] == 0
+
+
+def test_an_account_gets_no_project_without_files(client):
+    headers = token_for(client, "php-owner@example.com")
+    refused = client.post(
+        "/api/projects",
+        headers=headers,
+        json={
+            "name": "shop",
+            "description": "A PHP shop",
+            "app_type": "fullstack",
+            "deployment_type": "gitops",
+            "environment": "dev",
+            "depth": "Beginner",
+        },
+    )
+    assert refused.json()["error_code"] == "STACK_NOT_SUPPORTED"
+    assert client.get("/api/projects", headers=headers).json()["data"] == []
 
 
 def test_accounts_get_every_file_but_a_workflow_only_when_asked():

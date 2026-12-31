@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -8,12 +9,14 @@ HIGH_CONFIDENCE_PATTERNS = [
     re.compile(r"gh[pousr]_\w{20,}", re.ASCII),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
 ]
+# Both patterns start at a fixed word instead of the name before it, so that the time
+# grows only with the length of a line.
 SECRET_ASSIGNMENT = re.compile(
-    r"""(?i)(?:^|[^\w.])["']?([\w.-]*?(?:secret|secret_?key|password|passwd|api_?key|access_?key|private_?key|token)\d*)["']?"""
+    r"""(?i)(?:secret|secret_?key|password|passwd|api_?key|access_?key|private_?key|token)\d*["']?"""
     r"""\s*[:=]\s*(?:(?P<quote>["'])(?P<quoted>[^"'\n]+)(?P=quote)|(?P<bare>[^"'\s,;#)]+))"""
 )
 CREDENTIAL_URL = re.compile(
-    r"""(?i)\b[a-z][a-z0-9+.-]*://[^\s:/@'"]+:(?P<value>[^\s@'"/]+)@"""
+    r"""(?i)(?<=[a-z0-9+.-])://[^\s:/@'"]+:(?P<value>[^\s@'"/]+)@"""
 )
 SENSITIVE_FILE_NAMES = {
     ".env",
@@ -107,22 +110,29 @@ def _is_sensitive_file(path: Path) -> bool:
     return path.name.lower() in SENSITIVE_FILE_NAMES or path.suffix == ".pem"
 
 
+@lru_cache(maxsize=256)
+def _file_rules(file_path: str) -> tuple[bool, bool]:
+    """Whether named values in this file count as secrets, and whether it is configuration."""
+    path = Path(file_path)
+    suffix = path.suffix.lower()
+    checks_names = not (
+        _is_test_file(path) or suffix in DOC_SUFFIXES or path.name in LOCKFILE_NAMES
+    )
+    is_config = suffix in CONFIG_SUFFIXES or path.name.lower().startswith(".env")
+    return checks_names, is_config
+
+
 def line_has_secret(line: str, file_path: str = "") -> bool:
+    if not line:
+        return False
     if any(pattern.search(line) for pattern in HIGH_CONFIDENCE_PATTERNS):
         return True
-    path = Path(file_path)
-    if (
-        _is_test_file(path)
-        or path.suffix.lower() in DOC_SUFFIXES
-        or path.name in LOCKFILE_NAMES
-    ):
+    checks_names, is_config = _file_rules(file_path)
+    if not checks_names:
         return False
     for match in CREDENTIAL_URL.finditer(line):
         if not is_placeholder_value(match["value"], min_length=1):
             return True
-    is_config = path.suffix.lower() in CONFIG_SUFFIXES or path.name.lower().startswith(
-        ".env"
-    )
     for match in SECRET_ASSIGNMENT.finditer(line):
         if match["quote"]:
             value = match["quoted"]
