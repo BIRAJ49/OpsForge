@@ -42,6 +42,7 @@ from app.core.exceptions import register_exception_handlers, unexpected_error
 from app.core.logging import configure_logging, request_id, log_failure
 from app.core.response import error_response, success_response
 from app.models import *  # noqa: F403
+from app.services.app_alert_service import watching_apps
 from app.services.auth_service import seed_admin
 
 logger = logging.getLogger(__name__)
@@ -82,7 +83,8 @@ async def lifespan(app: FastAPI):
             seed_admin(db)
             db.commit()
         try:
-            yield
+            async with watching_apps():
+                yield
         finally:
             engine.dispose()
     except Exception as exc:

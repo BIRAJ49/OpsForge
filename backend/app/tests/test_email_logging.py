@@ -1,5 +1,7 @@
 from app.core import email
 
+CONTENT = email.EmailContent("Subject", "Text", "<p>Text</p>")
+
 
 def test_delivery_failure_keeps_codes_private(monkeypatch, caplog, capsys):
     monkeypatch.setattr(email.settings, "EMAIL_PROVIDER", "resend")
@@ -38,9 +40,21 @@ def test_resend_provider_error_and_success(monkeypatch, caplog):
     post = MagicMock()
     monkeypatch.setattr(email.httpx, "post", post)
     monkeypatch.setattr(email.settings, "RESEND_API_KEY", "test")
-    assert email._send_resend_email("person@example.com", "verification", "123456")
+    assert email._send_resend_email("person@example.com", "verification", CONTENT)
+    assert post.call_args.kwargs["json"]["subject"] == "Subject"
+    assert post.call_args.kwargs["json"]["html"] == "<p>Text</p>"
     post.side_effect = httpx.ConnectError("private diagnostic")
-    assert not email._send_resend_email(
-        "person@example.com", "password-reset", "123456"
-    )
+    assert not email._send_resend_email("person@example.com", "password-reset", CONTENT)
     assert "private diagnostic" not in caplog.text
+
+
+def test_a_server_without_a_mail_account_sends_nothing(monkeypatch):
+    assert not email.email_available()
+    assert not email.send_email("person@example.com", "app-alert", CONTENT)
+    monkeypatch.setattr(email.settings, "EMAIL_PROVIDER", "resend")
+    assert not email.email_available()
+    assert not email.send_email("person@example.com", "app-alert", CONTENT)
+    monkeypatch.setattr(email.settings, "EMAIL_PROVIDER", "smtp")
+    assert not email.email_available()
+    monkeypatch.setattr(email.settings, "SMTP_HOST", "mail.example.com")
+    assert email.email_available()

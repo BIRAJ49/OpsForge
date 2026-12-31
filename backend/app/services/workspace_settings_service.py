@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.email import email_available
 from app.models.integration import Integration
 from app.models.user import User
 from app.schemas.user import UserOut
@@ -37,6 +38,7 @@ def view(db: Session, user: User) -> dict:
     return {
         "profile": UserOut.model_validate(user).model_dump(mode="json"),
         "preferences": preferences(db, user).model_dump(mode="json"),
+        "email_alerts": user.email_alerts,
         "github_connected": bool(
             github and github.secret_value and github.status == "configured"
         ),
@@ -48,6 +50,7 @@ def view(db: Session, user: User) -> dict:
             "managed_kubernetes": settings.KUBERNETES_MODE != "mock",
             "opsmind_configured": settings.CHATBOT_ENABLED and model_configured(),
             "generation_ai_enabled": settings.AI_ENABLED,
+            "email_configured": email_available(),
         },
     }
 
@@ -62,4 +65,6 @@ def update(db: Session, user: User, payload: WorkspaceSettingsUpdate) -> None:
     row.config = payload.preferences.model_dump(mode="json")
     row.status = "configured"
     user.name = payload.name
+    if payload.email_alerts is not None:
+        user.email_alerts = payload.email_alerts
     db.flush()

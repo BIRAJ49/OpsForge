@@ -21,5 +21,7 @@ apps are not touched. Admin accounts cannot be deleted this way.
 
 Platform Kubernetes, Argo CD and AI credentials are operator-managed, not exposed
 in personal settings. The page links to project monitoring, infrastructure,
-OpsMind and incident history. Unsupported notification delivery is identified
-rather than presenting switches that do not send notifications.
+OpsMind and incident history.
+
+One switch turns the [emails about apps](email-alerts.md) on and off. It is only shown
+when this server can send email; otherwise the page says that it cannot.
