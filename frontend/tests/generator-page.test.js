@@ -114,8 +114,32 @@ describe('generator page', () => {
       await page.submit()
       expect(post.mock.calls[0]).toEqual(['/projects', expect.objectContaining({ environment: 'staging', app_type: 'fullstack', security_scan_enabled: true })])
       expect(post.mock.calls[0][1].name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
-      expect(post.mock.calls[1]).toEqual(['/projects/9/generate'])
+      expect(post.mock.calls[0][1]).toMatchObject({ template: null, depth: 'Intermediate' })
+      expect(post).toHaveBeenCalledTimes(1)
       expect(getProjects()[0].backendProjectId).toBe(9)
+      expect(result()).toBe('Saved')
+    })
+
+    it('sends the chosen template and depth', async () => {
+      await open(user)
+      await page.click(starting('Start from a template'))
+      await page.click(starting('Docker'))
+      await page.click(starting('Beginner'))
+      await page.press('Generate from template')
+      expect(post.mock.calls).toEqual([['/projects', expect.objectContaining({ template: 'Docker', depth: 'Beginner' })]])
+      expect(getProjects()[0]).toMatchObject({ backendProjectId: 9, projectType: 'Docker', difficulty: 'Beginner' })
+    })
+
+    it('sends the same single request again after a failure', async () => {
+      post.mockRejectedValueOnce(refused('INTERNAL_SERVER_ERROR', 500))
+      await open(user)
+      await page.type('textarea', 'A shop')
+      await page.submit()
+      expect(page.find('[role="alert"]')).not.toBeNull()
+      expect(getProjects()).toEqual([])
+      await page.submit()
+      expect(post.mock.calls.map(([path]) => path)).toEqual(['/projects', '/projects'])
+      expect(getProjects()).toHaveLength(1)
       expect(result()).toBe('Saved')
     })
 

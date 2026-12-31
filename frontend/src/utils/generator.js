@@ -205,14 +205,18 @@ export function planProject({ projectType, difficulty, requirement, user, genera
   }
 }
 
+/** Which files were chosen, as the server wants to know it. Without a template the description decides. */
+export function fileChoice({ generationMode, projectType, difficulty }) {
+  return { template: generationMode === 'template' ? projectType : null, depth: difficulty }
+}
+
 /** The project of a visitor, with the files that the server made for it. */
 export async function generateForVisitor(input) {
   const project = planProject(input)
   const made = unwrap(await api.post('/guest/generate', {
     name: project.title,
     description: input.requirement,
-    template: input.generationMode === 'template' ? input.projectType : null,
-    depth: project.difficulty,
+    ...fileChoice(project),
   }, { headers: { 'X-Guest-Id': getGuestId() } }))
   incrementGuestCount()
   return { ...project, files: made.files, features: made.features, tools: made.tools }
@@ -233,7 +237,8 @@ function planDocument(project) {
     { style: 'title', text: title },
     ...paragraphs(requirement),
     { style: 'text', text: `Type: ${projectType}` },
-    { style: 'text', text: `Depth: ${difficulty}` },
+    // Projects from before the choice was saved have none.
+    ...paragraphs(difficulty && `Depth: ${difficulty}`),
     ...chapter('Features', features.map((text) => ({ style: 'text', text, mark: '•' }))),
     ...chapter('Architecture', paragraphs(architecture)),
     ...chapter('Tools', paragraphs(tools.join(', '))),

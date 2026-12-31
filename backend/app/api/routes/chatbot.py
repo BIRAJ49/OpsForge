@@ -26,6 +26,14 @@ from app.services.chatbot.tools.external import collect_external
 from app.services.chatbot.tools.ci import resolve_ci_access
 
 router = APIRouter(tags=["OpsMind"])
+TURN_ENDED = "Turn is no longer active"
+MESSAGE_ERRORS = {
+    400: {"description": "The question needs a project"},
+    403: {"description": "The account may no longer use OpsMind"},
+    404: {"description": "The conversation or a selected record does not exist"},
+    409: {"description": "Another question is running, or this one was already sent"},
+    503: {"description": "OpsMind could not answer"},
+}
 
 
 def _enabled():
@@ -319,7 +327,7 @@ def _save_answer(
     if not current_user.is_active or not current_user.is_verified:
         raise HTTPException(403, "Access revoked")
     if conversation.active_turn_id != turn_id:
-        raise HTTPException(409, "Turn is no longer active")
+        raise HTTPException(409, TURN_ENDED)
     finished = datetime.now(UTC)
     released = db.execute(
         update(ChatConversation)
@@ -333,10 +341,10 @@ def _save_answer(
         .execution_options(synchronize_session=False)
     )
     if released.rowcount != 1:
-        raise HTTPException(409, "Turn is no longer active")
+        raise HTTPException(409, TURN_ENDED)
     turn = db.get(ChatTurn, turn_id)
     if turn is None or turn.status != "running":
-        raise HTTPException(409, "Turn is no longer active")
+        raise HTTPException(409, TURN_ENDED)
     turn.status = result["status"]
     turn.response = result
     turn.completed_at = finished
@@ -349,6 +357,7 @@ def _save_answer(
         Depends(_enabled),
         Depends(rate_limit("chatbot-turn", 15, 60)),
     ],
+    responses=MESSAGE_ERRORS,
 )
 def post_message(
     conversation_id: UUID,

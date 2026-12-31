@@ -275,15 +275,13 @@ def build_described_files(
     selected_file_paths: list[str] | None = None,
     everything: bool = False,
 ) -> list[dict[str, str]]:
-    """The files for a project of an account, or only the selected ones.
-
-    A workflow would run in the person's repository, so it needs to be asked for.
-    """
-    words = f"{project.description or ''}\n{project.stack or ''}"
-    options: dict = {"generate_github_actions": everything or _has(ANY_WORKFLOW, words)}
+    """The files for a project of an account, or only the selected ones."""
+    options: dict = {} if everything else _account_options(project)
     if selected_file_paths is not None:
         options = {"selected_file_paths": selected_file_paths}
-    stack = read_stack(project.description or "", project.stack or "")
+    # The stack of a project with a choice was only guessed from the same description.
+    known_stack = "" if project.depth else project.stack or ""
+    stack = read_stack(project.description or "", known_stack)
     return _build(project, stack, options, github_username)
 
 
@@ -301,11 +299,35 @@ def _requested(words: str, depth: str) -> dict[str, bool]:
     }
 
 
-def included(paths: list[str]) -> list[str]:
+def _chosen(description: str, template: str | None, depth: str) -> dict[str, bool]:
+    """The files of a template, or those that the description asks for."""
+    options = _requested(
+        description if template is None else TEMPLATES[template], depth
+    )
+    if template == "Terraform":
+        options |= dict.fromkeys(
+            ("generate_docker", "generate_compose", "generate_env"), False
+        )
+    return options
+
+
+def _account_options(project: Project) -> dict[str, bool]:
+    """What was chosen for the project. Without a choice that is everything.
+
+    A workflow would run in the person's repository, so it needs to be asked for.
+    """
+    description = project.description or ""
+    if project.depth:
+        return _chosen(description, project.template, project.depth)
+    words = f"{description}\n{project.stack or ''}"
+    return {"generate_github_actions": _has(ANY_WORKFLOW, words)}
+
+
+def included(paths: list[str], texts: dict[str, str] = CONTENTS) -> list[str]:
     """What the files contain, for the result page."""
     return [
         text
-        for start, text in CONTENTS.items()
+        for start, text in texts.items()
         if any(path.startswith(start) or f"/{start}" in path for path in paths)
     ]
 
@@ -314,13 +336,7 @@ def visitor_project(name: str, description: str, template: str | None, depth: st
     """The requested files for somebody without an account. Nothing is saved."""
     project = Project(name=name, description=description, environment=Environment.dev)
     stack = read_stack(description)
-    words = description if template is None else TEMPLATES[template]
-    options = _requested(words, depth)
-    if template == "Terraform":
-        options |= dict.fromkeys(
-            ("generate_docker", "generate_compose", "generate_env"), False
-        )
-    files = _build(project, stack, options, VISITOR_OWNER)
+    files = _build(project, stack, _chosen(description, template, depth), VISITOR_OWNER)
     contents = {file["file_path"]: file["content"] for file in files}
     return {
         "files": contents,

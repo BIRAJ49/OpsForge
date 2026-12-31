@@ -45,6 +45,13 @@ describe('the generated project', () => {
     expect(page.all('.section-nav [aria-pressed="true"]').map((node) => node.textContent)).toEqual(['README'])
   })
 
+  it('shows no depth when none was chosen', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(response({ ...plan, difficulty: null }))
+    await open()
+    expect(page.find('header dl').textContent).toContain('TypeGitOps')
+    expect(page.find('header dl').textContent).not.toContain('Depth')
+  })
+
   it('copies one file, all of them or the README', async () => {
     vi.useFakeTimers()
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
