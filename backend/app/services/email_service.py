@@ -1,5 +1,10 @@
-"""Codes that are sent by email: one to verify an address, one to reset a password."""
+"""Codes that are sent by email: one to verify an address, one to reset a password.
 
+Every answer takes as long without an account as with one, so that nobody can find out who
+has an account. That is why the email itself is sent `later`, after the answer.
+"""
+
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
@@ -20,9 +25,17 @@ TRIES_PER_CODE = 8
 
 
 def _send_code(
-    db: Session, user: User, model: type[EmailedCode], purpose: str
-) -> str | None:
+    db: Session,
+    user: User | None,
+    model: type[EmailedCode],
+    purpose: str,
+    later: Callable,
+) -> None:
     """Send a new code, or nothing when this account got enough of them already."""
+    code = generate_code()
+    code_hash = hash_password(code)
+    if user is None:
+        return
     now = datetime.now(UTC)
     recent = db.scalar(
         select(func.count(model.id)).where(
@@ -30,32 +43,28 @@ def _send_code(
         )
     )
     if recent >= CODES_PER_HOUR:
-        return None
-    code = generate_code()
-    db.add(
-        model(
-            user_id=user.id,
-            code_hash=hash_password(code),
-            expires_at=now + CODE_LIFETIME,
-        )
-    )
-    emit_email_code(user.email, purpose, code)
-    return code
+        return
+    db.add(model(user_id=user.id, code_hash=code_hash, expires_at=now + CODE_LIFETIME))
+    later(emit_email_code, user.email, purpose, code)
 
 
 def _newest_code(
-    db: Session, user: User, model: type[EmailedCode], code: str
+    db: Session, user: User | None, model: type[EmailedCode], code: str
 ) -> EmailedCode | None:
     """The code that was sent last, if this is it. A new code replaces the ones before."""
-    token = db.scalar(
+    token = user and db.scalar(
         select(model).where(model.user_id == user.id).order_by(model.id.desc()).limit(1)
     )
-    if not token:
-        return None
+    code_hash = token.code_hash if token and _count_try(db, model, token.id) else None
+    return token if verify_password(code, code_hash) else None
+
+
+def _count_try(db: Session, model: type[EmailedCode], token_id: int) -> bool:
+    """Whether this code can still be tried. If so, that was one of its tries."""
     counted = db.execute(
         update(model)
         .where(
-            model.id == token.id,
+            model.id == token_id,
             model.used.is_(False),
             model.expires_at > datetime.now(UTC),
             model.attempts < TRIES_PER_CODE,
@@ -65,16 +74,14 @@ def _newest_code(
     )
     # Saved before the answer, because a wrong code undoes everything else.
     db.commit()
-    if not counted.rowcount or not verify_password(code, token.code_hash):
-        return None
-    return token
+    return bool(counted.rowcount)
 
 
-def create_email_code(db: Session, user: User) -> str | None:
-    return _send_code(db, user, EmailToken, "verification")
+def create_email_code(db: Session, user: User | None, later: Callable) -> None:
+    _send_code(db, user, EmailToken, "verification", later)
 
 
-def verify_email_code(db: Session, user: User, code: str) -> bool:
+def verify_email_code(db: Session, user: User | None, code: str) -> bool:
     token = _newest_code(db, user, EmailToken, code)
     if not token:
         return False
@@ -83,9 +90,11 @@ def verify_email_code(db: Session, user: User, code: str) -> bool:
     return True
 
 
-def create_reset_code(db: Session, user: User) -> str | None:
-    return _send_code(db, user, PasswordResetToken, "password-reset")
+def create_reset_code(db: Session, user: User | None, later: Callable) -> None:
+    _send_code(db, user, PasswordResetToken, "password-reset", later)
 
 
-def verify_reset_code(db: Session, user: User, code: str) -> PasswordResetToken | None:
+def verify_reset_code(
+    db: Session, user: User | None, code: str
+) -> PasswordResetToken | None:
     return _newest_code(db, user, PasswordResetToken, code)

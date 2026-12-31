@@ -204,9 +204,11 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
     setStep('verify')
   }
 
+  /** Somebody else may have entered this address too, so the password goes along with the code. */
   async function verifyEmail({ code }) {
-    await api.post('/auth/verify-email', { email, code })
-    await enterDirectly({ email, password: account.password }, 'Email verified. You can log in now.')
+    const { name, password } = account
+    await api.post('/auth/verify-email', { email, code, password, name })
+    await enterDirectly({ email, password }, 'Email verified. You can log in now.')
   }
 
   async function requestReset(entered) {

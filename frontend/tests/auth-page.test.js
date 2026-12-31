@@ -73,7 +73,7 @@ describe('sign-in pages', () => {
       post.mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(session))
       await enter({ code: '12 34-56' })
       expect(post.mock.calls.slice(1)).toEqual([
-        ['/auth/verify-email', { email, code: '123456' }], ['/auth/login', { email, password }],
+        ['/auth/verify-email', { email, code: '123456', password }], ['/auth/login', { email, password }],
       ])
       expect(page.address()).toBe('/dashboard')
     })
@@ -110,6 +110,7 @@ describe('sign-in pages', () => {
       expect(problem()).toBe('This code is wrong or has expired. Use the one from the newest email.')
       post.mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(session))
       await enter({ code: '123456' })
+      expect(post.mock.calls.at(-2)).toEqual(['/auth/verify-email', { email, code: '123456', password, name: 'Test Operator' }])
       expect(page.address()).toBe('/dashboard')
     })
 

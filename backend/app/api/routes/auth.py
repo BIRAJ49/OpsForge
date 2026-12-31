@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -22,8 +22,13 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", dependencies=[Depends(rate_limit("register", 10, 3600))])
-def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
-    user = auth_service.register(db, payload)
+def register(
+    payload: RegisterRequest,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    user = auth_service.register(db, payload, background.add_task)
     ip, ua = request_meta(request)
     record_audit(
         db,
@@ -97,7 +102,7 @@ def logout(
 def verify_email(
     payload: VerifyEmailRequest, request: Request, db: Session = Depends(get_db)
 ):
-    user = auth_service.verify_email(db, payload.email, payload.code)
+    user = auth_service.verify_email(db, payload)
     ip, ua = request_meta(request)
     record_audit(
         db,
@@ -116,8 +121,12 @@ def verify_email(
     "/resend-verification-code",
     dependencies=[Depends(rate_limit("resend-verification", 5, 900))],
 )
-def resend_verification(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
-    auth_service.resend_verification(db, payload.email)
+def resend_verification(
+    payload: ForgotPasswordRequest,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    auth_service.resend_verification(db, payload.email, background.add_task)
     db.commit()
     return success_response(
         "If the email exists and is unverified, a new code was sent"
@@ -128,9 +137,12 @@ def resend_verification(payload: ForgotPasswordRequest, db: Session = Depends(ge
     "/forgot-password", dependencies=[Depends(rate_limit("forgot-password", 5, 900))]
 )
 def forgot_password(
-    payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)
+    payload: ForgotPasswordRequest,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
 ):
-    auth_service.forgot_password(db, payload.email)
+    auth_service.forgot_password(db, payload.email, background.add_task)
     ip, ua = request_meta(request)
     record_audit(
         db,
