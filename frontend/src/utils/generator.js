@@ -28,6 +28,7 @@ const TOOLS_BY_TYPE = {
 const PROJECTS_KEY = 'opsforge_generated_projects'
 const GUEST_COUNT_KEY = 'opsforge_guest_generation_count'
 const GUEST_ID_KEY = 'opsforge_guest_id'
+const DRAFT_KEY = 'opsforge_generator_draft'
 
 let fallbackIdCounter = 0
 
@@ -104,6 +105,33 @@ export function projectsForUser(user) {
     if (!user) return project.owner === 'guest'
     return project.owner === user.email
   })
+}
+
+/** What was entered on the generator page and is not generated yet, for as long as this tab is open. */
+export function readDraft() {
+  const text = sessionStorage.getItem(DRAFT_KEY)
+  try {
+    return { ...JSON.parse(text) }
+  } catch {
+    // Before the other choices were kept, a draft was only the text.
+    return { requirement: text }
+  }
+}
+
+export function saveDraft(draft) {
+  sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+}
+
+export function clearDraft() {
+  sessionStorage.removeItem(DRAFT_KEY)
+}
+
+const withoutText = (projectType) => `Generated from the ${projectType} template.`
+
+/** Enters a project of this browser on the generator page again, to generate it in an account. */
+export function draftAgain({ requirement, projectType, difficulty, generationMode }) {
+  const text = requirement === withoutText(projectType) ? '' : requirement
+  saveDraft({ requirement: text, projectType, difficulty, generationMode, again: true })
 }
 
 /** Words as a title. Names such as FastAPI keep their capital letters. */
@@ -192,7 +220,7 @@ export function planProject({ projectType, difficulty, requirement, user, genera
     projectType: blueprint.projectType,
     difficulty: blueprint.difficulty,
     generationMode,
-    requirement: requirement || `Generated from the ${blueprint.projectType} template.`,
+    requirement: requirement || withoutText(blueprint.projectType),
     architecture: 'The application code, the files that run it and the files that deploy it are kept apart, so each can change on its own.',
     tools: blueprint.tools,
     steps: [

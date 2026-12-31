@@ -80,6 +80,25 @@ describe('generator page', () => {
       expect(sessionStorage).toHaveLength(0)
     })
 
+    it('keeps the template and the depth as well', async () => {
+      await open()
+      await page.click(starting('Start from a template'))
+      await page.click(starting('Terraform'))
+      await page.click(starting('Beginner'))
+      await page.show(createElement('p'), '/login')
+      await open()
+      expect(page.texts('[aria-pressed="true"]').map((text) => text.split('An EC2')[0].trim())).toEqual([
+        expect.stringContaining('Start from a template'), 'Terraform', 'Beginner',
+      ])
+      expect(page.find('textarea').value).toBe('')
+    })
+
+    it('still reads a draft that is only text', async () => {
+      sessionStorage.setItem('opsforge_generator_draft', 'A shop with Redis')
+      await open()
+      expect(page.find('textarea').value).toBe('A shop with Redis')
+    })
+
     it('stops after three projects and says how to go on', async () => {
       stored.set('opsforge_guest_generation_count', '3')
       await open()

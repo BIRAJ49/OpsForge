@@ -38,7 +38,12 @@ def test_registration_email_verification_login_refresh(client, monkeypatch):
     assert blocked_login.status_code == 403
 
     verify = client.post(
-        "/api/auth/verify-email", json={"email": "dev@example.com", "code": "123456"}
+        "/api/auth/verify-email",
+        json={
+            "email": "dev@example.com",
+            "code": "123456",
+            "password": "-".join(["new", "password", "123"]),
+        },
     )
     assert verify.status_code == 200
 

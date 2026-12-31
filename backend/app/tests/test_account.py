@@ -1,5 +1,7 @@
 """Changing the own password and deleting the own account."""
 
+from unittest.mock import Mock
+
 import pytest
 from sqlalchemy import event, select
 
@@ -69,8 +71,10 @@ def test_reset_by_email_ends_every_login(client, member):
     user_id, credentials = member
     before = _login(client, credentials)
     with SessionLocal() as db:
-        code = create_reset_code(db, db.get(User, user_id))
+        send = Mock()
+        create_reset_code(db, db.get(User, user_id), send)
         db.commit()
+    code = send.call_args.args[-1]
     wrong = "".join(str(9 - int(digit)) for digit in code)
     payload = {"email": EMAIL, "code": wrong, "new_password": NEW}
 
