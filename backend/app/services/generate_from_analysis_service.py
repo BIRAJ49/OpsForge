@@ -31,7 +31,10 @@ GUIDE_PATHS = ("README.md", "DEPLOYMENT.md")
 DEFAULT_PYTHON_VERSION = "3.12"
 NODE_PACKAGE_MANAGERS = {"npm", "pnpm", "yarn"}
 SERVER_DATABASES = {"PostgreSQL", "MySQL", "MongoDB"}
-TRIVY_ACTION = "aquasecurity/trivy-action@0.28.0"
+# A tag can be moved or removed, as 0.28.0 was. This commit is version 0.36.0.
+TRIVY_ACTION = (
+    "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0"
+)
 FRONTEND_COMPOSE_PORT = 5173
 FRONTEND_SERVICE_PORT = 80
 # Without root, nginx cannot listen on port 80 in every cluster.

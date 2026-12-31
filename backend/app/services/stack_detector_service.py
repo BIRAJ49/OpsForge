@@ -154,8 +154,8 @@ GO_MAIN_FUNCTION = re.compile(r"^func main\(\)", re.M)
 GO_LISTEN = re.compile(r"""["'`](?:0\.0\.0\.0)?:(\d{4,5})["'`]""")
 PREFERRED_GO_COMMANDS = ("server", "api", "web", "app", "main")
 SERVER_PORT = re.compile(
-    r"^\s*server\.port\s*[=:]\s*(?:\$\{\w+:)?(\d{2,5})"
-    r"|^server:\s*\n(?:[ \t]+.*\n)*?[ \t]+port:\s*(?:\$\{\w+:)?(\d{2,5})",
+    r"^[ \t]*server\.port\s*[=:]\s*(?:\$\{\w+:)?(\d{2,5})"
+    r"|^server:[ \t\r]*\n(?:[ \t\r].*\n|\n)*?[ \t]+port:\s*(?:\$\{\w+:)?(\d{2,5})",
     re.M,
 )
 # Folder prefix, required file suffixes (empty for any), and the DevOps file it counts as.
@@ -905,7 +905,7 @@ def _django_settings_notes(rel: str, text: str) -> list[str]:
         notes.append(
             f"SECRET_KEY is hard-coded in {rel}; move it to an environment variable and rotate it."
         )
-    hosts = re.search(r"^ALLOWED_HOSTS\s*=\s*\[(.*?)\]", text, re.M | re.S)
+    hosts = re.search(r"^ALLOWED_HOSTS\s*=\s*\[([^\[\]]*)\]", text, re.M)
     if hosts and not re.search(r"\*|os\.|env", hosts.group(1)):
         notes.append(
             f"ALLOWED_HOSTS is a fixed list in {rel}; add your Ingress host or read it from the environment."
@@ -914,7 +914,7 @@ def _django_settings_notes(rel: str, text: str) -> list[str]:
 
 
 def _cors_notes(rel: str, text: str) -> list[str]:
-    origins = re.search(r"allow_origins\s*=\s*\[(.*?)\]", text, re.S)
+    origins = re.search(r"allow_origins\s*=\s*\[([^\[\]]*)\]", text)
     values = re.findall(r"""["']([^"']+)["']""", origins.group(1)) if origins else []
     if values and "*" not in values:
         return [

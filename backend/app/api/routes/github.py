@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -6,6 +8,7 @@ from app.core.database import get_db
 from app.core.permissions import get_current_user, project_for_user, request_meta
 from app.core.response import error_response, success_response
 from app.models.generated_file import GeneratedFile
+from app.models.project import Project
 from app.schemas.project import GitHubPushRequest
 from app.services import github_service
 from app.services.audit_service import record_audit
@@ -16,6 +19,27 @@ from app.services.integration_service import get_user_config_value, get_user_sec
 
 router = APIRouter(tags=["github-ghcr"])
 WORKFLOW_PATH = ".github/workflows/ci-cd.yml"
+PUSH_RUNNING = "Another push is running"
+
+
+async def _hold_project(db: Session, project: Project) -> None:
+    """Reserve the project until this request ends.
+
+    These routes wait for GitHub while they hold it, so they never also wait for the
+    database: the server could not go on with the request that has to finish first. The
+    lock leaves room for new rows of the project, such as a deployment started meanwhile.
+    """
+    free = (
+        select(Project.id)
+        .where(Project.id == project.id)
+        .with_for_update(skip_locked=True, key_share=True)
+    )
+    for _ in range(5):
+        if db.scalar(free):
+            db.refresh(project)
+            return
+        await asyncio.sleep(0.2)
+    raise HTTPException(409, PUSH_RUNNING)
 
 
 def _is_legacy_workflow(content: str) -> bool:
@@ -50,7 +74,7 @@ async def create_repo(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
-    db.refresh(project, with_for_update=True)
+    await _hold_project(db, project)
     project.github_repo_url, _ = github_service.project_repository(db, project)
     github_username = get_user_config_value(db, "github", current_user, "login")
     result = await github_service.create_repo(
@@ -145,7 +169,7 @@ async def push_files(
     token = get_user_secret(db, "github", current_user)
     if not token:
         raise HTTPException(409, github_service.GITHUB_CONNECT_MESSAGE)
-    db.refresh(project, with_for_update=True)
+    await _hold_project(db, project)
     files = list(
         db.scalars(select(GeneratedFile).where(GeneratedFile.project_id == project.id))
     )
@@ -194,6 +218,7 @@ async def create_gitops_repo(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    await _hold_project(db, project)
     github_username = get_user_config_value(db, "github", current_user, "login")
     result = await github_service.create_gitops_repo(
         get_user_secret(db, "github", current_user), github_username
