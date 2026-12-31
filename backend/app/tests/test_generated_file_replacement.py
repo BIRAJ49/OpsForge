@@ -1,8 +1,12 @@
 """Writing the files of a project again keeps what belongs to them."""
 
+import re
+from unittest.mock import Mock
+
 import pytest
 from sqlalchemy import select
 
+from app.api.routes import generated_files, project_analysis
 from app.core.database import SessionLocal
 from app.models.chatbot import ChatConversation
 from app.models.generated_file import GeneratedFile
@@ -157,3 +161,29 @@ def test_files_without_a_place_in_the_setup_go(client, owner):
 
     stored = _stored(client, owner, project)
     assert stored.keys() == (first.keys() - old) | added.keys()
+
+
+def test_files_that_stay_name_the_owner_of_the_new_repository(
+    client, owner, monkeypatch
+):
+    """They were made before anybody knew that it belongs to an organization."""
+    login = Mock(return_value="Alice")
+    monkeypatch.setattr(generated_files, "get_user_config_value", login)
+    monkeypatch.setattr(project_analysis, "get_user_config_value", login)
+    project, address = _uploaded(client, owner)
+    _generate(client, owner, address)
+    assert _owners(project) == {"alice"}
+    with SessionLocal() as db:
+        db.get(Project, project).github_repo_url = "https://github.com/Octo-Team/shop"
+        db.commit()
+
+    _generate(client, owner, address, {"selected_file_paths": [WORKFLOW]})
+
+    assert _owners(project) == {"octo-team"}
+
+
+def _owners(project):
+    query = select(GeneratedFile.content).where(GeneratedFile.project_id == project)
+    with SessionLocal() as db:
+        text = "\n".join(db.scalars(query))
+    return set(re.findall(r"ghcr\\?\.io/([\w-]+)/shop-", text))

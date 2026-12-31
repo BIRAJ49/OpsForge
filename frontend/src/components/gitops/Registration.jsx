@@ -32,7 +32,7 @@ export function Registration({ project, status, onRegister }) {
   }
   return (
     <Panel title="Not registered yet" action={<Button icon={Plus} onClick={onRegister}>Register application</Button>}>
-      Once it is registered, Argo CD deploys the folder {deploymentFolder(project)} of {repositoryName(repository)} and keeps the cluster in line with it. The repository has to be public.
+      Once it is registered, Argo CD deploys the folder {deploymentFolder(project)} of {repositoryName(repository)} from the branch {status.target_revision} and keeps the cluster in line with it. The repository has to be public.
     </Panel>
   )
 }

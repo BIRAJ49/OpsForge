@@ -2,10 +2,13 @@
 
 from unittest.mock import Mock
 
+import jwt
 import pytest
 from sqlalchemy import event, select
 
+from app.core.config import settings
 from app.core.database import SessionLocal, engine
+from app.core.security import create_access_token, decode_token, password_mark
 from app.models.audit_log import AuditLog
 from app.models.deployment import Deployment
 from app.models.integration import Integration
@@ -49,6 +52,12 @@ def _refresh(client, tokens):
     return client.post(REFRESH, json=payload).status_code
 
 
+def _reads(client, tokens):
+    """The answer to a page that needs a login, without renewing it."""
+    headers = _bearer(tokens["access_token"])
+    return client.get("/api/users/me", headers=headers).status_code
+
+
 def test_new_password_ends_other_logins(client, member):
     _, credentials = member
     other, here = _login(client, credentials), _login(client, credentials)
@@ -61,8 +70,9 @@ def test_new_password_ends_other_logins(client, member):
     changed = response.json()["data"]
     assert changed["user"]["email"] == EMAIL
 
-    found = [_refresh(client, tokens) for tokens in (other, here, changed)]
-    assert found == [401, 401, 200]
+    logins = (other, here, changed)
+    assert [_reads(client, tokens) for tokens in logins] == [401, 401, 200]
+    assert [_refresh(client, tokens) for tokens in logins] == [401, 401, 200]
     assert client.post(LOGIN, json=credentials).status_code == 401
     assert _login(client, {"email": EMAIL, "password": NEW})
 
@@ -79,14 +89,29 @@ def test_reset_by_email_ends_every_login(client, member):
     payload = {"email": EMAIL, "code": wrong, "new_password": NEW}
 
     assert client.post(RESET, json=payload).status_code == 400
+    assert _reads(client, before) == 200
     still_valid = client.post(
         REFRESH, json={"refresh_token": before["refresh_token"]}
     ).json()["data"]
     assert client.post(RESET, json=payload | {"code": code}).status_code == 200
 
+    assert _reads(client, still_valid) == 401
     assert _refresh(client, still_valid) == 401
     assert client.post(LOGIN, json=credentials).status_code == 401
     assert _refresh(client, _login(client, {"email": EMAIL, "password": NEW})) == 200
+
+
+def test_a_login_only_counts_for_the_password_it_was_made_with(client, member):
+    user_id, _ = member
+    with SessionLocal() as db:
+        payload = decode_token(create_access_token(db.get(User, user_id)))
+    other = payload | {"password": password_mark("another")}
+    unknown = {name: payload[name] for name in payload if name != "password"}
+    found = [
+        _reads(client, {"access_token": jwt.encode(claims, settings.JWT_SECRET_KEY)})
+        for claims in (payload, other, unknown)
+    ]
+    assert found == [200, 401, 401]
 
 
 def test_wrong_password_changes_nothing(client, member):

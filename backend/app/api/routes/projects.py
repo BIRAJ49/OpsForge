@@ -5,6 +5,7 @@ from app.core.database import get_db
 from app.core.permissions import get_current_user, project_for_user, request_meta
 from app.core.response import success_response
 from app.schemas.project import ProjectCreate, ProjectOut, ProjectUpdate
+from app.services.argocd_service import require_unregistered
 from app.services.audit_service import record_audit
 from app.services.generator_service import generate_files
 from app.services.integration_service import get_user_config_value
@@ -103,7 +104,10 @@ def patch(
     )
 
 
-@router.delete("/{project_id}")
+@router.delete(
+    "/{project_id}",
+    responses={409: {"description": "The application is still registered"}},
+)
 def delete(
     project_id: int,
     request: Request,
@@ -111,6 +115,7 @@ def delete(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    require_unregistered(db, project)
     db.delete(project)
     ip, ua = request_meta(request)
     record_audit(

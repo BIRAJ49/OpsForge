@@ -187,7 +187,7 @@ async def push_files(
 
     github_username = get_user_config_value(db, "github", current_user, "login")
     _upgrade_legacy_workflow(project, files, github_username)
-    name_owner(project, files, repo_url)
+    name_owner(project, files, repo_url, github_username)
     result = await github_service.push_files(
         repo_url,
         files,

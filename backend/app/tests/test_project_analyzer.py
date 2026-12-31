@@ -32,7 +32,7 @@ def _verified_user_token(client, email="analyzer@example.com"):
         )
         db.add(user)
         db.flush()
-        token = create_access_token(str(user.id), user.role.value)
+        token = create_access_token(user)
         db.commit()
         return token
 

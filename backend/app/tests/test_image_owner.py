@@ -39,7 +39,8 @@ def _text(project: Project, login: str | None = None) -> str:
         (None, None, UNKNOWN_OWNER),
         ("https://example.com/team/shop", None, UNKNOWN_OWNER),
         (REPOSITORY, None, "octo-team"),
-        (REPOSITORY, "Alice", "alice"),
+        (REPOSITORY, "Alice", "octo-team"),
+        (None, "Alice", "alice"),
     ],
 )
 def test_files_never_name_the_account_of_the_server(repo_url, login, owner):
@@ -52,7 +53,7 @@ def test_an_image_can_be_proposed_for_every_name_in_the_files():
     def owners(project: Project, login: str | None) -> list[str]:
         return [path.split("/")[1] for path in image_repositories(project, login)[::2]]
 
-    assert owners(_project(REPOSITORY), "Alice") == ["alice", "octo-team"]
+    assert owners(_project(REPOSITORY), "Alice") == ["octo-team", "alice"]
     assert owners(_project(REPOSITORY), "octo-team") == ["octo-team"]
     assert owners(_project(), "Alice") == ["alice"]
     assert owners(_project(), None) == []
@@ -62,12 +63,22 @@ def test_an_unreadable_address_changes_nothing():
     project = _project()
     image = f"image: ghcr.io/{UNKNOWN_OWNER}/shop-backend:latest"
     file = SimpleNamespace(content=image)
-    name_owner(project, [file], "https://example.com/team/shop")
+    name_owner(project, [file], "https://example.com/team/shop", "Alice")
     assert file.content == image
 
 
-@pytest.mark.parametrize("saved_owner", [UNKNOWN_OWNER, settings.GHCR_USERNAME])
-def test_a_push_fills_in_the_owner_of_the_repository(client, monkeypatch, saved_owner):
+@pytest.mark.parametrize(
+    ("saved_owner", "login"),
+    [
+        (UNKNOWN_OWNER, None),
+        (settings.GHCR_USERNAME, None),
+        # Made before anybody knew that the repository belongs to an organization.
+        ("alice", "Alice"),
+    ],
+)
+def test_a_push_fills_in_the_owner_of_the_repository(
+    client, monkeypatch, saved_owner, login
+):
     headers = token_for(client, "image-owner@example.com")
     created = client.post(
         "/api/projects",
@@ -93,6 +104,7 @@ def test_a_push_fills_in_the_owner_of_the_repository(client, monkeypatch, saved_
         return {"status": "configured", "repo_url": repo_url}
 
     monkeypatch.setattr(github, "get_user_secret", lambda *args: "test")
+    monkeypatch.setattr(github, "get_user_config_value", lambda *args: login)
     monkeypatch.setattr(github.github_service, "push_files", push)
 
     answer = client.post(
