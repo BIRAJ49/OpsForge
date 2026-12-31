@@ -22,7 +22,8 @@ describe('account pages', () => {
     const settings = (changes) => ({
       profile: user, preferences: { workspace_name: 'My workspace', default_environment: 'dev', default_aws_region: 'us-east-1' },
       github_connected: true, github_oauth_available: true,
-      services: { managed_kubernetes: true, opsmind_configured: false, generation_ai_enabled: true },
+      services: { managed_kubernetes: true, opsmind_configured: false, generation_ai_enabled: true, email_configured: false },
+      email_alerts: true,
       ...changes,
     })
     const open = (onProfileUpdated = vi.fn()) => page.show(createElement(Settings, { onProfileUpdated }))
@@ -46,6 +47,29 @@ describe('account pages', () => {
       expect(JSON.parse(stored.get('opsforge_user')).name).toBe('New Name')
       await page.press('Dismiss')
       expect(notice()).toBeUndefined()
+    })
+
+    it('turn the emails about apps off and on again', async () => {
+      const services = { ...settings().services, email_configured: true }
+      get.mockResolvedValue(response(settings({ services })))
+      const put = vi.spyOn(api, 'put').mockImplementation(async (_, payload) => response(settings({ services, email_alerts: payload.email_alerts })))
+      await open()
+      const choice = page.find('[name="email_alerts"]')
+      expect(choice.closest('label').textContent).toContain('Email me when an app goes down')
+      expect(choice.checked).toBe(true)
+      for (const wanted of [false, true]) {
+        await page.click(choice)
+        await page.submit()
+        expect(put.mock.lastCall[1].email_alerts).toBe(wanted)
+        expect(notice()).toBe('Settings saved.')
+      }
+    })
+
+    it('offer no choice about emails that the server cannot send', async () => {
+      get.mockResolvedValue(response(settings()))
+      await open()
+      expect(page.find('[name="email_alerts"]')).toBeNull()
+      expect(page.text()).toContain('This server cannot send email')
     })
 
     it('keep what was typed when saving fails', async () => {

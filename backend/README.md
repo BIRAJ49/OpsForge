@@ -88,7 +88,7 @@ admin passwords. Keep `.env` owner-readable only and never commit it.
 | --- | --- |
 | API/DB | `APP_ENV`, `APP_DEBUG`, `DATABASE_URL`, `REDIS_URL`, `CORS_ORIGINS`, `FRONTEND_URL` |
 | Auth | `JWT_SECRET_KEY`, `JWT_ALGORITHM`, token expiry settings, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` |
-| Email | `EMAIL_PROVIDER=console\|smtp\|resend`, SMTP and Resend values; console is for local development only |
+| Email | `EMAIL_PROVIDER=console\|smtp\|resend`, SMTP and Resend values; console is for local development only. With a mail account, the backend also checks the apps every minute and sends [email alerts](../docs/email-alerts.md) |
 | GitHub | `GITHUB_*` defaults, user-specific connection, `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URI` |
 | Registry | `GHCR_REGISTRY`, `GHCR_USERNAME`, `GHCR_TOKEN`, `GHCR_IMAGE_FORMAT` |
 | Kubernetes | `KUBERNETES_MODE=kubeconfig\|incluster`, `KUBECONFIG_PATH`, `KUBERNETES_CONTEXT`, namespace/type settings |

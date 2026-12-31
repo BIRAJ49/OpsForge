@@ -38,3 +38,5 @@ class WorkspaceSettingsUpdate(BaseModel):
 
     name: Name
     preferences: WorkspacePreferences
+    # Left out by pages that do not show this choice; then it stays as it is.
+    email_alerts: bool | None = None

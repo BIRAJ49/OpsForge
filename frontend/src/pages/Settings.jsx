@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { Field } from '../components/ui/Field'
 import { Notice } from '../components/ui/Notice'
 import { PanelError, PanelLoading } from '../components/ui/PanelState'
+import { Toggle } from '../components/ui/Toggle'
 import { useLoad } from '../hooks/useLoad'
 import { api, apiErrorMessage, unwrap } from '../services/api'
 import { awsRegions, environments } from '../utils/workspacePreferences'
@@ -17,7 +18,7 @@ const loadSettings = () => api.get(SETTINGS).then(unwrap)
 function AccountForm({ data, onSave }) {
   const id = useId()
   const [busy, setBusy] = useState(false)
-  const { profile, preferences } = data
+  const { profile, preferences, services, email_alerts: emailAlerts } = data
 
   async function submit(event) {
     event.preventDefault()
@@ -27,6 +28,7 @@ function AccountForm({ data, onSave }) {
     await onSave({
       name: form.get('name').trim(),
       preferences: { ...preferences, default_environment: form.get('environment'), default_aws_region: form.get('region') },
+      ...(services.email_configured && { email_alerts: form.has('email_alerts') }),
     })
     setBusy(false)
   }
@@ -54,6 +56,9 @@ function AccountForm({ data, onSave }) {
               </select>
             </Field>
           </div>
+          {services.email_configured
+            ? <Toggle name="email_alerts" label="Email me when an app goes down" hint="For the apps on your Monitoring page. You also get an email when an app stops reporting, and when it works again." checked={emailAlerts} />
+            : <p className="text-sm text-slate-400">This server cannot send email, so you get no message when an app goes down.</p>}
           <Button type="submit" className="justify-self-start" icon={Save} loading={busy}>Save changes</Button>
         </form>
       </CardContent>

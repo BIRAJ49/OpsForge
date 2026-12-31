@@ -25,6 +25,8 @@ def test_settings_are_private_persisted_and_validated(client, monkeypatch):
     data = initial.json()["data"]
     assert data["preferences"]["default_environment"] == "dev"
     assert data["github_connected"] is False
+    assert data["email_alerts"] is True
+    assert data["services"]["email_configured"] is False
     assert data["github_oauth_available"] is True
     assert data["services"]["opsmind_configured"] is True
     assert "internal-oauth-secret" not in initial.text
