@@ -23,6 +23,7 @@ from app.services.argocd_service import (
 )
 from app.services.compiled_app_service import SPRING_DATABASE_SCHEME
 from app.services.generated_file_service import replace_files
+from app.services.github_repo_analyzer_service import GITHUB_RE
 from app.services.namespace_service import is_isolated_project, user_app_namespace
 from app.services.node_app_service import (
     NEXT_BUILD_FOLDER,
@@ -50,6 +51,7 @@ BACKEND_FRAMEWORKS = {
     "java maven",
     "java gradle",
 }
+UNKNOWN_OWNER = "your-github-user"
 ENABLE_COREPACK = "RUN corepack enable"
 WORK_FOLDER = "WORKDIR /app"
 DATABASE_URL_VAR = "DATABASE_URL"
@@ -329,7 +331,7 @@ def _plan(
     analysis_json = analysis.analysis_json or {}
     profile = _profile(analysis, options)
     backend_profile = profile.get("backend") or {}
-    owner = _registry_owner(github_username)
+    owner = _registry_owner(project, github_username)
     databases = set(profile.get("databases") or analysis.detected_databases or [])
     cache = set(profile.get("cache") or analysis.detected_cache or [])
     postgres = "PostgreSQL" in databases
@@ -555,15 +557,43 @@ def app_slug(name: str) -> str:
     return label[:40].rstrip("-") or "app"
 
 
-def _registry_owner(github_username: str | None) -> str:
+def _repository_owner(repo_url: str | None) -> str | None:
+    match = GITHUB_RE.fullmatch(repo_url or "")
+    return match.group(1) if match else None
+
+
+def _registry_owner(project: Project, github_username: str | None) -> str:
+    """The account in image addresses: never the one that runs this server."""
+    repo_url = getattr(project, "github_repo_url", None)
+    owner = github_username or _repository_owner(repo_url) or UNKNOWN_OWNER
     # Image and registry paths must be lowercase; GitHub logins are not.
-    return (github_username or settings.GHCR_USERNAME or "your-github-user").lower()
+    return owner.lower()
+
+
+def name_owner(project: Project, files: list[GeneratedFile], repo_url: str) -> None:
+    """Fill in the owner of the repository when the files were made without knowing it."""
+    owner = _repository_owner(repo_url)
+    if owner is None:
+        return
+    # Files from before have the account of this server where the owner was not known.
+    unknown = "|".join(map(re.escape, (UNKNOWN_OWNER, settings.GHCR_USERNAME.lower())))
+    address = re.compile(
+        rf"(ghcr\\?\.io/|https://github\.com/)(?:{unknown})(?=/{app_slug(project.name)}[-.])"
+    )
+    for file in files:
+        file.content = address.sub(rf"\g<1>{owner.lower()}", file.content)
 
 
 def image_repositories(project: Project, github_username: str | None) -> list[str]:
     """Registry paths of every image the generated manifests can reference."""
-    prefix = f"ghcr.io/{_registry_owner(github_username)}/{app_slug(project.name)}"
-    return [f"{prefix}-backend", f"{prefix}-frontend"]
+    # The files name the owner of the repository when GitHub was not connected yet.
+    owners = {_registry_owner(project, name): None for name in (github_username, None)}
+    owners.pop(UNKNOWN_OWNER, None)
+    return [
+        f"ghcr.io/{owner}/{app_slug(project.name)}-{role}"
+        for owner in owners
+        for role in ("backend", "frontend")
+    ]
 
 
 def _clean_root(value: str) -> str:

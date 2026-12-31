@@ -13,7 +13,7 @@ from app.schemas.project import GitHubPushRequest
 from app.services import github_service
 from app.services.audit_service import record_audit
 from app.services.described_project_service import build_described_files
-from app.services.generate_from_analysis_service import WORKFLOW_MARKER
+from app.services.generate_from_analysis_service import WORKFLOW_MARKER, name_owner
 from app.services.ghcr_service import project_images
 from app.services.integration_service import get_user_config_value, get_user_secret
 
@@ -187,6 +187,7 @@ async def push_files(
 
     github_username = get_user_config_value(db, "github", current_user, "login")
     _upgrade_legacy_workflow(project, files, github_username)
+    name_owner(project, files, repo_url)
     result = await github_service.push_files(
         repo_url,
         files,

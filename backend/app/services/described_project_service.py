@@ -19,7 +19,6 @@ FASTAPI, DJANGO, FLASK = "FastAPI", "Django", "Flask"
 EXPRESS, NESTJS = "Express", "NestJS"
 REACT, NEXT, ANGULAR = "React", "Next.js", "Angular"
 POSTGRES = "PostgreSQL"
-VISITOR_OWNER = "your-github-user"
 
 # The first match counts. Go is only a language with its capital letter.
 BACKENDS = {
@@ -360,7 +359,7 @@ def visitor_project(name: str, description: str, template: str | None, depth: st
     """The requested files for somebody without an account. Nothing is saved."""
     project = Project(name=name, description=description, environment=Environment.dev)
     stack = read_stack(description)
-    files = _build(project, stack, _chosen(description, template, depth), VISITOR_OWNER)
+    files = _build(project, stack, _chosen(description, template, depth), None)
     contents = {file["file_path"]: file["content"] for file in files}
     return {
         "files": contents,
