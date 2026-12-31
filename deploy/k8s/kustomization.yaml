@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
   - projects/opsforge-tenants.yaml
+  - projects/project-limits.yaml
   - applications/cert-manager.yaml
   - applications/cert-manager-config.yaml
   - applications/sealed-secrets.yaml

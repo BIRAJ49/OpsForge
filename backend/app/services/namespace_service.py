@@ -10,6 +10,8 @@ from kubernetes.client import ApiException
 from app.core.config import settings
 
 PLATFORM_NAMESPACE = "opsforge-system"
+# deploy/k8s/projects/project-limits.yaml
+PROJECT_LIMITS_POLICY = "opsforge-project-limits"
 NAMESPACE_NAME_LABEL = "kubernetes.io/metadata.name"
 LEGACY_ISOLATION_REQUIRED = "Legacy project requires an isolated deployment target"
 PROJECT_NAMESPACE_PATTERN = re.compile(
@@ -154,9 +156,10 @@ def _resource_manifests(project) -> tuple[dict, dict]:
         "limits.memory",
         "requests.storage",
         "persistentvolumeclaims",
+        "limits.ephemeral-storage",
     }
     if not required.issubset(quota) or not all(
-        set(limits.get(key, {})) >= {"cpu", "memory"}
+        set(limits.get(key, {})) >= {"cpu", "memory", "ephemeral-storage"}
         for key in ("default", "defaultRequest")
     ):
         raise HTTPException(
@@ -275,6 +278,28 @@ def _require_network_policy(project, networking, policy: dict) -> None:
     _verify_resource(project, actual, policy)
 
 
+def _require_project_limits(admission) -> None:
+    """Project namespaces may only use their own hosts, and Kubernetes has to enforce it."""
+    try:
+        policy = _serialize(
+            admission.read_validating_admission_policy(PROJECT_LIMITS_POLICY)
+        )
+        binding = _serialize(
+            admission.read_validating_admission_policy_binding(PROJECT_LIMITS_POLICY)
+        )
+    except ApiException as exc:
+        if exc.status == 404:
+            raise HTTPException(
+                409, "Project limits policy requires operator provisioning"
+            ) from exc
+        raise
+    if policy["spec"].get("failurePolicy") != "Fail" or binding["spec"] != {
+        "policyName": PROJECT_LIMITS_POLICY,
+        "validationActions": ["Deny"],
+    }:
+        raise HTTPException(409, "Project limits policy could not be verified")
+
+
 def _ensure_resource(project, desired, read, create) -> None:
     actual = _read_or_create(
         lambda: read(desired["metadata"]["name"], project.namespace),
@@ -296,6 +321,7 @@ def ensure_project_namespace(project) -> str:
     core, networking = _cluster_apis()
     target = project.namespace
     try:
+        _require_project_limits(client.AdmissionregistrationV1Api())
         namespace = _read_or_create(
             lambda: core.read_namespace(target),
             lambda body: core.create_namespace(body=body),

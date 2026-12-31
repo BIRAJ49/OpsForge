@@ -1,0 +1,112 @@
+# What the namespaces of user projects may contain. Kubernetes itself refuses
+# everything else, whoever sends it. OpsForge registers a project only while
+# this policy is installed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: opsforge-project-limits
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "secrets", "services"]
+      - apiGroups: ["networking.k8s.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["ingresses"]
+      # Other ways to publish something. A project uses an Ingress.
+      - apiGroups: ["gateway.networking.k8s.io", "traefik.io", "traefik.containo.us"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["*"]
+  matchConditions:
+    - name: project-namespace
+      expression: request.namespace.startsWith('opsforge-tenant-')
+  validations:
+    - expression: request.resource.group in ['', 'networking.k8s.io']
+      message: A project is published with an Ingress only.
+    # The namespace name is random and belongs to one project, so its hosts do too.
+    - expression: >-
+        object.kind != 'Ingress' || object.spec.?rules.orValue([]).all(rule,
+        has(rule.host) && !rule.host.contains('*')
+        && ('.' + rule.host).contains('.' + request.namespace + '.'))
+      message: Every host of an Ingress must contain the name of its own namespace.
+    - expression: >-
+        object.kind != 'Ingress'
+        || !(has(object.spec.defaultBackend) || has(object.spec.tls))
+      message: An Ingress has no default backend and no TLS settings of its own.
+    - expression: >-
+        object.kind != 'Ingress' || object.spec.?rules.orValue([]).all(rule,
+        !has(rule.http) || rule.http.paths.all(item,
+        item.?path.orValue('/').matches('^/[A-Za-z0-9._~/%-]*$')))
+      message: An Ingress path may only contain letters, digits and the characters . _ ~ / % -
+    - expression: >-
+        !(object.kind in ['Ingress', 'Service'])
+        || !object.metadata.?annotations.orValue({}).exists(key,
+        key.contains('ingress.kubernetes.io/'))
+      message: A project may not change the settings of the ingress controller.
+    - expression: >-
+        object.kind != 'Service'
+        || (object.spec.type == 'ClusterIP' && !has(object.spec.externalIPs))
+      message: A Service is only reachable inside the cluster (type ClusterIP).
+    - expression: >-
+        object.kind != 'Secret'
+        || object.type != 'kubernetes.io/service-account-token'
+      message: A project gets no Kubernetes token.
+    - expression: >-
+        object.kind != 'Pod' || object.spec.?volumes.orValue([]).all(volume,
+        !has(volume.projected) || volume.projected.?sources.orValue([]).all(source,
+        has(source.configMap) || has(source.secret) || has(source.downwardAPI)))
+      message: A pod gets no Kubernetes token.
+    - expression: >-
+        object.kind != 'Pod' || object.spec.?priorityClassName.orValue('') == ''
+      message: A pod may not set a priority class.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: opsforge-project-limits
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+spec:
+  policyName: opsforge-project-limits
+  validationActions: ["Deny"]
+---
+# Kubernetes gives every pod a token of its service account unless the account
+# says otherwise. The policy above refuses a pod with a token.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: opsforge-project-accounts
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["serviceaccounts"]
+  matchConditions:
+    - name: project-namespace
+      expression: request.namespace.startsWith('opsforge-tenant-')
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: 'Object{automountServiceAccountToken: false}'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: opsforge-project-accounts
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+spec:
+  policyName: opsforge-project-accounts
