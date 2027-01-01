@@ -16,7 +16,10 @@ from app.services.dev_proxy_service import find_proxy
 from app.services.frontend_api_service import PUBLIC_ENV_PREFIXES, describe_variables
 from app.services.node_app_service import NODE_PORT, NodePackage, valid_port
 from app.services.python_app_service import PythonApp
+from app.services.python_settings_service import settings_variables
+from app.services.service_settings import database_parts, redis_parts
 from app.services.source_files import is_plain_folder, is_test_path, safe_read_text
+from app.services.workspace_service import find_workspace
 
 COMPOSE_FILE = "docker-compose.yml"
 ENV_EXAMPLE = ".env.example"
@@ -64,6 +67,9 @@ NODE_STACK_PACKAGES = {
     "vite",
     "vue",
 }
+
+# The kinds of backends that have a template.
+NODE, PYTHON, JAVA, GO = "node", "python", "java", "go"
 
 SETUP_PY = "setup.py"
 MANAGE_PY = "manage.py"
@@ -289,6 +295,8 @@ class _Scan:
     root: Path
     files: list[Path]
     by_name: dict[str, Path]
+    # The kind and the folder of the backend to use. Without one, the scan picks it.
+    only: tuple[str, Path] | None = None
     stack: list[str] = field(default_factory=list)
     package_managers: list[str] = field(default_factory=list)
     frontend_path: str | None = None
@@ -317,18 +325,36 @@ class _Scan:
     def frontend_dir(self) -> Path | None:
         return None if self.frontend_path is None else self.root / self.frontend_path
 
+    def may_use(self, kind: str, directory: Path) -> bool:
+        return self.only in (None, (kind, directory))
 
-def detect_project(root: Path) -> dict:
-    files = [
+
+def list_files(root: Path) -> list[Path]:
+    return [
         p
         for p in root.rglob("*")
         if p.is_file() and not is_ignored_path(p.relative_to(root))
     ]
-    rels = [p.relative_to(root).as_posix() for p in files]
+
+
+def detect_project(
+    root: Path,
+    files: list[Path] | None = None,
+    only: tuple[str, Path] | None = None,
+) -> dict:
+    """How to build and run a repository.
+
+    One with several backends is read once for each: `only` names the backend to use,
+    and `files` are those without the other backends.
+    """
+    all_files = list_files(root)
+    rels = [p.relative_to(root).as_posix() for p in all_files]
+    files = all_files if files is None else files
     scan = _Scan(
         root=root,
         files=files,
         by_name={p.name: p for p in files},
+        only=only,
         languages=unsupported_stack_service.languages_by_folder(files),
     )
 
@@ -342,7 +368,7 @@ def detect_project(root: Path) -> dict:
     _finish_node_apps(scan)
 
     py_files = [p for p in files if p.name in PYTHON_MANIFESTS | PYTHON_ENTRYPOINTS]
-    if py_files:
+    if py_files and (only is None or only[0] == PYTHON):
         _scan_python(scan, py_files)
     for marker, (stack_name, manager) in OTHER_LANGUAGE_MARKERS.items():
         if marker in scan.by_name:
@@ -385,12 +411,12 @@ def detect_project(root: Path) -> dict:
             rel for rel in rels if _is_committed_env_file(Path(rel).name)
         ),
         "existing_paths": _existing_paths(rels),
-        **_own_dockerfiles(rels, files),
+        **_own_dockerfiles(rels, all_files),
         "deployment_notes": list(dict.fromkeys(scan.deployment_notes)),
         "existing_devops_files": existing,
         "missing_devops_files": _missing_devops_files(existing),
-        "file_count": len(files),
-        "total_size": sum(p.stat().st_size for p in files),
+        "file_count": len(all_files),
+        "total_size": sum(p.stat().st_size for p in all_files),
     }
 
 
@@ -512,7 +538,7 @@ def _scan_node_package(scan: _Scan, package_file: Path) -> None:
     server = unsupported_stack_service.first_named(NODE_SERVERS, deps)
     _detect_node_frontend(scan, package, rel_parent)
     # Next.js with a server of its own is one app, not a frontend and a backend.
-    if server and "next" not in deps:
+    if server and "next" not in deps and scan.may_use(NODE, package.directory):
         scan.stack.append(server)
         scan.backend_path = rel_parent
         scan.ports["backend"] = NODE_PORT
@@ -565,7 +591,7 @@ def _detect_node_frontend(scan: _Scan, package: NodePackage, rel_parent: str) ->
         scan.ports["frontend"] = 5173
         scan.build_commands["frontend"] = node_app_service.NPM_BUILD
         scan.start_commands["frontend"] = NGINX_START
-        scan.frontend_runtime = _node_runtime(package.directory)
+        scan.frontend_runtime = {}
     else:
         _detect_webpack_frontend(scan, package)
     scan.stack += [label for name, label in NODE_UI_LIBRARIES if name in deps]
@@ -595,7 +621,7 @@ def _use_static_frontend(
     scan.ports["frontend"] = port
     scan.build_commands["frontend"] = build
     scan.start_commands["frontend"] = NGINX_START
-    scan.frontend_runtime = {**_node_runtime(package.directory), "output_dir": folder}
+    scan.frontend_runtime = {"output_dir": folder}
 
 
 def _finish_node_apps(scan: _Scan) -> None:
@@ -613,6 +639,9 @@ def _finish_node_apps(scan: _Scan) -> None:
         _finish_node_server(scan, scan.node_server)
     if scan.next_app is not None and scan.next_app.directory == scan.frontend_dir:
         _finish_next_app(scan, scan.next_app)
+    elif scan.frontend_dir is not None:
+        installation = _node_installation(scan, scan.frontend_dir)
+        scan.frontend_runtime = {**installation, **scan.frontend_runtime}
 
 
 def _finish_node_server(scan: _Scan, package: NodePackage) -> None:
@@ -625,7 +654,7 @@ def _finish_node_server(scan: _Scan, package: NodePackage) -> None:
     scan.ports["backend"] = port.number
     scan.start_commands["backend"] = node_app_service.start_command(package)
     scan.backend_runtime = {
-        **_node_runtime(package.directory),
+        **_node_installation(scan, package.directory),
         "start_command": scan.start_commands["backend"],
         **node_app_service.server_runtime(package, port, build, prisma=prisma),
     }
@@ -639,7 +668,7 @@ def _finish_next_app(scan: _Scan, package: NodePackage) -> None:
     prisma = _generates_prisma_client(scan, package)
     build = node_app_service.next_build_command(package, prisma=prisma)
     scan.build_commands["frontend"] = build
-    runtime = _node_runtime(package.directory)
+    runtime = _node_installation(scan, package.directory)
     if node_app_service.exports_static_files(package):
         scan.start_commands["frontend"] = NGINX_START
         scan.frontend_runtime = {
@@ -674,8 +703,12 @@ def _generates_prisma_client(scan: _Scan, package: NodePackage) -> bool:
 
 
 def _scan_python(scan: _Scan, py_files: list[Path]) -> None:
-    backend_dir = _python_root(scan.root, py_files)
-    scan.dependency_text = _python_dependency_text(scan.root, backend_dir)
+    if scan.only is None:
+        backend_dir = _python_root(scan.root, py_files)
+    else:
+        backend_dir = scan.only[1]
+        py_files = [path for path in py_files if path.is_relative_to(backend_dir)]
+    scan.dependency_text = python_dependency_text(scan.root, backend_dir)
     py_text = scan.dependency_text + "\n".join(safe_read_text(p) for p in py_files[:12])
     scan.package_managers.append(
         next(
@@ -743,7 +776,7 @@ def _scan_java(scan: _Scan) -> None:
             path
             for marker in JAVA_MARKERS
             for path in sorted(scan.files, key=lambda path: len(path.parts))
-            if path.name == marker
+            if path.name == marker and scan.may_use(JAVA, path.parent)
         ),
         None,
     )
@@ -780,7 +813,11 @@ def _scan_java(scan: _Scan) -> None:
 
 
 def _scan_go(scan: _Scan) -> None:
-    modules = [path for path in scan.files if path.name == "go.mod"]
+    modules = [
+        path
+        for path in scan.files
+        if path.name == "go.mod" and scan.may_use(GO, path.parent)
+    ]
     if not modules or scan.backend_path is not None:
         return
     module = min(modules, key=lambda path: len(path.parts))
@@ -966,20 +1003,20 @@ def _python_root(root: Path, candidates: list[Path]) -> Path:
         (
             folder
             for folder in folders[: folders.index(root) + 1]
-            if _lists_python_packages(folder)
+            if lists_python_packages(folder)
         ),
         chosen,
     )
 
 
-def _lists_python_packages(directory: Path) -> bool:
+def lists_python_packages(directory: Path) -> bool:
     return (
         any((directory / name).is_file() for name in PYTHON_PACKAGE_FILES)
         or python_app_service.requirements_file(directory) is not None
     )
 
 
-def _python_dependency_text(root: Path, backend_dir: Path) -> str:
+def python_dependency_text(root: Path, backend_dir: Path) -> str:
     paths = [backend_dir / name for name in PYTHON_PACKAGE_FILES]
     if not paths[0].is_file():
         paths.append(python_app_service.requirements_file(backend_dir) or paths[0])
@@ -1285,9 +1322,30 @@ def _backend_sources(scan: _Scan) -> dict[Path, str]:
 def _code_env_vars(scan: _Scan) -> list[str]:
     names = set(scan.frontend_runtime.get("server_env") or [])
     if scan.backend_path is not None:
-        for path, text in _backend_sources(scan).items():
+        sources = _backend_sources(scan)
+        for path, text in sources.items():
             names |= _env_names(path, text)
+        names |= _settings_names(scan, sources)
     return _private_env_names(names)
+
+
+def _settings_names(scan: _Scan, sources: dict[Path, str]) -> set[str]:
+    """What the app reads through a settings library and cannot start or be safe without."""
+    texts = [
+        text
+        for path, text in sources.items()
+        if path.suffix == ".py" and not is_test_path(path.relative_to(scan.root))
+    ]
+    variables = settings_variables(texts)
+    names = list(variables)
+    # The address of the database next to the app is known, and no default can be right.
+    provided: set[str] = set()
+    if "PostgreSQL" in scan.databases:
+        only_database = not scan.databases & {"MySQL", "MongoDB"}
+        provided |= database_parts(names, only_database=only_database).keys()
+    if "Redis" in scan.cache:
+        provided |= redis_parts(names).keys()
+    return {name for name, needed in variables.items() if needed} | provided
 
 
 def _private_env_names(names: set[str]) -> list[str]:
@@ -1317,6 +1375,19 @@ def _is_committed_env_file(name: str) -> bool:
     if not (lowered.startswith(".env") or lowered.endswith(".env")):
         return False
     return not lowered.endswith(ENV_TEMPLATE_SUFFIXES)
+
+
+def _node_installation(scan: _Scan, directory: Path) -> dict:
+    """How the packages of an app get installed, in its own folder or in its workspace."""
+    workspace = find_workspace(scan.root, directory, scan.files)
+    if workspace is None:
+        return _node_runtime(directory)
+    return {
+        **_node_runtime(workspace.directory),
+        "install_with_source": True,
+        "workspace": _relative_dir(scan.root, workspace.directory),
+        "workspace_builds": workspace.builds,
+    }
 
 
 def _node_runtime(directory: Path) -> dict:
