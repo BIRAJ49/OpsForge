@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import (
     get_current_user,
     project_for_user,
@@ -111,13 +111,13 @@ async def _request_healing(db, user, request, incident_id, action_type):
     incident = get_incident(db, incident_id, user)
     guard_external_incident_action(incident)
     project = project_for_user(incident.project_id, db, user)
+    token = get_user_secret(db, "github", user)
+    release_connection(db)
     payload = HealingActionRequest(
         project_id=project.id,
         incident_id=incident.id,
         action_type=action_type,
-        parameters=await incident_parameters(
-            action_type, incident, project, get_user_secret(db, "github", user)
-        ),
+        parameters=await incident_parameters(action_type, incident, project, token),
     )
     action = await run_in_threadpool(
         submit_request, db, user, request, payload, project

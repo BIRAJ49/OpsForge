@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.core.database import release_connection
 from app.core.permissions import request_meta
 from app.models.deployment import Deployment
 from app.models.healing_action import HealingAction
@@ -95,6 +96,7 @@ def request_action(
                 raise HTTPException(404, "Action target not found")
     parameters = payload.parameters
     if payload.action_type == RESTART:
+        release_connection(db)
         parameters = _restart_target(project, parameters)
     action = HealingAction(
         project_id=project.id,

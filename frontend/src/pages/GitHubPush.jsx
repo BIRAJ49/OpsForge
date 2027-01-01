@@ -10,6 +10,7 @@ import { PanelError, PanelLoading } from '../components/ui/PanelState'
 import { useLoad } from '../hooks/useLoad'
 import { api, unwrap } from '../services/api'
 import { counted, environmentLabel, repositoryName } from '../utils/format'
+import { canDeploy } from '../utils/projects'
 
 function PushDestination({ endpoint, project }) {
   const [repoInput, setRepoInput] = useState('')
@@ -95,7 +96,7 @@ function PushDestination({ endpoint, project }) {
           If the repository has a workflow, GitHub starts it on its own. <a className="text-link" href={`${result.repo_url}/actions`} target="_blank" rel="noreferrer">See the workflow runs on GitHub</a>
         </p>
         <div className="flex flex-wrap gap-2">
-          <ButtonLink to={`/app/gitops?project=${project.project_id}`} variant="secondary">Continue in GitOps</ButtonLink>
+          {canDeploy(project) && <ButtonLink to={`/app/gitops?project=${project.project_id}`} variant="secondary">Continue in GitOps</ButtonLink>}
           <Button variant="ghost" onClick={() => setResult(null)}>Push to another branch</Button>
         </div>
       </div>

@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 from app.models.project import DeploymentType, Environment, Project
 from app.models.project_analysis import ProjectAnalysis
 from app.services.generate_from_analysis_service import build_analysis_files
-from app.services.project_analyzer_service import analyze_project_path
+from app.services.project_analyzer_service import read_code, save_analysis
 
 
 def write_files(root: Path, files: dict[str, str]) -> Path:
@@ -18,7 +18,7 @@ def write_files(root: Path, files: dict[str, str]) -> Path:
 
 
 def analyze(root: Path, files: dict[str, str]) -> ProjectAnalysis:
-    return analyze_project_path(MagicMock(), 1, 1, write_files(root, files))
+    return save_analysis(MagicMock(), 1, 1, read_code(write_files(root, files)))
 
 
 def example_project() -> Project:

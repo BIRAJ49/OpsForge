@@ -17,7 +17,7 @@ import { useLoad } from '../hooks/useLoad'
 import { api, clusterErrorMessage, unwrap } from '../services/api'
 import { environmentLabel } from '../utils/format'
 import { isPullRequestUrl, pullRequestNumber } from '../utils/links'
-import { loadProjects } from '../utils/projects'
+import { canDeploy, loadProjects } from '../utils/projects'
 import { statusLabel } from '../utils/status'
 import ProposeChange from './ProposeChange'
 
@@ -118,10 +118,23 @@ function Releases({ rows, loading, onCheck }) {
   )
 }
 
+function DeployingOff() {
+  return (
+    <section className="ruled-panel ruled-panel-empty" aria-labelledby="deploying-off-title">
+      <h2 id="deploying-off-title" className="page-section-title mb-2">Deploying is switched off</h2>
+      <p className="max-w-prose">OpsForge cannot deploy projects on this server at the moment. Push the generated files to GitHub, then deploy them from there to your own cluster.</p>
+      <div><ButtonLink to="/app/projects" variant="secondary">Open projects</ButtonLink></div>
+    </section>
+  )
+}
+
 export default function Deployments() {
   const { data, loading, problem, retry, update } = useLoad(loadDeployments, 'The deployments could not be loaded. Check your connection, then try again.')
   const [notice, setNotice] = useState(null)
   const { projects = [], rows } = data || {}
+  const deployable = projects.filter((project) => canDeploy(project))
+  const off = projects.length > 0 && !deployable.length
+  const showHistory = loading || (off ? rows.length > 0 : projects.length > 0)
 
   function record(deployment) {
     const project = projects.find((item) => item.id === deployment.project_id)
@@ -151,12 +164,13 @@ export default function Deployments() {
           <h1 className="page-title">Deployments</h1>
           <p className="page-description">Propose image and replica changes, and follow each one until Argo CD confirms it.</p>
         </div>
-        <ProposeChange projects={projects} onCreated={proposed} />
+        {!off && <ProposeChange projects={deployable} onCreated={proposed} />}
       </header>
       {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
       {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
       {data && !projects.length && <div className="ruled-panel"><NoProjects /></div>}
-      {(loading || projects.length > 0) && (
+      {off && <DeployingOff />}
+      {showHistory && (
         <>
           <StatStrip label="Deployment summary" loading={loading}>
             <DashboardMetric label="Deployments" loading={loading} value={rows?.length} />

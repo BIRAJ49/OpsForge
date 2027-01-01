@@ -3,8 +3,8 @@ import logging
 import re
 import time
 from collections import Counter
-from functools import lru_cache
 from pathlib import PurePosixPath
+from threading import Lock
 from typing import Any, Callable
 
 import httpx
@@ -15,6 +15,8 @@ from app.core.logging import log_failure
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
+FREE_MODELS_KEPT_SECONDS = 6 * 60 * 60
+FREE_MODELS_RETRY_SECONDS = 60
 
 SECRET_PATTERNS = [
     re.compile(r"(?i)(password|token|secret|api[_-]?key|authorization)\s*[:=]\s*\S+"),
@@ -100,10 +102,7 @@ def _split_models(value: str | None) -> list[str]:
     return [item.strip() for item in (value or "").split(",") if item.strip()]
 
 
-@lru_cache(maxsize=1)
-def _openrouter_free_models() -> tuple[str, ...]:
-    if not settings.OPENROUTER_USE_FREE_FALLBACKS:
-        return ()
+def _ask_for_free_models() -> tuple[str, ...]:
     try:
         response = httpx.get(OPENROUTER_MODELS_URL, timeout=10)
         response.raise_for_status()
@@ -118,11 +117,35 @@ def _openrouter_free_models() -> tuple[str, ...]:
         return ()
 
 
+class _FreeModels:
+    """The free models of OpenRouter. After a failed lookup it soon asks again."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._names: tuple[str, ...] = ()
+        self._ask_at = 0.0
+
+    def names(self) -> tuple[str, ...]:
+        if not settings.OPENROUTER_USE_FREE_FALLBACKS:
+            return ()
+        # Files are refined at the same time, and one lookup is enough for all of them.
+        with self._lock:
+            if time.monotonic() >= self._ask_at:
+                found = _ask_for_free_models()
+                wait = FREE_MODELS_KEPT_SECONDS if found else FREE_MODELS_RETRY_SECONDS
+                self._names = found or self._names
+                self._ask_at = time.monotonic() + wait
+            return self._names
+
+
+_free_models = _FreeModels()
+
+
 def _openrouter_model_candidates() -> list[str]:
     candidates = [
         settings.OPENROUTER_MODEL,
         *_split_models(settings.OPENROUTER_FALLBACK_MODELS),
-        *_openrouter_free_models(),
+        *_free_models.names(),
     ]
     seen = set()
     unique = []

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import (
     get_current_user,
     project_for_user,
@@ -43,7 +43,11 @@ from app.services.github_repo_analyzer_service import (
     clone_github_repo,
 )
 from app.services.integration_service import get_user_config_value, get_user_secret
-from app.services.project_analyzer_service import analyze_project_path, latest_analysis
+from app.services.project_analyzer_service import (
+    latest_analysis,
+    read_code,
+    save_analysis,
+)
 from app.services.project_service import create_project
 from app.services.setup_values import setup_problem
 from app.services.upload_service import cleanup_upload_path, extract_zip_upload
@@ -79,38 +83,34 @@ def upload_project(
 ):
     if upload_type != "zip":
         return error_response("Invalid upload type", "INVALID_UPLOAD", 400)
-    project = create_project(
-        db,
-        ProjectCreate(
-            name=project_name,
-            description=description,
-            app_type=AppType.fullstack,
-            deployment_type=deployment_type,
-            environment=environment,
-            monitoring_enabled=monitoring_enabled,
-            security_scan_enabled=security_scan_enabled,
-            auto_healing_enabled=auto_healing_enabled,
-        ),
-        current_user,
+    details = ProjectCreate(
+        name=project_name,
+        description=description,
+        app_type=AppType.fullstack,
+        deployment_type=deployment_type,
+        environment=environment,
+        monitoring_enabled=monitoring_enabled,
+        security_scan_enabled=security_scan_enabled,
+        auto_healing_enabled=auto_healing_enabled,
     )
-    upload = UploadedProject(
-        project_id=project.id,
-        owner_id=current_user.id,
-        upload_type=UploadType.zip,
-        original_filename=file.filename,
-        branch_name=branch_name,
-        status=UploadStatus.uploaded,
-    )
-    db.add(upload)
-    db.flush()
+    release_connection(db)
     root: Path | None = None
     try:
         root, meta = extract_zip_upload(file)
-        upload.status = UploadStatus.extracted
-        upload.file_count = meta["file_count"]
-        upload.total_size = meta["total_size"]
-        analysis = analyze_project_path(db, project.id, current_user.id, root)
-        upload.status = UploadStatus.analyzed
+        findings = read_code(root)
+        project = create_project(db, details, current_user)
+        upload = UploadedProject(
+            project_id=project.id,
+            owner_id=current_user.id,
+            upload_type=UploadType.zip,
+            original_filename=file.filename,
+            branch_name=branch_name,
+            file_count=meta["file_count"],
+            total_size=meta["total_size"],
+            status=UploadStatus.analyzed,
+        )
+        db.add(upload)
+        analysis = save_analysis(db, project.id, current_user.id, findings)
         ip, ua = request_meta(request)
         record_audit(
             db,
@@ -188,11 +188,10 @@ def import_from_github(
 ):
     root = None
     try:
-        root = clone_github_repo(
-            payload.github_repo_url,
-            payload.branch_name,
-            get_user_secret(db, "github", current_user),
-        )
+        token = get_user_secret(db, "github", current_user)
+        release_connection(db)
+        root = clone_github_repo(payload.github_repo_url, payload.branch_name, token)
+        findings = read_code(root)
         project = create_project(
             db,
             ProjectCreate(
@@ -214,15 +213,12 @@ def import_from_github(
             upload_type=UploadType.github,
             github_repo_url=payload.github_repo_url,
             branch_name=payload.branch_name,
-            status=UploadStatus.extracted,
+            file_count=findings.data.get("file_count", 0),
+            total_size=findings.data.get("total_size", 0),
+            status=UploadStatus.analyzed,
         )
         db.add(upload)
-        db.flush()
-        upload.status = UploadStatus.extracted
-        analysis = analyze_project_path(db, project.id, current_user.id, root)
-        upload.status = UploadStatus.analyzed
-        upload.file_count = analysis.analysis_json.get("file_count", 0)
-        upload.total_size = analysis.analysis_json.get("total_size", 0)
+        analysis = save_analysis(db, project.id, current_user.id, findings)
         ip, ua = request_meta(request)
         record_audit(
             db,
@@ -272,11 +268,12 @@ def analyze_github_repo(
         return error_response(
             "GitHub repo URL is required", "GITHUB_REPO_REQUIRED", 400
         )
-    root = clone_github_repo(
-        repo_url, payload.branch_name, get_user_secret(db, "github", current_user)
-    )
+    token = get_user_secret(db, "github", current_user)
+    release_connection(db)
+    root = clone_github_repo(repo_url, payload.branch_name, token)
     try:
-        analysis = analyze_project_path(db, project.id, current_user.id, root)
+        findings = read_code(root)
+        analysis = save_analysis(db, project.id, current_user.id, findings)
         ip, ua = request_meta(request)
         record_audit(
             db,

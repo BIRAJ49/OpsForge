@@ -4,13 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import get_current_user, project_for_user, request_meta
 from app.core.response import error_response, success_response
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.schemas.project import GitHubPushRequest
 from app.services import github_service
+from app.services.argocd_service import deployable_ids
 from app.services.audit_service import record_audit
 from app.services.described_project_service import build_described_files
 from app.services.generate_from_analysis_service import WORKFLOW_MARKER, name_owner
@@ -116,6 +117,7 @@ def push_target(
             "project_name": project.name,
             "environment": project.environment.value,
             "file_count": file_count,
+            "can_deploy": bool(deployable_ids(db, [project.id])),
         },
     )
 
@@ -140,9 +142,9 @@ async def push_branches(
     project = project_for_user(project_id, db, current_user)
     linked_url, _ = github_service.project_repository(db, project)
     repo_url = github_service.resolve_push_repository(linked_url, github_repo_url)
-    result = await github_service.list_branches(
-        repo_url, get_user_secret(db, "github", current_user), page
-    )
+    token = get_user_secret(db, "github", current_user)
+    release_connection(db)
+    result = await github_service.list_branches(repo_url, token, page)
     return success_response("Repository branches loaded", result)
 
 

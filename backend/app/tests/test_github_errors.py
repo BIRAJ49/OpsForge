@@ -301,6 +301,7 @@ def test_push_keeps_files_and_recovers_original_import_repository(
         "project_name": project["name"],
         "environment": "dev",
         "file_count": 0,
+        "can_deploy": False,
     }
     assert (
         client.post(endpoint, headers=headers).json()["error_code"]
@@ -367,6 +368,7 @@ def test_push_keeps_files_and_recovers_original_import_repository(
         "project_name": project["name"],
         "environment": "dev",
         "file_count": len(files),
+        "can_deploy": False,
     }
     list_branches = AsyncMock(
         return_value={

@@ -91,11 +91,14 @@ def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as source, target.open("wb") as destination:
                     shutil.copyfileobj(source, destination)
+            total_size = zip_path.stat().st_size
+            # Everything in it is unpacked now, and the disk is small.
+            zip_path.unlink()
             return extract_dir, {
                 "file_count": len(
                     [member for member in members if not member.is_dir()]
                 ),
-                "total_size": zip_path.stat().st_size,
+                "total_size": total_size,
             }
     except zipfile.BadZipFile as exc:
         raise HTTPException(status_code=400, detail="Invalid ZIP file") from exc

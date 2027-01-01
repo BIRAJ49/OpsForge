@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.database import release_connection
 from app.models.incident import Incident
 from app.models.project import Project
 from app.services.monitoring_service import _project_alerts
@@ -42,6 +43,7 @@ def _active_alert(project: Project, alert_id: str) -> dict:
 def record_alert_incident(
     db: Session, project: Project, alert_id: str
 ) -> tuple[Incident, bool]:
+    release_connection(db)
     alert = _active_alert(project, alert_id)
     evidence = dumps(
         {"alert_id": alert_id, "active_at": alert["active_at"]}, sort_keys=True
