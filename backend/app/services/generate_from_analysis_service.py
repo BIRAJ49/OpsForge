@@ -609,19 +609,21 @@ def name_owner(
     repo_url: str | None,
     github_username: str | None,
 ) -> None:
-    """Fill in the owner of the repository when the files were made without knowing it."""
+    """Fill in the repository and its owner when the files were made without knowing them."""
     owner = _repository_owner(repo_url)
     if owner is None:
         return
     # Files from before have the account of this server where the owner was not known,
-    # or the account of the person where the repository was not.
-    others = {UNKNOWN_OWNER, settings.GHCR_USERNAME, github_username or UNKNOWN_OWNER}
+    # or the account of the person where the repository was not. A push from before
+    # filled in the right owner, but kept the name of the project for the repository.
+    others = {UNKNOWN_OWNER, settings.GHCR_USERNAME, github_username or owner, owner}
     names = "|".join(re.escape(name.lower()) for name in sorted(others))
-    address = re.compile(
-        rf"(ghcr\\?\.io/|https://github\.com/)(?:{names})(?=/{app_slug(project.name)}[-.])"
-    )
+    app = app_slug(project.name)
+    image = re.compile(rf"(ghcr\\?\.io/)(?:{names})(?=/{app}-)")
+    repository = re.compile(rf"https://github\.com/(?:{names})/{app}\.git")
     for file in files:
-        file.content = address.sub(rf"\g<1>{owner.lower()}", file.content)
+        content = image.sub(rf"\g<1>{owner.lower()}", file.content)
+        file.content = repository.sub(_clone_url(repo_url), content)
 
 
 def image_repositories(project: Project, github_username: str | None) -> list[str]:
@@ -644,10 +646,14 @@ def _is_api_url_variable(name: str) -> bool:
     return "API" in name or name.endswith(("_BACKEND_URL", "_SERVER_URL"))
 
 
+def _clone_url(url: str) -> str:
+    return f"{url.strip().rstrip('/').removesuffix('.git')}.git"
+
+
 def _repo_url(project: Project, owner: str, app: str) -> str:
-    url = (getattr(project, "github_repo_url", None) or "").strip().rstrip("/")
-    if url.startswith("https://github.com/"):
-        return f"{url.removesuffix('.git')}.git"
+    url = getattr(project, "github_repo_url", None) or ""
+    if url.strip().startswith("https://github.com/"):
+        return _clone_url(url)
     return f"https://github.com/{owner}/{app}.git"
 
 
