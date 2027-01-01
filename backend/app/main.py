@@ -39,6 +39,7 @@ from app.api.routes import (
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
 from app.core.exceptions import register_exception_handlers, unexpected_error
+from app.core.large_requests import LargeRequests
 from app.core.logging import configure_logging, request_id, log_failure
 from app.core.response import error_response, success_response
 from app.models import *  # noqa: F403
@@ -98,6 +99,7 @@ app = FastAPI(
     and settings.APP_ENV.lower() in {"development", "local", "test"},
     lifespan=lifespan,
 )
+app.add_middleware(LargeRequests)
 
 
 @app.middleware("http")
