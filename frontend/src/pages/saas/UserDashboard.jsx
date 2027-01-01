@@ -17,8 +17,8 @@ const nextSteps = [
   ['Analyze a repository', 'Upload a ZIP or import from GitHub so OpsForge can detect the stack.', '/app/project-analysis'],
   ['Review the generated files', 'Preview, copy or download the Dockerfile, manifests and workflow.', '/app/generated-files'],
   ['Connect GitHub', 'Authorize access so files can be pushed to a branch of your repository.', '/app/connect-github'],
-  ['Follow the rollout', 'Watch Argo CD sync the commit into your cluster.', '/app/gitops'],
 ]
+const rollout = ['Follow the rollout', 'Watch Argo CD sync the commit into your cluster.', '/app/gitops']
 
 async function loadDashboard() {
   return unwrap(await api.get('/users/dashboard'))
@@ -136,6 +136,9 @@ export default function UserDashboard({ user }) {
   const found = search ? projects.filter((project) => matches(project, search.toLowerCase())) : projects
   const firstLoad = loading && !projects.length
   const figures = summarize(dashboard, projects)
+  const deploys = dashboard?.can_deploy
+  const steps = deploys ? [...nextSteps, rollout] : nextSteps
+  const further = deploys ? ', push to GitHub or check the rollout' : ' or push them to GitHub'
   const firstName = (user?.name || '').split(' ')[0]
 
   return (
@@ -145,7 +148,7 @@ export default function UserDashboard({ user }) {
           <h1 className="page-title">{firstName ? `${firstName}’s projects` : 'Your projects'}</h1>
           <p className="page-description">
             {firstLoad || problem || projects.length
-              ? 'Open a project to review its files, push to GitHub or check the rollout.'
+              ? `Open a project to review its files${further}.`
               : 'Generate files from a description, or upload a repository and let OpsForge work out what it needs.'}
           </p>
         </div>
@@ -192,10 +195,10 @@ export default function UserDashboard({ user }) {
 
         <section className="dashboard-section" aria-labelledby="next-steps-title">
           <div className="dashboard-section-head">
-            <h2 id="next-steps-title" className="page-section-title">From repository to rollout</h2>
+            <h2 id="next-steps-title" className="page-section-title">From repository to {deploys ? 'rollout' : 'GitHub'}</h2>
           </div>
           <ol className="ruled-panel user-dashboard-steps">
-            {nextSteps.map(([title, text, to]) => (
+            {steps.map(([title, text, to]) => (
               <li key={to}>
                 <Link to={to}>
                   <strong>{title}</strong>

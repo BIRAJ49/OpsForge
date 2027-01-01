@@ -1,5 +1,6 @@
 """Whose account the image addresses in generated files belong to."""
 
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from app.services.generate_from_analysis_service import (
 from app.tests.test_chatbot_foundation import token_for
 
 REPOSITORY = "https://github.com/Octo-Team/shop"
+OTHER_NAME = "https://github.com/Octo-Team/web-store"
 WORKFLOW = ".github/workflows/ci-cd.yml"
 DEPLOYMENT = "k8s/backend-deployment.yaml"
 
@@ -79,6 +81,40 @@ def test_an_unreadable_address_changes_nothing():
 def test_a_push_fills_in_the_owner_of_the_repository(
     client, monkeypatch, saved_owner, login
 ):
+    push = _generated(client, monkeypatch, saved_owner, login)
+    pushed = push(REPOSITORY)
+    assert "image: ghcr.io/octo-team/shop-backend:latest" in pushed[DEPLOYMENT]
+    assert "ghcr.io/octo-team/shop-backend:${{ github.sha }}" in pushed[WORKFLOW]
+    assert r"ghcr\.io/octo-team/shop-(backend|frontend)" in pushed[WORKFLOW]
+    assert _repositories(pushed) == {f"{REPOSITORY}.git"}
+    assert saved_owner not in "".join(pushed.values())
+
+
+@pytest.mark.parametrize("address", [OTHER_NAME, f"{OTHER_NAME}.git", f"{OTHER_NAME}/"])
+def test_a_push_fills_in_the_name_of_the_repository(client, monkeypatch, address):
+    push = _generated(client, monkeypatch, "alice", "Alice")
+    pushed = push(address)
+    assert _repositories(pushed) == {f"{OTHER_NAME}.git"}
+    # Images keep the name of the project.
+    assert "image: ghcr.io/octo-team/shop-backend:latest" in pushed[DEPLOYMENT]
+
+
+def test_a_wrong_name_from_an_earlier_push_is_corrected():
+    """Earlier, only the owner was filled in."""
+    project = _project(OTHER_NAME)
+    file = SimpleNamespace(content="repoURL: https://github.com/octo-team/shop.git")
+    name_owner(project, [file], OTHER_NAME, None)
+    assert file.content == f"repoURL: {OTHER_NAME}.git"
+
+
+def _repositories(files):
+    """Every repository that Argo CD and the guide are told to use."""
+    text = files["argocd/application.yaml"] + files["README.md"]
+    return set(re.findall(r"https://github\.com/[\w.-]+/[\w.-]+\.git", text))
+
+
+def _generated(client, monkeypatch, saved_owner, login):
+    """A project with files from before its repository was known, and how to push them."""
     headers = token_for(client, "image-owner@example.com")
     created = client.post(
         "/api/projects",
@@ -107,15 +143,13 @@ def test_a_push_fills_in_the_owner_of_the_repository(
     monkeypatch.setattr(github, "get_user_config_value", lambda *args: login)
     monkeypatch.setattr(github.github_service, "push_files", push)
 
-    answer = client.post(
-        f"{base}/github/push-generated-files",
-        headers=headers,
-        json={"github_repo_url": REPOSITORY, "branch_name": "main"},
-    )
+    def push_to(address):
+        answer = client.post(
+            f"{base}/github/push-generated-files",
+            headers=headers,
+            json={"github_repo_url": address, "branch_name": "main"},
+        )
+        assert answer.status_code == 200
+        return pushed
 
-    assert answer.status_code == 200
-    assert "image: ghcr.io/octo-team/shop-backend:latest" in pushed[DEPLOYMENT]
-    assert "ghcr.io/octo-team/shop-backend:${{ github.sha }}" in pushed[WORKFLOW]
-    assert r"ghcr\.io/octo-team/shop-(backend|frontend)" in pushed[WORKFLOW]
-    assert "https://github.com/octo-team/shop.git" in pushed["argocd/application.yaml"]
-    assert saved_owner not in "".join(pushed.values())
+    return push_to

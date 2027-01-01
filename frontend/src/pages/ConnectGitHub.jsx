@@ -8,9 +8,7 @@ import { Notice } from '../components/ui/Notice'
 import { PanelError, PanelLoading } from '../components/ui/PanelState'
 import { useLoad } from '../hooks/useLoad'
 import { api, apiErrorMessage, unwrap } from '../services/api'
-
-/* GitHub sends people back to this page, so the page they came from is kept for that moment. */
-const RETURN_TO = 'opsforge_after_github'
+import { RETURN_TO } from '../utils/tabStorage'
 
 async function loadStatus() {
   return unwrap(await api.get('/integrations/github/status'))
@@ -67,6 +65,7 @@ export default function ConnectGitHub() {
     try {
       // The answer sets a cookie, so that only this browser can finish the connection.
       const { auth_url: address } = unwrap(await api.post('/integrations/github/oauth/start', null, { withCredentials: true }))
+      // GitHub sends people back to this page, so the page they came from is kept for that moment.
       if (state?.from) sessionStorage.setItem(RETURN_TO, state.from)
       window.location.assign(address)
     } catch (error) {

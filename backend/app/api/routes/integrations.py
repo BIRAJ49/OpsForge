@@ -11,7 +11,7 @@ from jwt import PyJWTError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.logging import log_failure
 from app.core.permissions import get_current_user, require_admin, request_meta
 from app.core.response import success_response
@@ -123,7 +123,7 @@ def _connect(
 ):
     secret = payload.token or payload.password
     config = payload.model_dump(exclude={"token", "password"}, exclude_none=True)
-    upsert_platform_integration(db, provider, secret, config, admin)
+    upsert_platform_integration(db, provider, secret, config)
     ip, ua = request_meta(request)
     record_audit(
         db,
@@ -269,6 +269,7 @@ async def github_oauth_callback(
         )
     user_id = _github_oauth_user(state, browser)
     user = db.get(User, user_id) if user_id else None
+    release_connection(db)
     # Without a code, access was refused on GitHub's page.
     access = await _github_access(code) if user and code else None
     if not access:

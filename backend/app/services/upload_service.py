@@ -1,4 +1,5 @@
 import shutil
+import stat
 import struct
 import tempfile
 import zipfile
@@ -19,6 +20,8 @@ _CENTRAL_DIRECTORY_SIGNATURE = b"PK\x01\x02"
 _CENTRAL_DIRECTORY_ENTRY = struct.Struct("<4s6H3L5H2L")
 _MAX_ZIP_COMMENT_BYTES = (1 << 16) - 1
 _MAX_CENTRAL_DIRECTORY_BYTES = 32 * 1024 * 1024
+# macOS adds these to a ZIP.
+MAC_ENTRIES = {"__MACOSX", ".DS_Store"}
 
 
 def ensure_upload_allowed(file: UploadFile, size: int | None) -> None:
@@ -45,10 +48,17 @@ def extract_zip_upload(file: UploadFile) -> tuple[Path, dict]:
                 raise HTTPException(status_code=413, detail="File too large")
             out.write(chunk)
     try:
-        return extract_zip_archive(zip_path, temp_dir)
+        extract_dir, details = extract_zip_archive(zip_path, temp_dir)
+        return _project_folder(extract_dir), details
     except Exception:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
+
+
+def _project_folder(extract_dir: Path) -> Path:
+    """The top of the code: a ZIP of a folder has the folder itself around it."""
+    found = [path for path in extract_dir.iterdir() if path.name not in MAC_ENTRIES]
+    return found[0] if len(found) == 1 and found[0].is_dir() else extract_dir
 
 
 def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
@@ -56,13 +66,15 @@ def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
     try:
         _preflight_zip_archive(zip_path)
         with zipfile.ZipFile(zip_path) as archive:
-            members = archive.infolist()
-            if not members:
+            entries = archive.infolist()
+            if not entries:
                 raise HTTPException(status_code=400, detail="Invalid ZIP file")
-            if len(members) > settings.MAX_UPLOAD_FILE_COUNT:
+            if len(entries) > settings.MAX_UPLOAD_FILE_COUNT:
                 raise HTTPException(
                     status_code=413, detail="ZIP contains too many entries"
                 )
+            # A link could lead out of the folder, and the analysis does without them.
+            members = [entry for entry in entries if not _is_link(entry)]
             total_uncompressed = 0
             for member in members:
                 _validate_zip_member(member)
@@ -91,11 +103,14 @@ def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as source, target.open("wb") as destination:
                     shutil.copyfileobj(source, destination)
+            total_size = zip_path.stat().st_size
+            # Everything in it is unpacked now, and the disk is small.
+            zip_path.unlink()
             return extract_dir, {
                 "file_count": len(
                     [member for member in members if not member.is_dir()]
                 ),
-                "total_size": zip_path.stat().st_size,
+                "total_size": total_size,
             }
     except zipfile.BadZipFile as exc:
         raise HTTPException(status_code=400, detail="Invalid ZIP file") from exc
@@ -256,6 +271,10 @@ def cleanup_upload_path(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
+def _is_link(member: zipfile.ZipInfo) -> bool:
+    return stat.S_ISLNK(member.external_attr >> 16)
+
+
 def _validate_zip_member(member: zipfile.ZipInfo) -> None:
     name = member.filename.replace("\\", "/")
     target = Path(name)
@@ -271,8 +290,6 @@ def _validate_zip_member(member: zipfile.ZipInfo) -> None:
         raise HTTPException(status_code=400, detail="ZIP path traversal is not allowed")
     if Path(name).is_absolute() or member.is_dir() and not name.strip("/"):
         raise HTTPException(status_code=400, detail="Invalid ZIP path")
-    if (member.external_attr >> 16) & 0o170000 == 0o120000:
-        raise HTTPException(status_code=400, detail="ZIP symlinks are not allowed")
     if member.file_size > settings.MAX_UPLOAD_FILE_SIZE_MB * 1024 * 1024:
         raise HTTPException(
             status_code=400, detail="ZIP contains a file that is too large"

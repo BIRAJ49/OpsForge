@@ -15,7 +15,7 @@ import { useSearchText } from '../hooks/useSearchText'
 import { api, apiErrorMessage } from '../services/api'
 import { absoluteTime, environmentLabel, projectTypeLabel, relativeTime } from '../utils/format'
 import { forgetProject } from '../utils/generator'
-import { loadProjects, projectHome } from '../utils/projects'
+import { canDeploy, loadProjects, projectHome } from '../utils/projects'
 import ProjectSettingsForm from './ProjectSettingsForm'
 import './projects.css'
 
@@ -54,7 +54,7 @@ function ProjectCard({ project, onSettings, onDeploy, onDelete }) {
           <ButtonLink size="sm" variant="secondary" icon={Eye} to={projectHome(project)}>View</ButtonLink>
           <ButtonLink size="sm" variant="secondary" icon={FileCode2} to={`/app/generated-files?project=${id}`}>Files</ButtonLink>
           <GitHubPushLink size="sm" projectId={id} title="Push the generated files to GitHub">Push</GitHubPushLink>
-          <Button size="sm" variant="secondary" icon={Rocket} onClick={() => onDeploy(project)}>Deploy</Button>
+          {canDeploy(project) && <Button size="sm" variant="secondary" icon={Rocket} onClick={() => onDeploy(project)}>Deploy</Button>}
         </fieldset>
       </div>
     </Card>
@@ -85,6 +85,7 @@ export default function Projects() {
   const [message, setMessage] = useState(null)
   const [query, setQuery] = useSearchText()
   const wanted = query.trim().toLowerCase()
+  const deploys = projects?.some((project) => canDeploy(project))
   const found = (projects || []).filter(({ name, stack }) => `${name} ${stack}`.toLowerCase().includes(wanted))
 
   async function deploy({ id, name }) {
@@ -134,7 +135,7 @@ export default function Projects() {
       <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">Projects</h1>
-          <p className="page-description">Everything you generated or uploaded. Open a project, push its files to GitHub or roll it out.</p>
+          <p className="page-description">Everything you generated or uploaded. {deploys ? 'Open a project, push its files to GitHub or roll it out.' : 'Open a project or push its files to GitHub.'}</p>
         </div>
         <div className="page-actions">
           <ButtonLink to="/app/upload-project" variant="secondary" icon={UploadCloud}>Upload repository</ButtonLink>

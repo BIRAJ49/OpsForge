@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import delete, select
@@ -57,6 +58,11 @@ FRONTEND_RUNTIME_KEYS = (
     "install_with_source",
     "system_packages",
     "port_default",
+    "build_env_given",
+    "build_addresses",
+    "proxy_paths",
+    "proxy_sockets",
+    "proxy_rest",
 )
 BACKEND_RUNTIME_KEYS = (
     "dependency_files",
@@ -73,9 +79,16 @@ BACKEND_RUNTIME_KEYS = (
 )
 
 
-def analyze_project_path(
-    db: Session, project_id: int, owner_id: int, root: Path
-) -> ProjectAnalysis:
+@dataclass(frozen=True)
+class Findings:
+    """What is known about a code base, before it belongs to a project."""
+
+    data: dict
+    files: list[AnalysisFileSummary]
+
+
+def read_code(root: Path) -> Findings:
+    """Takes a while and may ask the AI, so it does without the database."""
     detection = detect_project(root)
     env_vars: dict[str, str] = {}
     warnings: list[str] = []
@@ -97,8 +110,13 @@ def analyze_project_path(
     )
     detection["project_profile_ai"] = ai_diagnostics
     recs = build_recommendations(detection)
-    data = {**detection, **recs}
+    return Findings({**detection, **recs}, summaries)
 
+
+def save_analysis(
+    db: Session, project_id: int, owner_id: int, findings: Findings
+) -> ProjectAnalysis:
+    data = findings.data
     _delete_analyses(db, project_id)
     analysis = ProjectAnalysis(
         project_id=project_id,
@@ -106,7 +124,7 @@ def analyze_project_path(
         analysis_json=data,
         **{key: data[key] for key in ANALYSIS_COLUMNS},
     )
-    analysis.files = summaries
+    analysis.files = findings.files
     db.add(analysis)
     db.flush()
     return analysis

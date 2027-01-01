@@ -75,7 +75,7 @@ background model-training or deployment worker.
   verified user and enforce project ownership or role checks. Namespace filtering
   restricts operational reads; admins have broader visibility. A shared cluster
   API identity does not create strong isolation from malicious tenants.
-- The uploader rejects traversal/symlinks and applies configurable limits.
+- The uploader rejects traversal, leaves out symbolic links and applies configurable limits.
   Masking reduces leaked secret values but is not a substitute for independent
   source/output inspection. Never send real credentials to inference services.
 - User OAuth/PAT and service integration values are masked in API status and

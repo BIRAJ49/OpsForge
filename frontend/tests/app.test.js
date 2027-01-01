@@ -185,11 +185,15 @@ describe('app', () => {
       })
 
       it('ends when there is nothing to renew it with', async () => {
+        sessionStorage.setItem('opsforge_generator_draft', 'A shop')
         await open('/app/settings', member)
         stored.delete('opsforge_refresh_token')
         await act(async () => { await read().catch(() => {}) })
         expect(heading()).toBe('Log in to continue')
         expect(requests('/auth/refresh')).toHaveLength(0)
+        // The same person can log in again and go on.
+        expect(sessionStorage.getItem('opsforge_generator_draft')).toBe('A shop')
+        sessionStorage.clear()
       })
     })
 
@@ -266,8 +270,11 @@ describe('app', () => {
 
     it('is over at once after logging out, whatever the server says', async () => {
       answers['/auth/logout'] = { status: 500, data: {} }
+      sessionStorage.setItem('opsforge_generator_draft', '{"requirement":"A private plan"}')
+      sessionStorage.setItem('opsforge_after_github', '/app/projects/7/github/push')
       const token = await open('/app/settings', member)
       await press('Log out')
+      expect(sessionStorage).toHaveLength(0)
       expect(window.location.pathname).toBe('/')
       expect(stored.size).toBe(0)
       const [logout] = requests('/auth/logout')

@@ -14,6 +14,7 @@ import * as pages from './config/pages'
 import { usePageStart } from './hooks/usePageStart'
 import { api, unwrap } from './services/api'
 import { clearSession, endSession, followOtherTabs, startPage, storedUser } from './utils/session'
+import { forgetTab } from './utils/tabStorage'
 
 /* The shape of a workspace page, for the moment before its code has arrived. */
 function PageLoading() {
@@ -271,6 +272,7 @@ function AppShell() {
 
   function logout() {
     void endSession()
+    forgetTab()
     startTransition(() => {
       setUser(null)
       void navigate('/')

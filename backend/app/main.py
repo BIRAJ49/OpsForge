@@ -39,11 +39,13 @@ from app.api.routes import (
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
 from app.core.exceptions import register_exception_handlers, unexpected_error
+from app.core.large_requests import LargeRequests
 from app.core.logging import configure_logging, request_id, log_failure
 from app.core.response import error_response, success_response
 from app.models import *  # noqa: F403
 from app.services.app_alert_service import watching_apps
 from app.services.auth_service import seed_admin
+from app.services.cleanup_service import cleaning_up
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +85,7 @@ async def lifespan(app: FastAPI):
             seed_admin(db)
             db.commit()
         try:
-            async with watching_apps():
+            async with watching_apps(), cleaning_up():
                 yield
         finally:
             engine.dispose()
@@ -98,6 +100,7 @@ app = FastAPI(
     and settings.APP_ENV.lower() in {"development", "local", "test"},
     lifespan=lifespan,
 )
+app.add_middleware(LargeRequests)
 
 
 @app.middleware("http")
@@ -191,7 +194,7 @@ def health():
 
 
 @app.get("/api/health/live", include_in_schema=False)
-def health_live():
+async def health_live():
     return success_response("OpsForge API is live", {"status": "healthy"})
 
 

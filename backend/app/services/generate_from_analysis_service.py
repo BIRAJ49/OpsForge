@@ -1,14 +1,16 @@
 import json
 import re
 import time
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
 import yaml
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.database import release_connection
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.models.project_analysis import ProjectAnalysis
@@ -22,6 +24,8 @@ from app.services.argocd_service import (
     isolated_app_project_manifest,
 )
 from app.services.compiled_app_service import SPRING_DATABASE_SCHEME
+from app.services.dev_proxy_service import REST, has_proxy, nginx_locations
+from app.services.frontend_api_service import build_address, is_api_address
 from app.services.generated_file_service import replace_files
 from app.services.github_repo_analyzer_service import GITHUB_RE
 from app.services.namespace_service import is_isolated_project, user_app_namespace
@@ -33,8 +37,9 @@ from app.services.node_app_service import (
     NPM_START,
 )
 from app.services.project_analyzer_service import PLATFORM_ENV_VARS
+from app.services.service_settings import database_parts, redis_parts, redis_values
 from app.services.setup_values import clean_folder, clean_setup
-from app.services.stack_detector_service import image_fingerprint
+from app.services.stack_detector_service import exposed_port, image_fingerprint
 from app.services.unsupported_stack_service import NOTHING_FOUND, NoTemplateError
 
 POSTGRES_PASSWORD_VAR = "POSTGRES_PASSWORD"
@@ -61,12 +66,14 @@ SPRING_DATABASE_VARS = (
     "SPRING_DATASOURCE_USERNAME",
     "SPRING_DATASOURCE_PASSWORD",
 )
-SERVER_DATABASES = {"PostgreSQL", "MySQL", "MongoDB"}
+POSTGRES = "PostgreSQL"
+SERVER_DATABASES = {POSTGRES, "MySQL", "MongoDB"}
 # A tag can be moved or removed, as 0.28.0 was. This commit is version 0.36.0.
 TRIVY_ACTION = (
     "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0"
 )
 FRONTEND_COMPOSE_PORT = 5173
+LOCAL_SERVER = "http://localhost"
 FRONTEND_SERVICE_PORT = 80
 # Without root, nginx cannot listen on port 80 in every cluster.
 FRONTEND_CONTAINER_PORT = 8080
@@ -85,6 +92,7 @@ SINGLE_PAGE_RULE = "try_files $uri $uri/ /index.html;"
 EXPORTED_PAGES_RULE = "try_files $uri $uri.html $uri/ =404;"
 NGINX_SITE = "/etc/nginx/conf.d/default.conf"
 ENV_EXAMPLE = ".env.example"
+COMPOSE_FILE = "docker-compose.yml"
 AUTOSCALER_FILE = "ingress-hpa.yaml"
 # The types of the files that start an image, and so depend on its user and port.
 STARTS_IMAGES = {"compose", "kubernetes", "helm"}
@@ -105,6 +113,7 @@ def generate_from_analysis(
     name_owner(project, staying, project.github_repo_url, github_username)
     options["stored_files"] = _content_to_match(project, staying)
     specs = build_analysis_files(project, analysis, options, github_username)
+    release_connection(db)
     specs = _ai_refine_specs(project, analysis, specs)
     return replace_files(db, project, specs, [file.file_path for file in staying])
 
@@ -153,6 +162,7 @@ def regenerate_one_file(
     existing = next(
         (f for f in project.generated_files if f.file_path == file_path), None
     )
+    release_connection(db)
     spec = _ai_refine_specs(project, analysis, specs)[0]
     if existing:
         for key, value in spec.items():
@@ -177,6 +187,8 @@ class _Component:
     build_args: dict[str, str] = field(default_factory=dict)
     # Unknown when the image comes from another Dockerfile than the generated one.
     user_id: int | None = None
+    # Where the image of the frontend sends the requests that are for the backend.
+    server: str = ""
 
     @property
     def dockerfile_path(self) -> str:
@@ -207,7 +219,7 @@ class _Component:
         return "." if self.root == "." else f"./{self.root}"
 
     def running_as(self, user_id: int, port: int) -> "_Component":
-        return _Component(**{**vars(self), "user_id": user_id, "port": port})
+        return replace(self, user_id=user_id, port=port)
 
 
 @dataclass
@@ -227,6 +239,9 @@ class _Plan:
     single_replica: bool
     db_name: str
     db_scheme: str
+    # The variables of the app about the database and Redis, and what they stand for.
+    database_parts: dict[str, str]
+    redis_parts: dict[str, str]
     app_env_names: list[str]
     secret_keys: list[str]
     host: str
@@ -288,9 +303,7 @@ def build_analysis_files(
     plan = _plan(project, analysis, options, github_username)
     specs = [
         *_docker_specs(plan),
-        _file(
-            "docker-compose.yml", "docker-compose.yml", "compose", _compose_file(plan)
-        ),
+        _file(COMPOSE_FILE, COMPOSE_FILE, "compose", _compose_file(plan)),
         *_env_specs(plan),
         _file(
             "ci-cd.yml",
@@ -364,15 +377,18 @@ def _plan(
     owner = _registry_owner(project, github_username)
     databases = set(profile.get("databases") or analysis.detected_databases or [])
     cache = set(profile.get("cache") or analysis.detected_cache or [])
-    postgres = "PostgreSQL" in databases
+    postgres = POSTGRES in databases
     redis = "Redis" in cache
-    backend, frontend = (
-        component
-        and _with_image_user(component, options, analysis_json.get("dockerfiles"))
-        for component in _components(analysis, profile, owner, app)
-    )
+    backend, frontend = _components(analysis, profile, options, owner, app)
     host = f"{project.namespace if is_isolated_project(project) else app}.local"
-    app_env_names = _app_env_names(profile, postgres, redis)
+    names = profile.get("environment_variables") or []
+    about_database = (
+        database_parts(names, only_database=databases & SERVER_DATABASES == {POSTGRES})
+        if postgres
+        else {}
+    )
+    about_redis = redis_parts(names) if redis else {}
+    app_env_names = _app_env_names(names, postgres, {*about_database, *about_redis})
     single_replica = "SQLite" in databases and not databases & SERVER_DATABASES
     existing_paths = set(analysis_json.get("existing_paths") or [])
     return _Plan(
@@ -391,6 +407,8 @@ def _plan(
         single_replica=single_replica,
         db_name=app.replace("-", "_"),
         db_scheme=backend_profile.get("database_url_scheme") or "postgresql",
+        database_parts=about_database,
+        redis_parts=about_redis,
         app_env_names=app_env_names,
         secret_keys=_secret_keys(app_env_names, postgres, single_replica),
         host=host,
@@ -398,13 +416,15 @@ def _plan(
         repo_url=_repo_url(project, owner, app),
         guide_path="DEPLOYMENT.md" if _has_readme(existing_paths) else "README.md",
         existing_paths=existing_paths,
-        notes=_missing_parts(analysis, profile) + _plan_notes(profile, databases),
+        notes=_missing_parts(analysis, profile)
+        + _plan_notes(profile, databases)
+        + _page_notes(frontend, backend, options),
         options=options,
     )
 
 
 def _components(
-    analysis: ProjectAnalysis, profile: dict, owner: str, app: str
+    analysis: ProjectAnalysis, profile: dict, options: dict, owner: str, app: str
 ) -> tuple[_Component | None, _Component | None]:
     frontend_profile = profile.get("frontend") or {}
     backend_profile = profile.get("backend") or {}
@@ -415,30 +435,62 @@ def _components(
     backend_root = clean_folder(
         backend_profile.get("root") or analysis.backend_path or "."
     )
-    backend = (
-        _backend_component(analysis, backend_profile, backend_root, owner, app)
-        if enabled["backend"]
-        else None
-    )
-    frontend = None
-    if enabled["frontend"]:
-        frontend = _Component(
-            role="frontend",
-            root=frontend_root,
-            port=FRONTEND_SERVICE_PORT,
-            image=f"ghcr.io/{owner}/{app}-frontend:latest",
-            dockerfile_name=(
-                "Dockerfile.frontend"
-                if backend and frontend_root == backend_root
-                else "Dockerfile"
-            ),
-            profile=frontend_profile,
-            build_args=_frontend_build_args(frontend_profile, backend),
+    known = analysis.analysis_json or {}
+    backend = None
+    if enabled["backend"]:
+        backend = _backend_component(
+            analysis, backend_profile, backend_root, owner, app
         )
-        if frontend.is_next_server:
-            frontend.port = int(frontend_profile.get("port") or NODE_PORT)
-            frontend.start_command = _next_start_command(frontend_profile)
-    return backend, frontend
+        guessed = backend.port == _detected_port(analysis)
+        backend = _fit_image(backend, options, known, keep_port=not guessed)
+    if not enabled["frontend"]:
+        return backend, None
+    frontend = _Component(
+        role="frontend",
+        root=frontend_root,
+        port=FRONTEND_SERVICE_PORT,
+        image=f"ghcr.io/{owner}/{app}-frontend:latest",
+        dockerfile_name=(
+            "Dockerfile.frontend"
+            if backend and frontend_root == backend_root
+            else "Dockerfile"
+        ),
+        profile=frontend_profile,
+    )
+    if frontend.is_next_server:
+        frontend.port = int(frontend_profile.get("port") or NODE_PORT)
+        frontend.start_command = _next_start_command(frontend_profile)
+    if backend:
+        _reach_backend(frontend, backend, f"{app}-backend", options)
+    return backend, _fit_image(frontend, options, known, keep_port=False)
+
+
+def _reach_backend(
+    frontend: _Component, backend: _Component, name: str, options: dict
+) -> None:
+    """The page knows the address of the backend, or asks its own server for the data."""
+    if (
+        frontend.is_static
+        and has_proxy(frontend.profile)
+        and _is_in_compose(name, options)
+    ):
+        frontend.server = f"{name}:{backend.port}"
+    frontend.build_args = _frontend_build_args(frontend, backend)
+
+
+def _is_in_compose(name: str, options: dict) -> bool:
+    """Whether the Compose file that will be used has this name.
+
+    nginx does not start with the name of a server that it cannot find.
+    """
+    stored = (options.get("stored_files") or {}).get(COMPOSE_FILE)
+    if stored is not None:
+        return name in stored
+    return _selected(_file("", COMPOSE_FILE, "compose", ""), options)
+
+
+def _detected_port(analysis: ProjectAnalysis) -> int:
+    return int((analysis.detected_ports or {}).get("backend") or 8000)
 
 
 def _next_start_command(profile: dict) -> str:
@@ -453,11 +505,7 @@ def _backend_component(
     return _Component(
         role="backend",
         root=root,
-        port=int(
-            backend_profile.get("port")
-            or (analysis.detected_ports or {}).get("backend")
-            or 8000
-        ),
+        port=int(backend_profile.get("port") or _detected_port(analysis)),
         image=f"ghcr.io/{owner}/{app}-backend:latest",
         dockerfile_name="Dockerfile",
         profile=backend_profile,
@@ -467,20 +515,33 @@ def _backend_component(
     )
 
 
-def _with_image_user(
-    component: _Component, options: dict, recorded: dict[str, str] | None
+def _fit_image(
+    component: _Component, options: dict, known: dict, *, keep_port: bool
 ) -> _Component:
     """Use the user and port of the generated image, if that is the image that will run.
 
-    Another Dockerfile can need root or a different port, so the files then keep
-    settings that suit any image.
+    Another Dockerfile can need root, so the files then keep settings that suit any
+    image. Its port is the one that it exposes, unless somebody chose a port.
     """
     user_id = _image_user(component)
-    if user_id is None:
-        return component
-    port = FRONTEND_CONTAINER_PORT if component.is_static else component.port
-    secured = component.running_as(user_id, port)
-    return secured if _runs_generated_image(secured, options, recorded) else component
+    secured = component
+    if user_id is not None:
+        port = FRONTEND_CONTAINER_PORT if component.is_static else component.port
+        secured = component.running_as(user_id, port)
+    if _runs_generated_image(secured, options, known.get("dockerfiles")):
+        return secured
+    port = None if keep_port else _own_port(component.dockerfile_path, options, known)
+    return replace(component, port=port) if port else component
+
+
+def _own_port(path: str, options: dict, known: dict) -> int | None:
+    """The port of a Dockerfile that stays as it is."""
+    if _selected(_file("", path, "docker", ""), options):
+        return None
+    stored = (options.get("stored_files") or {}).get(path)
+    if stored is not None:
+        return exposed_port(stored)
+    return (known.get("dockerfile_ports") or {}).get(path)
 
 
 def _image_user(component: _Component) -> int | None:
@@ -506,29 +567,45 @@ def _runs_generated_image(
     return recorded.get(path, generated) == generated
 
 
-def _frontend_build_args(
-    frontend_profile: dict, backend: _Component | None
-) -> dict[str, str]:
-    if not backend:
-        return {}
+def _frontend_build_args(frontend: _Component, backend: _Component) -> dict[str, str]:
+    server = f"{LOCAL_SERVER}:{backend.port}"
+    profile, proxied = frontend.profile, bool(frontend.server)
     return {
-        name: f"http://localhost:{backend.port}"
-        for name in frontend_profile.get("build_env") or []
-        if _is_api_url_variable(name)
+        name: build_address(name, server, profile, proxied=proxied)
+        for name in profile.get("build_env") or []
+        if is_api_address(name)
     }
 
 
-def _app_env_names(profile: dict, postgres: bool, redis: bool) -> list[str]:
-    managed = {POSTGRES_PASSWORD_VAR, *PLATFORM_ENV_VARS}
+def _page_notes(
+    frontend: _Component | None, backend: _Component | None, options: dict
+) -> list[str]:
+    """What the page needs and does not get from the generated files."""
+    if frontend is None:
+        return []
+    profile, notes = frontend.profile, []
+    given = {*frontend.build_args, *(profile.get("build_env_given") or [])}
+    missing = [name for name in profile.get("build_env") or [] if name not in given]
+    if missing:
+        note = f"The frontend reads {', '.join(missing)} when it is built. The generated files set no value for this."
+        if backend is None or backend.root != frontend.root:
+            path = _join(frontend.root, ".env.production")
+            note += f" Put it in `{path}`. Everyone can read it on the page, so never use a secret there."
+        notes.append(note)
+    left_out = backend and frontend.is_static and not frontend.server
+    image = _file("", frontend.dockerfile_path, "docker", "")
+    if left_out and has_proxy(profile) and _selected(image, options):
+        notes.append(
+            f"The page asks for its data on its own address. Generate `{COMPOSE_FILE}` as well, so that the image of the frontend can send these requests on to the backend."
+        )
+    return notes
+
+
+def _app_env_names(names: list[str], postgres: bool, known: set[str]) -> list[str]:
+    managed = {POSTGRES_PASSWORD_VAR, *PLATFORM_ENV_VARS, *known}
     if postgres:
         managed |= {DATABASE_URL_VAR, *SPRING_DATABASE_VARS}
-    if redis:
-        managed.add("REDIS_URL")
-    return [
-        name
-        for name in profile.get("environment_variables") or []
-        if name not in managed
-    ]
+    return [name for name in names if name not in managed]
 
 
 def _secret_keys(
@@ -566,7 +643,7 @@ def _plan_notes(profile: dict, databases: set[str]) -> list[str]:
     ]
     notes += [
         f"{database} was detected but is not provisioned; point the app at an external {database} server."
-        for database in sorted(databases & (SERVER_DATABASES - {"PostgreSQL"}))
+        for database in sorted(databases & (SERVER_DATABASES - {POSTGRES}))
     ]
     return list(dict.fromkeys(notes))
 
@@ -609,19 +686,21 @@ def name_owner(
     repo_url: str | None,
     github_username: str | None,
 ) -> None:
-    """Fill in the owner of the repository when the files were made without knowing it."""
+    """Fill in the repository and its owner when the files were made without knowing them."""
     owner = _repository_owner(repo_url)
     if owner is None:
         return
     # Files from before have the account of this server where the owner was not known,
-    # or the account of the person where the repository was not.
-    others = {UNKNOWN_OWNER, settings.GHCR_USERNAME, github_username or UNKNOWN_OWNER}
+    # or the account of the person where the repository was not. A push from before
+    # filled in the right owner, but kept the name of the project for the repository.
+    others = {UNKNOWN_OWNER, settings.GHCR_USERNAME, github_username or owner, owner}
     names = "|".join(re.escape(name.lower()) for name in sorted(others))
-    address = re.compile(
-        rf"(ghcr\\?\.io/|https://github\.com/)(?:{names})(?=/{app_slug(project.name)}[-.])"
-    )
+    app = app_slug(project.name)
+    image = re.compile(rf"(ghcr\\?\.io/)(?:{names})(?=/{app}-)")
+    repository = re.compile(rf"https://github\.com/(?:{names})/{app}\.git")
     for file in files:
-        file.content = address.sub(rf"\g<1>{owner.lower()}", file.content)
+        content = image.sub(rf"\g<1>{owner.lower()}", file.content)
+        file.content = repository.sub(_clone_url(repo_url), content)
 
 
 def image_repositories(project: Project, github_username: str | None) -> list[str]:
@@ -640,14 +719,14 @@ def _join(root: str, name: str) -> str:
     return name if root == "." else f"{root}/{name}"
 
 
-def _is_api_url_variable(name: str) -> bool:
-    return "API" in name or name.endswith(("_BACKEND_URL", "_SERVER_URL"))
+def _clone_url(url: str) -> str:
+    return f"{url.strip().rstrip('/').removesuffix('.git')}.git"
 
 
 def _repo_url(project: Project, owner: str, app: str) -> str:
-    url = (getattr(project, "github_repo_url", None) or "").strip().rstrip("/")
-    if url.startswith("https://github.com/"):
-        return f"{url.removesuffix('.git')}.git"
+    url = getattr(project, "github_repo_url", None) or ""
+    if url.strip().startswith("https://github.com/"):
+        return _clone_url(url)
     return f"https://github.com/{owner}/{app}.git"
 
 
@@ -874,12 +953,28 @@ def _shell_command(command: str) -> str:
     return json.dumps(["sh", "-c", command])
 
 
-def _pages_rule(profile: dict) -> str:
+def _nginx_rules(component: _Component) -> list[str]:
+    profile = component.profile
+    if not component.server:
+        return [_pages_rule(profile)]
+    locations = [
+        f"RUN sed -i 's|location / {{|{location} &|' {NGINX_SITE}"
+        for location in nginx_locations(profile, component.server)
+    ]
+    return [
+        "# As on the development server, these requests go on to the backend.",
+        *locations,
+        _pages_rule(profile, rest=bool(profile.get("proxy_rest"))),
+    ]
+
+
+def _pages_rule(profile: dict, *, rest: bool = False) -> str:
     exported = (
         profile.get("framework") == "Next.js"
         and profile.get("output_dir") == NEXT_EXPORT_FOLDER
     )
     rule = EXPORTED_PAGES_RULE if exported else SINGLE_PAGE_RULE
+    rule = REST if rest else rule
     return f"RUN sed -i 's|location / {{|& {rule}|' {NGINX_SITE}"
 
 
@@ -905,7 +1000,7 @@ def _frontend_dockerfile(component: _Component) -> str:
         "",
         f"FROM {server}:1.27-alpine",
         f"COPY --from=build /app/{profile.get('output_dir') or 'dist'} /usr/share/nginx/html",
-        _pages_rule(profile),
+        *_nginx_rules(component),
         *user,
         f"EXPOSE {component.port}",
         'CMD ["nginx", "-g", "daemon off;"]',
@@ -1119,21 +1214,41 @@ def _compose_build(component: _Component) -> str | dict:
 
 def _database_settings(plan: _Plan, password: str, host: str) -> dict[str, str]:
     """What the app reads to find its database."""
-    if plan.db_scheme == SPRING_DATABASE_SCHEME:
+    spring = plan.db_scheme == SPRING_DATABASE_SCHEME
+    if spring:
         address = f"{plan.db_scheme}://{host}:5432/{plan.db_name}"
-        return dict(zip(SPRING_DATABASE_VARS, (address, "postgres", password)))
-    # Go drivers ask for an encrypted connection, which this database does not have.
-    in_go = plan.backend is not None and _backend_runtime(plan.backend.profile) == "go"
-    options = "?sslmode=disable" if in_go else ""
-    return {
-        DATABASE_URL_VAR: f"{plan.db_scheme}://postgres:{password}@{host}:5432/{plan.db_name}{options}"
+    else:
+        # Go drivers ask for an encrypted connection, which this database does not have.
+        in_go = (
+            plan.backend is not None and _backend_runtime(plan.backend.profile) == "go"
+        )
+        options = "?sslmode=disable" if in_go else ""
+        address = f"{plan.db_scheme}://postgres:{password}@{host}:5432/{plan.db_name}{options}"
+    values = {
+        "url": address,
+        "host": host,
+        "port": "5432",
+        "user": "postgres",
+        "password": password,
+        "name": plan.db_name,
     }
+    main = (
+        dict(zip(SPRING_DATABASE_VARS, ("url", "user", "password")))
+        if spring
+        else {DATABASE_URL_VAR: "url"}
+    )
+    parts = {**main, **plan.database_parts}
+    return {name: values[part] for name, part in parts.items()}
 
 
 def _compose_file(plan: _Plan) -> str:
     services: dict = {}
     if plan.backend:
         services["backend"] = _compose_server(plan, plan.backend, plan.backend.port)
+        if plan.frontend and plan.frontend.server:
+            # The frontend finds the backend under the same name as in Kubernetes.
+            aliases = {"aliases": [plan.name("backend")]}
+            services["backend"]["networks"] = {"default": aliases}
     if plan.frontend:
         services["frontend"] = _compose_frontend(plan, plan.frontend)
     compose: dict = {"services": services}
@@ -1163,7 +1278,7 @@ def _compose_frontend(plan: _Plan, component: _Component) -> dict:
 
 def _compose_server(plan: _Plan, component: _Component, port: int) -> dict:
     server: dict = {"build": _compose_build(component)}
-    if plan.app_env_names:
+    if plan.app_env_names or plan.database_parts or plan.redis_parts:
         server["env_file"] = [{"path": ".env", "required": False}]
     environment = {}
     dependencies = {}
@@ -1172,7 +1287,7 @@ def _compose_server(plan: _Plan, component: _Component, port: int) -> dict:
         environment |= _database_settings(plan, from_env, "postgres")
         dependencies["postgres"] = {"condition": "service_healthy"}
     if plan.redis:
-        environment["REDIS_URL"] = "redis://redis:6379/0"
+        environment |= redis_values(plan.redis_parts, "redis")
         dependencies["redis"] = {"condition": "service_started"}
     if environment:
         server["environment"] = environment
@@ -1200,10 +1315,9 @@ def _compose_postgres(plan: _Plan) -> dict:
     }
 
 
-def _database_setting_names(plan: _Plan) -> str:
-    if plan.db_scheme == SPRING_DATABASE_SCHEME:
-        return f"{', '.join(SPRING_DATABASE_VARS)} are"
-    return f"{DATABASE_URL_VAR} is"
+def _listed(names: Iterable[str]) -> str:
+    names = list(names)
+    return f"{', '.join(names)} {'is' if len(names) == 1 else 'are'}"
 
 
 def _env_specs(plan: _Plan) -> list[dict[str, str]]:
@@ -1213,14 +1327,20 @@ def _env_specs(plan: _Plan) -> list[dict[str, str]]:
         return []
     lines = ["# Copy this file to .env and fill in real values. Never commit .env."]
     if plan.postgres:
+        names = [
+            name
+            for name in _database_settings(plan, "", "")
+            if name != POSTGRES_PASSWORD_VAR
+        ]
         lines += [
             "# Use a URL-safe value (letters and digits), for example: openssl rand -hex 24",
             f"{POSTGRES_PASSWORD_VAR}=",
-            f"# {_database_setting_names(plan)} built from POSTGRES_PASSWORD by docker-compose.yml and the Kubernetes manifests.",
+            f"# {_listed(names)} built from POSTGRES_PASSWORD by docker-compose.yml and the Kubernetes manifests.",
         ]
     if plan.redis:
+        names = redis_values(plan.redis_parts, "")
         lines.append(
-            "# REDIS_URL is set by docker-compose.yml and the Kubernetes ConfigMap."
+            f"# {_listed(names)} set by docker-compose.yml and the Kubernetes ConfigMap."
         )
     lines += [f"{name}=replace-with-secure-value" for name in plan.app_env_names]
     return [_file(ENV_EXAMPLE, ENV_EXAMPLE, "env", "\n".join(lines) + "\n")]
@@ -1275,7 +1395,10 @@ def _workflow(plan: _Plan) -> str:
     ]
     for component in plan.components:
         # Protocol-relative, so the browser uses the page's own scheme (http now, https once TLS is added).
-        build_args = {name: f"//{plan.api_host}" for name in component.build_args}
+        build_args = {
+            name: re.sub(rf"^{LOCAL_SERVER}:\d+", f"//{plan.api_host}", value)
+            for name, value in component.build_args.items()
+        }
         repository = component.image.rsplit(":", 1)[0]
         lines += [
             f"      - name: Build and push {component.role} image",
@@ -1455,6 +1578,7 @@ def _server_environment(plan: _Plan) -> str:
         + "".join(
             f'            - name: {name}\n              value: "{value}"\n'
             for name, value in database.items()
+            if name != POSTGRES_PASSWORD_VAR
         )
     )
 
@@ -1534,7 +1658,8 @@ def _data_services(plan: _Plan, values: _Values) -> str:
 def _configmap(plan: _Plan, values: _Values) -> str:
     data = f"  APP_ENV: {plan.env}\n"
     if plan.redis:
-        data += f"  REDIS_URL: redis://{plan.name('redis')}:6379/0\n"
+        for name, value in redis_values(plan.redis_parts, plan.name("redis")).items():
+            data += f"  {yaml.safe_dump({name: value})}"
     return f"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {plan.name('config')}\n  namespace: {values.namespace}\ndata:\n{data}"
 
 

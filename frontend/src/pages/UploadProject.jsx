@@ -1,6 +1,6 @@
 import { FileSearch } from 'lucide-react'
 import { useId, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Field } from '../components/ui/Field'
 import { FileDrop } from '../components/ui/FileDrop'
@@ -8,6 +8,7 @@ import { ModeChoice } from '../components/ui/ModeChoice'
 import { Notice } from '../components/ui/Notice'
 import { Toggle } from '../components/ui/Toggle'
 import { useLoad } from '../hooks/useLoad'
+import { useNavigateFromHere } from '../hooks/useNavigateFromHere'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
 import { environmentLabel, projectTypeLabel } from '../utils/format'
 
@@ -79,7 +80,7 @@ function sendProject(source, form, onUploaded) {
 
 export default function UploadProject() {
   const id = useId()
-  const navigate = useNavigate()
+  const navigate = useNavigateFromHere()
   // Without the settings the page works as well, with development preselected.
   const { data: settings } = useLoad(loadSettings)
   const [source, setSource] = useState('zip')

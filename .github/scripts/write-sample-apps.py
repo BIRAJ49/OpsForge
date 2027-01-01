@@ -18,7 +18,7 @@ from app.models.project import DeploymentType, Environment, Project  # noqa: E40
 from app.services.generate_from_analysis_service import (  # noqa: E402
     generate_from_analysis,
 )
-from app.services.project_analyzer_service import analyze_project_path  # noqa: E402
+from app.services.project_analyzer_service import read_code, save_analysis  # noqa: E402
 
 # The same versions as OpsForge itself, so they are kept up to date in one place.
 PYTHON_PACKAGES = [
@@ -170,7 +170,8 @@ SAMPLES["sample-next"] = {
 }
 """,
 }
-# Two apps in TypeScript that need a build: the backend on a port of its own, and Angular.
+# Two apps in TypeScript that need a build: the backend on a port of its own, and Angular,
+# which asks its own address for the data.
 SAMPLES["sample-nest"] = {
     "package.json": json.dumps(
         {
@@ -212,7 +213,7 @@ import { NestFactory } from '@nestjs/core'
 
 @Controller()
 class Home {
-  @Get()
+  @Get(['', 'api'])
   status() {
     return { status: 'running' }
   }
@@ -264,6 +265,9 @@ NestFactory.create(App).then((app) => app.listen(process.env.PORT ?? 4000))
             },
         }
     ),
+    "frontend/proxy.conf.json": json.dumps(
+        {"/api": {"target": "http://localhost:4000"}}
+    ),
     "frontend/tsconfig.json": json.dumps(
         {
             "compilerOptions": {
@@ -312,7 +316,7 @@ def main() -> None:
             environment=Environment.dev,
             deployment_type=DeploymentType.kubernetes,
         )
-        analysis = analyze_project_path(database, project.id, 1, root)
+        analysis = save_analysis(database, project.id, 1, read_code(root))
         generated = generate_from_analysis(database, project, analysis)
         write(root, {item.file_path: item.content for item in generated})
 

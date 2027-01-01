@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.permissions import get_current_user, rate_limit, request_meta
 from app.core.response import success_response
@@ -9,6 +10,7 @@ from app.models.download import Download
 from app.models.project import Project
 from app.schemas.user import AccountDeletion, PasswordChange, UserOut
 from app.services import account_service
+from app.services.argocd_service import deployable_ids
 from app.services.audit_service import record_audit
 from app.services.project_service import analyzed_project_ids
 
@@ -110,6 +112,7 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
         }
         for project in projects[:8]
     ]
+    deployable = deployable_ids(db, [project.id for project in projects])
     return success_response(
         "User dashboard loaded",
         {
@@ -117,6 +120,8 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
             "saved_projects": len(projects),
             "downloads": downloads,
             "account_type": current_user.role.value,
+            "can_deploy": settings.PROJECT_NAMESPACE_PROVISIONING_ENABLED
+            or bool(deployable),
             "recent_projects": recent_projects,
         },
     )

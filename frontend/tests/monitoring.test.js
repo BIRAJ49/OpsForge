@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Monitoring from '../src/pages/Monitoring'
 import { api } from '../src/services/api'
 import { chartState, mergeMetricSeries } from '../src/utils/metricSeries'
-import { later, refused, response, setUpPage, unreachable } from './page'
+import { later, refused, response, setUpPage, switchTab, unreachable } from './page'
 
 const at = '2026-12-25T00:00:00Z'
 const alertId = 'a'.repeat(64)
@@ -98,6 +98,31 @@ describe('Monitoring page', () => {
       await act(async () => vi.advanceTimersByTimeAsync(30_000))
       expect(page.find('[role="alert"]').textContent).toContain('Everything below is from')
       expect(page.text()).toContain('checkout-api')
+    })
+
+    it('asks for nothing in a hidden tab, and at once when it is shown again', async () => {
+      vi.useFakeTimers()
+      await open()
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(requests('/monitoring/projects/1')).toBe(2)
+      await switchTab(true)
+      await act(async () => vi.advanceTimersByTimeAsync(600_000))
+      expect(requests('/monitoring/projects/1')).toBe(2)
+      await switchTab(false)
+      expect(requests('/monitoring/projects/1')).toBe(3)
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(requests('/monitoring/projects/1')).toBe(4)
+    })
+
+    it('does not ask early after a short look at another tab', async () => {
+      vi.useFakeTimers()
+      await open()
+      await switchTab(true)
+      await act(async () => vi.advanceTimersByTimeAsync(10_000))
+      await switchTab(false)
+      expect(requests('/monitoring/projects/1')).toBe(1)
+      await act(async () => vi.advanceTimersByTimeAsync(20_000))
+      expect(requests('/monitoring/projects/1')).toBe(2)
     })
 
     it('respects a project that is not to be monitored', async () => {

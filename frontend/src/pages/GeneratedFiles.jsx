@@ -11,7 +11,7 @@ import { Notice } from '../components/ui/Notice'
 import { PanelError, PanelLoading, SkeletonText } from '../components/ui/PanelState'
 import { useLoad } from '../hooks/useLoad'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
-import { downloadBlob } from '../utils/download'
+import { downloadBlob, downloadName } from '../utils/download'
 import { counted, fileTypeLabel, groupByFileType } from '../utils/format'
 import { loadProjects, projectHome } from '../utils/projects'
 
@@ -110,8 +110,7 @@ function ProjectFiles({ projectId, project, name }) {
     setMessage('')
     try {
       const response = await api.get(`/projects/${projectId}/download/zip`, { responseType: 'blob' })
-      const [, name] = /filename="?([^"]+)"?/.exec(response.headers?.['content-disposition']) || []
-      downloadBlob(response.data, name || 'opsforge-generated-files.zip')
+      downloadBlob(response.data, downloadName(response, 'opsforge-generated-files.zip'))
     } catch (error) {
       setMessage(apiErrorMessage(error, 'The ZIP could not be downloaded. Try again in a moment.'))
     }

@@ -64,6 +64,23 @@ describe('deployments', () => {
     expect(page.control('Propose a change').disabled).toBe(true)
   })
 
+  it('explains that deploying is switched off instead of offering it', async () => {
+    projects = [{ ...shop, can_deploy: false }]
+    deployments = []
+    await open()
+    expect(page.text()).toContain('Deploying is switched off')
+    expect(page.control('Open projects').getAttribute('href')).toBe('/app/projects')
+    expect(page.find('table')).toBeNull()
+    expect(page.text()).not.toContain('Propose a change')
+  })
+
+  it('keeps showing earlier deployments when deploying is switched off', async () => {
+    projects = [{ ...shop, can_deploy: false }]
+    await open()
+    expect(page.text()).toContain('Deploying is switched off')
+    expect(rows()).toHaveLength(3)
+  })
+
   it('shows an error instead of an empty history and loads again on Retry', async () => {
     api.get.mockRejectedValue(unreachable())
     await open()

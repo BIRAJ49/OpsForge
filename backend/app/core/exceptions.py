@@ -218,12 +218,20 @@ ACCOUNT_ERRORS = {
         "Admin accounts cannot be deleted here.",
     ),
 }
+UPLOAD_ERRORS = {
+    (429, "Another upload is running"): (
+        "UPLOAD_BUSY",
+        "Another upload is still being read. Try again in a moment.",
+    ),
+}
+
 PUBLIC_ERRORS = (
     GITHUB_PUSH_ERRORS
     | DEPLOYMENT_ERRORS
     | HEALING_ERRORS
     | SCAN_ERRORS
     | ACCOUNT_ERRORS
+    | UPLOAD_ERRORS
 )
 
 
