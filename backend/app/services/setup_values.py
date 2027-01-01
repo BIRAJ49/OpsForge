@@ -6,6 +6,8 @@ break or a special character could end the value and add something else to the f
 
 import re
 
+from app.services.source_files import is_plain_folder
+
 LINE_BREAKS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")
 FOLDER = re.compile(r"[\w.(][\w.@+() /-]*")
 VARIABLE = re.compile(r"[\w.-]+", re.ASCII)
@@ -17,6 +19,9 @@ VARIABLE_LISTS = (
     "server_env",
 )
 WHOLE_REPOSITORY = "."
+# They come from the repository and go into the commands of a Dockerfile.
+WORKSPACE = "workspace"
+WORKSPACE_BUILDS = "workspace_builds"
 
 
 def clean_folder(value: str) -> str:
@@ -42,6 +47,11 @@ def _clean_values(values: dict) -> dict:
         if cleaned.get(key):
             names = [str(name) for name in cleaned[key]]
             cleaned[key] = [name for name in names if VARIABLE.fullmatch(name)]
+    if cleaned.get(WORKSPACE):
+        cleaned[WORKSPACE] = clean_folder(cleaned[WORKSPACE])
+    if cleaned.get(WORKSPACE_BUILDS):
+        folders = cleaned[WORKSPACE_BUILDS]
+        cleaned[WORKSPACE_BUILDS] = [name for name in folders if is_plain_folder(name)]
     return cleaned
 
 

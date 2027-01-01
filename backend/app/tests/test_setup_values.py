@@ -82,6 +82,18 @@ def test_a_line_break_never_adds_to_a_generated_file(tmp_path):
     assert steps(after) == steps(before)
 
 
+def test_a_database_that_somebody_removes_stays_away(tmp_path):
+    files = {**FULLSTACK, "api/requirements.txt": "fastapi\npsycopg2-binary\nredis\n"}
+    analysis = analyze(tmp_path, files)
+    assert {"postgres", "redis"} <= services(analysis)
+    analysis.analysis_json["project_profile"] |= {"databases": [], "cache": []}
+    assert services(analysis) == {"backend", "frontend"}
+
+
+def services(analysis) -> set[str]:
+    return set(yaml.safe_load(generate(analysis)["docker-compose.yml"])["services"])
+
+
 @pytest.mark.parametrize("folder", [BREAK, "${{ github.token }}", "web #1"])
 def test_a_folder_that_is_none_stays_out_of_the_workflow(tmp_path, folder):
     analysis = analyze(tmp_path, FULLSTACK)
