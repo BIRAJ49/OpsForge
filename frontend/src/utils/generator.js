@@ -1,6 +1,7 @@
 import { api, unwrap } from '../services/api'
 import { downloadBlob } from './download'
 import { buildPdf } from './pdf'
+import { DRAFT } from './tabStorage'
 import { zipFiles } from './zip'
 
 export const PROJECT_TYPES = [
@@ -28,7 +29,6 @@ const TOOLS_BY_TYPE = {
 const PROJECTS_KEY = 'opsforge_generated_projects'
 const GUEST_COUNT_KEY = 'opsforge_guest_generation_count'
 const GUEST_ID_KEY = 'opsforge_guest_id'
-const DRAFT_KEY = 'opsforge_generator_draft'
 
 let fallbackIdCounter = 0
 
@@ -42,12 +42,13 @@ function createLocalId() {
   return `${Date.now().toString(36)}-${randomPart}`
 }
 
-function slugify(value, fallback = 'generated-project') {
+/** A name for a file or a project. Titles without plain letters get the fallback. */
+export function slugify(value, fallback = 'generated-project') {
   const slug = String(value || '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')
-  return slug || fallback
+  return slug.length > 1 ? slug : fallback
 }
 
 export function getGuestId() {
@@ -107,9 +108,11 @@ export function projectsForUser(user) {
   })
 }
 
+export const draftText = () => sessionStorage.getItem(DRAFT)
+
 /** What was entered on the generator page and is not generated yet, for as long as this tab is open. */
 export function readDraft() {
-  const text = sessionStorage.getItem(DRAFT_KEY)
+  const text = draftText()
   try {
     return { ...JSON.parse(text) }
   } catch {
@@ -119,11 +122,12 @@ export function readDraft() {
 }
 
 export function saveDraft(draft) {
-  sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+  sessionStorage.setItem(DRAFT, JSON.stringify(draft))
 }
 
-export function clearDraft() {
-  sessionStorage.removeItem(DRAFT_KEY)
+/** Forgets the draft that was generated, but not one that was entered while that took its time. */
+export function clearDraft(generated) {
+  if (draftText() === generated) sessionStorage.removeItem(DRAFT)
 }
 
 const withoutText = (projectType) => `Generated from the ${projectType} template.`
@@ -156,10 +160,11 @@ function inferTitle(description, projectType) {
 
 function inferBlueprint(description, selectedProjectType, selectedDifficulty) {
   const text = description.toLowerCase()
-  const has = (...words) => words.some((word) => text.includes(word))
+  // Whole words only: "therapist" is no API, and "laws" are no AWS.
+  const has = (...words) => new RegExp(String.raw`\b(?:${words.join('|')})(?:s|d|ized)?\b`).test(text)
   const projectType = has('terraform', 'ec2', 'aws', 'vpc', 'iam')
     ? 'AWS Deployment'
-    : has('monitoring', 'grafana', 'prometheus', 'alerts')
+    : has('monitoring', 'grafana', 'prometheus', 'alert', 'alerting')
       ? 'Monitoring'
       : has('self healing', 'self-healing', 'auto heal', 'auto-heal', 'rollback')
         ? 'Self-Healing DevOps'
@@ -178,10 +183,10 @@ function inferBlueprint(description, selectedProjectType, selectedDifficulty) {
       : selectedDifficulty
 
   const tools = [
-    has('react', 'frontend', 'dashboard') && 'React',
+    has('react', 'reactjs', 'frontend', 'dashboard') && 'React',
     has('fastapi', 'api', 'backend') && 'FastAPI',
-    has('postgres', 'database', 'sql') && 'PostgreSQL',
-    has('redis', 'cache', 'queue') && 'Redis',
+    has('postgres', 'postgresql', 'database', 'sql') && 'PostgreSQL',
+    has('redis', 'cache', 'caching', 'queue') && 'Redis',
     (projectType === 'Docker' || has('docker', 'container', 'compose')) && 'Docker',
     (projectType === 'Kubernetes' || has('kubernetes', 'k8s')) && 'Kubernetes',
     has('helm') && 'Helm',
@@ -189,7 +194,7 @@ function inferBlueprint(description, selectedProjectType, selectedDifficulty) {
     (projectType === 'AWS Deployment' || has('aws', 'terraform')) && 'Terraform',
     has('monitoring', 'prometheus') && 'Prometheus',
     has('grafana') && 'Grafana',
-    has('security', 'trivy', 'scan') && 'Trivy',
+    has('security', 'trivy', 'scan', 'scanner', 'scanning') && 'Trivy',
   ].filter(Boolean)
 
   return {

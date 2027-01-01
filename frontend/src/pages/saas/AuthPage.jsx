@@ -1,9 +1,10 @@
 import { startTransition, useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
 import { Card, CardContent } from '../../components/ui/Card'
 import { Notice } from '../../components/ui/Notice'
 import { preloadPage } from '../../config/pages'
+import { useNavigateFromHere } from '../../hooks/useNavigateFromHere'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { saveSession, startPage } from '../../utils/session'
 
@@ -161,7 +162,7 @@ function AuthLayout({ children }) {
 }
 
 export default function AuthPage({ mode = 'login', onAuthenticated }) {
-  const navigate = useNavigate()
+  const navigate = useNavigateFromHere()
   const { state } = useLocation()
   const [step, setStep] = useState(mode)
   const [account, setAccount] = useState({ email: state?.email || '' })

@@ -63,6 +63,17 @@ describe('generated files', () => {
     expect(page.find('.file-browser-names').textContent).toBe('No files match that search.')
   })
 
+  it.each([
+    [`attachment; filename="project.zip"; filename*=UTF-8''%F0%9F%9A%80.zip`, '\u{1f680}.zip'],
+    [undefined, 'opsforge-generated-files.zip'],
+  ])('names the ZIP as the server says: %s', async (header, name) => {
+    const names = recordDownloads()
+    answers['/projects/7/download/zip'] = () => ({ data: new Blob(['zip']), headers: { 'content-disposition': header } })
+    await open()
+    await page.press('Download ZIP')
+    expect(names).toEqual([name])
+  })
+
   it('copies, downloads and regenerates the file that is open', async () => {
     vi.useFakeTimers()
     const names = recordDownloads()

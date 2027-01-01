@@ -1,4 +1,6 @@
+import re
 from io import BytesIO
+from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -217,8 +219,19 @@ def download_file(
     return Response(
         content=file.content,
         media_type="text/plain",
-        headers={"Content-Disposition": f'attachment; filename="{file.file_name}"'},
+        headers=_attachment(file.file_name),
     )
+
+
+def _attachment(name: str, kind: str = "") -> dict[str, str]:
+    """A header can only hold plain letters, so the real name comes along encoded."""
+    plain = re.sub(r"[^\w.]+", "-", name, flags=re.ASCII)
+    if not re.search(r"[^\W_]", plain, re.ASCII):
+        plain = "project"
+    value = f'attachment; filename="{plain}{kind}"'
+    if plain != name:
+        value += f"; filename*=UTF-8''{quote(name + kind, safe='')}"
+    return {"Content-Disposition": value}
 
 
 def _project_files(db: Session, project_id: int, current_user=None):
@@ -283,7 +296,7 @@ def download_project_zip(
     return Response(
         content=archive.read(),
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{project.name}.zip"'},
+        headers=_attachment(project.name, ".zip"),
     )
 
 
@@ -341,5 +354,5 @@ def download_project_pdf(
     return Response(
         content=build_pdf(result["title"], _plan_for(project, result)),
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{project.name}.pdf"'},
+        headers=_attachment(project.name, ".pdf"),
     )
