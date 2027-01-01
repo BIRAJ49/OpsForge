@@ -58,6 +58,11 @@ FRONTEND_RUNTIME_KEYS = (
     "install_with_source",
     "system_packages",
     "port_default",
+    "build_env_given",
+    "build_addresses",
+    "proxy_paths",
+    "proxy_sockets",
+    "proxy_rest",
 )
 BACKEND_RUNTIME_KEYS = (
     "dependency_files",
