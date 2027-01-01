@@ -75,6 +75,7 @@ const publicErrors = new Map([
   ['CONFLICT', 'Something changed in the meantime. Reload the page, then try again.'],
   ['RATE_LIMITED', 'Too many requests. Try again later.'],
   ['PAYLOAD_TOO_LARGE', 'The upload is too large.'],
+  ['UPLOAD_BUSY', 'Another upload is still being read. Try again in a moment.'],
   ['INVALID_UPLOAD', 'This ZIP could not be read. Check that it opens on your computer, contains your source code and is smaller than 50 MB.'],
   ['ANALYSIS_FAILED', 'Your files arrived, but the analysis did not finish. Try again in a moment.'],
   ['STACK_NOT_SUPPORTED', 'OpsForge has no template for this project, so there are no files to generate.'],
