@@ -16,6 +16,7 @@ from app.models.integration import Integration
 from app.models.password_reset_token import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
+from app.services.argocd_service import require_unregistered
 from app.services.auth_service import create_token_pair, end_logins
 
 OWN_RECORDS = (
@@ -54,6 +55,8 @@ def delete_account(db: Session, user: User, password: str) -> None:
     if user.role == UserRole.ADMIN:
         raise HTTPException(400, "Admins cannot delete their own account")
     _check_password(user, password)
+    for project in user.projects:
+        require_unregistered(db, project)
     for column in MENTIONS:
         db.execute(
             update(column.class_).where(column == user.id).values({column: None})

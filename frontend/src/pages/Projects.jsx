@@ -106,7 +106,7 @@ export default function Projects() {
   async function remove({ id, name }) {
     const agreed = await confirmAction({
       title: `Delete ${name}?`,
-      text: 'Its files, analysis and history are removed from OpsForge for good. Your GitHub repository and anything already deployed stay as they are.',
+      text: 'Its files, analysis and history are removed from OpsForge for good. Your GitHub repository and anything you deployed yourself stay as they are.',
       action: 'Delete project',
       danger: true,
     })

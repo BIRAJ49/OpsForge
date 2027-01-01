@@ -27,7 +27,7 @@ def _hash_token(token: str) -> str:
 
 
 def create_token_pair(db: Session, user: User) -> dict:
-    access_token = create_access_token(str(user.id), user.role.value)
+    access_token = create_access_token(user)
     refresh_token = generate_refresh_token()
     db.add(
         RefreshToken(

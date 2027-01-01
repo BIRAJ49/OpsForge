@@ -178,9 +178,12 @@ function ProjectGitOps({ project, projects }) {
     const repository = repositoryName(project.github_repo_url)
     const confirmed = await confirmAction({ title: `Register ${project.name}?`, text: `Argo CD may deploy the folder ${path} of ${repository} to the cluster right away.`, action: 'Register application' })
     if (!confirmed) return
-    const describe = (error, fallback) => (error.response?.data?.error_code === 'CONFLICT'
-      ? `Argo CD cannot use ${repository}. The repository has to be public, and its branch ${status.target_revision} needs the folder ${path} with the generated files.`
-      : clusterErrorMessage(error, fallback))
+    const branch = status.target_revision
+    const reasons = {
+      CONFLICT: `Argo CD cannot use ${repository}. The repository has to be public, and its branch ${branch} needs the folder ${path} with the generated files.`,
+      GITHUB_DEPLOYMENT_BRANCH_MISSING: `${repository} has no branch ${branch}, and OpsForge only deploys that one. Rename the default branch of the repository to ${branch} on GitHub, then register again.`,
+    }
+    const describe = (error, fallback) => reasons[error.response?.data?.error_code] ?? clusterErrorMessage(error, fallback)
     await send('application', { params: { path }, done: 'Registered. Argo CD now reads the repository, and the result appears here in a moment.', failed: 'The application could not be registered. Try again in a moment.', describe })
   }
 

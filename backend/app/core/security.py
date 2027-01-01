@@ -1,3 +1,4 @@
+import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -6,6 +7,7 @@ from jwt import PyJWTError
 from passlib.context import CryptContext
 
 from app.core.config import settings
+from app.models.user import User
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -21,21 +23,32 @@ def verify_password(password: str, password_hash: str | None) -> bool:
     return pwd_context.verify(password, password_hash)
 
 
-def create_access_token(
-    subject: str, role: str, expires_delta: timedelta | None = None
-) -> str:
+def password_mark(password_hash: str) -> str:
+    """Changes with the password, and tells nothing about it."""
+    key = settings.JWT_SECRET_KEY.encode()
+    return hmac.new(key, password_hash.encode(), "sha256").hexdigest()[:32]
+
+
+def create_access_token(user: User, expires_delta: timedelta | None = None) -> str:
     expires = datetime.now(UTC) + (
         expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
     payload: dict[str, Any] = {
-        "sub": subject,
-        "role": role,
+        "sub": str(user.id),
+        "role": user.role.value,
+        "password": password_mark(user.password_hash),
         "exp": expires,
         "type": "access",
     }
     return jwt.encode(
         payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM
     )
+
+
+def made_with_current_password(payload: dict[str, Any], user: User) -> bool:
+    """A new password ends every login from before it."""
+    mark = str(payload.get("password"))
+    return hmac.compare_digest(mark, password_mark(user.password_hash))
 
 
 def decode_token(token: str) -> dict[str, Any] | None:

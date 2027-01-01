@@ -102,6 +102,7 @@ def generate_from_analysis(
     options = {"generate_github_actions": False, **(options or {})}
     require_template(analysis, options)
     staying = _staying_files(project, analysis, options, github_username)
+    name_owner(project, staying, project.github_repo_url, github_username)
     options["stored_files"] = _content_to_match(project, staying)
     specs = build_analysis_files(project, analysis, options, github_username)
     specs = _ai_refine_specs(project, analysis, specs)
@@ -592,22 +593,32 @@ def _repository_owner(repo_url: str | None) -> str | None:
 
 
 def _registry_owner(project: Project, github_username: str | None) -> str:
-    """The account in image addresses: never the one that runs this server."""
+    """The account in image addresses: never the one that runs this server.
+
+    A workflow may only publish images for the owner of its repository.
+    """
     repo_url = getattr(project, "github_repo_url", None)
-    owner = github_username or _repository_owner(repo_url) or UNKNOWN_OWNER
+    owner = _repository_owner(repo_url) or github_username or UNKNOWN_OWNER
     # Image and registry paths must be lowercase; GitHub logins are not.
     return owner.lower()
 
 
-def name_owner(project: Project, files: list[GeneratedFile], repo_url: str) -> None:
+def name_owner(
+    project: Project,
+    files: list[GeneratedFile],
+    repo_url: str | None,
+    github_username: str | None,
+) -> None:
     """Fill in the owner of the repository when the files were made without knowing it."""
     owner = _repository_owner(repo_url)
     if owner is None:
         return
-    # Files from before have the account of this server where the owner was not known.
-    unknown = "|".join(map(re.escape, (UNKNOWN_OWNER, settings.GHCR_USERNAME.lower())))
+    # Files from before have the account of this server where the owner was not known,
+    # or the account of the person where the repository was not.
+    others = {UNKNOWN_OWNER, settings.GHCR_USERNAME, github_username or UNKNOWN_OWNER}
+    names = "|".join(re.escape(name.lower()) for name in sorted(others))
     address = re.compile(
-        rf"(ghcr\\?\.io/|https://github\.com/)(?:{unknown})(?=/{app_slug(project.name)}[-.])"
+        rf"(ghcr\\?\.io/|https://github\.com/)(?:{names})(?=/{app_slug(project.name)}[-.])"
     )
     for file in files:
         file.content = address.sub(rf"\g<1>{owner.lower()}", file.content)
@@ -615,9 +626,9 @@ def name_owner(project: Project, files: list[GeneratedFile], repo_url: str) -> N
 
 def image_repositories(project: Project, github_username: str | None) -> list[str]:
     """Registry paths of every image the generated manifests can reference."""
-    # The files name the owner of the repository when GitHub was not connected yet.
-    owners = {_registry_owner(project, name): None for name in (github_username, None)}
-    owners.pop(UNKNOWN_OWNER, None)
+    # Files that were pushed earlier can still name the person instead of the owner.
+    names = (_registry_owner(project, github_username), (github_username or "").lower())
+    owners = [name for name in dict.fromkeys(names) if name not in ("", UNKNOWN_OWNER)]
     return [
         f"ghcr.io/{owner}/{app_slug(project.name)}-{role}"
         for owner in owners
