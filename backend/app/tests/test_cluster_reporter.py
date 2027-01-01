@@ -111,11 +111,9 @@ def test_a_cluster_without_metrics_still_reports_its_pods(monkeypatch, failure):
     read = Mock(side_effect=[[pod("api", False, 0)], failure])
     monkeypatch.setattr(reporter, "read_cluster", read)
     report = reporter.observe("checkout")
-    assert (report["ready_pods"], report["cpu_cores"], report["memory_mib"]) == (
-        0,
-        None,
-        None,
-    )
+    assert report["pod_count"] == 1
+    assert report["cpu_cores"] is None
+    assert report["memory_mib"] is None
 
 
 def test_the_cluster_is_asked_with_its_own_token_and_certificate(places, monkeypatch):
