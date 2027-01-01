@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import get_current_user, project_for_user, request_meta
 from app.core.response import error_response, success_response
 from app.models.generated_file import GeneratedFile
@@ -140,9 +140,9 @@ async def push_branches(
     project = project_for_user(project_id, db, current_user)
     linked_url, _ = github_service.project_repository(db, project)
     repo_url = github_service.resolve_push_repository(linked_url, github_repo_url)
-    result = await github_service.list_branches(
-        repo_url, get_user_secret(db, "github", current_user), page
-    )
+    token = get_user_secret(db, "github", current_user)
+    release_connection(db)
+    result = await github_service.list_branches(repo_url, token, page)
     return success_response("Repository branches loaded", result)
 
 

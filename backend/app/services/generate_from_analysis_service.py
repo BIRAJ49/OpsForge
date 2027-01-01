@@ -9,6 +9,7 @@ import yaml
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.database import release_connection
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.models.project_analysis import ProjectAnalysis
@@ -105,6 +106,7 @@ def generate_from_analysis(
     name_owner(project, staying, project.github_repo_url, github_username)
     options["stored_files"] = _content_to_match(project, staying)
     specs = build_analysis_files(project, analysis, options, github_username)
+    release_connection(db)
     specs = _ai_refine_specs(project, analysis, specs)
     return replace_files(db, project, specs, [file.file_path for file in staying])
 
@@ -153,6 +155,7 @@ def regenerate_one_file(
     existing = next(
         (f for f in project.generated_files if f.file_path == file_path), None
     )
+    release_connection(db)
     spec = _ai_refine_specs(project, analysis, specs)[0]
     if existing:
         for key, value in spec.items():
