@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import get_current_user, namespaces_for_user, project_for_user
 from app.core.response import success_response
 from app.models.project import Project
@@ -23,9 +23,12 @@ def _visible_namespace(
     project_id: int | None, namespace: str | None, db: Session, current_user
 ) -> str | None:
     if project_id:
-        return verify_project_namespace(project_for_user(project_id, db, current_user))
+        project = project_for_user(project_id, db, current_user)
+        release_connection(db)
+        return verify_project_namespace(project)
     allowed = namespaces_for_user(db, current_user)
     if allowed is None:
+        release_connection(db)
         return namespace
     if namespace:
         if namespace not in allowed:
@@ -41,6 +44,7 @@ def _visible_namespace(
     )
     if project is None:
         raise HTTPException(403, NAMESPACE_FORBIDDEN)
+    release_connection(db)
     return verify_project_namespace(project)
 
 
@@ -128,6 +132,7 @@ def project_log_targets(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    release_connection(db)
     response = success_response(
         "Project log targets loaded", project_pod_logs_service.targets(project)
     )
@@ -143,6 +148,7 @@ def project_pod_logs(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    release_connection(db)
     response = success_response(
         "Project pod log tail loaded", project_pod_logs_service.pod_logs(project, query)
     )

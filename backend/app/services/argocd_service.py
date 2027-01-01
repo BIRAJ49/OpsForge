@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
+from app.core.database import release_connection
 from app.core.logging import log_failure
 from app.models.gitops_operation import GitOpsOperation
 from app.models.project import Project
@@ -440,6 +441,7 @@ def require_unregistered(db: Session, project: Project) -> None:
     )
     if db.scalar(registration.limit(1)) is None:
         return
+    release_connection(db)
     try:
         application = _get_application_from_kubernetes(app_name(project))
     except HTTPException:

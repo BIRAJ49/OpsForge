@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import get_current_user, project_for_user, request_meta
 from app.core.response import success_response
 from app.models.security_scan import SecurityScan
@@ -27,7 +27,8 @@ SCAN_ERRORS = {
 
 
 @router.get("/scanner")
-def scanner(_=Depends(get_current_user)):
+def scanner(db: Session = Depends(get_db), _=Depends(get_current_user)):
+    release_connection(db)
     return success_response("Scanner status loaded", {"available": scanner_available()})
 
 

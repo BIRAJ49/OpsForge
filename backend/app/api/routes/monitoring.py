@@ -5,11 +5,11 @@ from app.schemas.incident import IncidentOut
 from app.services import external_alert_incident_service, project_alert_incident_service
 from app.services.audit_service import record_audit
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import (
+    admin_who_waits,
     get_current_user,
     project_for_user,
-    require_admin,
     request_meta,
 )
 from app.core.response import success_response
@@ -25,6 +25,7 @@ async def project_overview(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    release_connection(db)
     return success_response(
         "Project monitoring loaded", await monitoring_service.project_overview(project)
     )
@@ -37,47 +38,48 @@ def project_workloads(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    release_connection(db)
     return success_response(
         "Project workloads loaded", project_workload_service.project_workloads(project)
     )
 
 
 @router.get("/overview")
-def overview(current_user=Depends(require_admin)):
+def overview(current_user=Depends(admin_who_waits)):
     return success_response("Monitoring overview loaded", monitoring_service.overview())
 
 
 @router.get("/cpu")
-def cpu(current_user=Depends(require_admin)):
+def cpu(current_user=Depends(admin_who_waits)):
     return success_response("CPU data loaded", monitoring_service.metric("cpu"))
 
 
 @router.get("/memory")
-def memory(current_user=Depends(require_admin)):
+def memory(current_user=Depends(admin_who_waits)):
     return success_response("Memory data loaded", monitoring_service.metric("memory"))
 
 
 @router.get("/request-rate")
-def request_rate(current_user=Depends(require_admin)):
+def request_rate(current_user=Depends(admin_who_waits)):
     return success_response(
         "Request rate loaded", monitoring_service.metric("request-rate")
     )
 
 
 @router.get("/error-rate")
-def error_rate(current_user=Depends(require_admin)):
+def error_rate(current_user=Depends(admin_who_waits)):
     return success_response(
         "Error rate loaded", monitoring_service.metric("error-rate")
     )
 
 
 @router.get("/latency")
-def latency(current_user=Depends(require_admin)):
+def latency(current_user=Depends(admin_who_waits)):
     return success_response("Latency loaded", monitoring_service.metric("latency"))
 
 
 @router.get("/alerts", responses={503: {"description": "Live alerts unavailable"}})
-def alerts(current_user=Depends(require_admin)):
+def alerts(current_user=Depends(admin_who_waits)):
     return success_response("Alerts loaded", monitoring_service.alerts())
 
 
