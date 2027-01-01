@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.database import release_connection
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.models.security_scan import SecurityScan
@@ -228,12 +229,14 @@ def scan_project(
         raise HTTPException(400, "Unsupported scan type")
     if archive is not None and scan_type in {IMAGE, CONFIGURATION}:
         raise HTTPException(400, "This scan does not use an uploaded ZIP")
+    release_connection(db)
     if not scanner_available():
         raise HTTPException(503, "Scanner unavailable")
     with (
         one_at_a_time(),
         _scan_target(db, project, scan_type, token, archive) as (targets, label),
     ):
+        release_connection(db)
         deadline = time.monotonic() + TIMEOUT_SECONDS
         reports = [
             _run_scan(scan_type, target, max(0, deadline - time.monotonic()))

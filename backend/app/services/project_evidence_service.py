@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
+from app.core.database import release_connection
 from app.core.logging import log_failure
 from app.core.telemetry import public_telemetry
 from app.models.incident import Incident
@@ -120,6 +121,7 @@ async def project_evidence(db: Session, project: Project) -> dict:
     }
     if not project.monitoring_enabled:
         return result
+    release_connection(db)
     try:
         namespace = await run_in_threadpool(verify_project_namespace, project)
     except HTTPException as exc:

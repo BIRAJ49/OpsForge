@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import (
     get_current_user,
     project_for_user,
@@ -216,7 +216,7 @@ async def execute(
         "Healing action execution",
         status="executing",
     )
-    db.commit()
+    release_connection(db)
     try:
         result = await perform_action(db, action, project, current_user, token)
     except Exception as exc:

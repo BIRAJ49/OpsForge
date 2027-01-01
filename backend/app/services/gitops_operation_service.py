@@ -5,6 +5,7 @@ from collections.abc import Awaitable
 from fastapi import Request
 from sqlalchemy.orm import Session
 
+from app.core.database import release_connection
 from app.core.permissions import request_meta
 from app.models.audit_log import AuditLog
 from app.models.gitops_operation import GitOpsOperation
@@ -31,7 +32,7 @@ def start_operation(
         project_id=project.id, kind=kind, status="requested", **details
     )
     db.add(operation)
-    db.commit()
+    release_connection(db)
     return operation, audit
 
 
