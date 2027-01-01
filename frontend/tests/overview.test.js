@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Overview from '../src/pages/Overview'
 import { api } from '../src/services/api'
+import { groupBy } from '../src/utils/groupBy'
 import { findingsBySeverity, incidentsBySeverity, projectsByEnvironment } from '../src/utils/overview'
 import { later, refused, response, setUpPage, unreachable } from './page'
 
@@ -105,6 +106,17 @@ describe('Overview page', () => {
     answers['/incidents'] = list
     await page.press('Retry')
     expect(figures('Workspace summary')).toEqual(['3', '3', '2', '4'])
+  })
+
+  it('groups without what older browsers do not have', () => {
+    const { groupBy: native } = Map
+    Map.groupBy = undefined
+    try {
+      expect(groupBy([3, 4, 5], (number) => number % 2)).toEqual([[1, [3, 5]], [0, [4]]])
+      expect(projectsByEnvironment(projects)).toHaveLength(2)
+    } finally {
+      Map.groupBy = native
+    }
   })
 
   it('groups the records for the charts', () => {

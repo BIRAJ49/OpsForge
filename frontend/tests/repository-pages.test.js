@@ -110,6 +110,14 @@ describe('pages for a repository', () => {
       expect(page.address()).toBe('/app/connect-github')
     })
 
+    it('says when a ZIP needs a password', async () => {
+      post.mockRejectedValue(refused('ZIP_ENCRYPTED'))
+      await start()
+      await choose(new File(['x'], 'shop.zip'))
+      await page.submit()
+      expect(page.find('[role="alert"]').textContent).toBe('This ZIP is protected with a password. Create it again without one, then upload it.')
+    })
+
     it('refuses a ZIP that is too large before sending it', async () => {
       answers['/users/me/settings'] = unreachable()
       await start()

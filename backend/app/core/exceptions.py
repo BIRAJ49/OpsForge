@@ -63,6 +63,10 @@ GITHUB_PUSH_ERRORS = {
         "GITHUB_BRANCH_EXISTS",
         "That branch already exists. Choose it as an existing branch or enter a different name.",
     ),
+    (409, "GitHub write access is missing"): (
+        "GITHUB_WRITE_ACCESS_MISSING",
+        "Your GitHub account can read this repository but not change it.",
+    ),
     (409, "GitHub branch creation rejected"): (
         "GITHUB_BRANCH_CREATE_REJECTED",
         "GitHub rejected branch creation. Check repository permissions and branch rules.",
@@ -222,6 +226,10 @@ UPLOAD_ERRORS = {
     (429, "Another upload is running"): (
         "UPLOAD_BUSY",
         "Another upload is still being read. Try again in a moment.",
+    ),
+    (400, "ZIP is protected with a password"): (
+        "ZIP_ENCRYPTED",
+        "This ZIP is protected with a password. Create it again without one.",
     ),
 }
 

@@ -3,6 +3,7 @@ import stat
 import struct
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
@@ -22,6 +23,8 @@ _MAX_ZIP_COMMENT_BYTES = (1 << 16) - 1
 _MAX_CENTRAL_DIRECTORY_BYTES = 32 * 1024 * 1024
 # macOS adds these to a ZIP.
 MAC_ENTRIES = {"__MACOSX", ".DS_Store"}
+ZIP_ENCRYPTED = "ZIP is protected with a password"
+_ENCRYPTED_FLAG = 0x1
 
 
 def ensure_upload_allowed(file: UploadFile, size: int | None) -> None:
@@ -75,6 +78,8 @@ def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
                 )
             # A link could lead out of the folder, and the analysis does without them.
             members = [entry for entry in entries if not _is_link(entry)]
+            if any(member.flag_bits & _ENCRYPTED_FLAG for member in members):
+                raise HTTPException(status_code=400, detail=ZIP_ENCRYPTED)
             total_uncompressed = 0
             for member in members:
                 _validate_zip_member(member)
@@ -112,7 +117,8 @@ def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
                 ),
                 "total_size": total_size,
             }
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as exc:
+        # Damaged, or packed in a way that Python cannot unpack.
         raise HTTPException(status_code=400, detail="Invalid ZIP file") from exc
 
 

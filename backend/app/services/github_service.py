@@ -19,6 +19,7 @@ from app.services.github_repo_analyzer_service import (
 
 GITHUB_CONNECT_MESSAGE = "Connect GitHub to continue"
 IMAGE_TAG_INVALID = "Image tag is invalid"
+WRITE_ACCESS_MISSING = "GitHub write access is missing"
 GITOPS_MANIFESTS_NOT_FOUND = "No deployable manifests found"
 # Docker tag grammar: up to 128 word characters, dots and dashes, not starting with either.
 IMAGE_TAG_PATTERN = re.compile(r"\w[\w.-]{0,127}")
@@ -52,6 +53,18 @@ def _upstream_failure(operation: str, status: int) -> HTTPException:
         "GitHub operation failed operation=%s upstream_status=%d", operation, status
     )
     return HTTPException(502, "GitHub operation failed")
+
+
+def _write_failure(operation: str, response: httpx.Response) -> HTTPException:
+    """GitHub also answers 404 when an account may read a repository but not change it."""
+    limited = (
+        "retry-after" in response.headers
+        or response.headers.get("x-ratelimit-remaining") == "0"
+    )
+    failure = _upstream_failure(operation, response.status_code)
+    if response.status_code in (403, 404) and not limited:
+        return HTTPException(409, WRITE_ACCESS_MISSING)
+    return failure
 
 
 async def _check_created_repo(
@@ -155,7 +168,7 @@ async def _commit_generated_files(
             json={"content": file.content, "encoding": "utf-8"},
         )
         if blob.status_code not in (200, 201):
-            raise _upstream_failure("blob", blob.status_code)
+            raise _write_failure("blob", blob)
         tree_items.append(
             {
                 "path": file.file_path,
@@ -172,7 +185,7 @@ async def _commit_generated_files(
         json={"base_tree": base_tree_sha, "tree": tree_items},
     )
     if tree.status_code not in (200, 201):
-        raise _upstream_failure("tree", tree.status_code)
+        raise _write_failure("tree", tree)
     if tree.json()["sha"] == base_tree_sha:
         # The branch already holds these exact files; an empty commit would only add noise.
         return parent_sha
@@ -187,7 +200,7 @@ async def _commit_generated_files(
         },
     )
     if generated_commit.status_code not in (200, 201):
-        raise _upstream_failure("new commit", generated_commit.status_code)
+        raise _write_failure("new commit", generated_commit)
     return generated_commit.json()["sha"]
 
 

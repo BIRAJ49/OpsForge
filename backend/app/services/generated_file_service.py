@@ -18,10 +18,16 @@ def replace_files(
 ) -> list[GeneratedFile]:
     """A file that is there again keeps its row, and with it the OpsMind chats about it.
 
-    Files at the paths in `staying` are left alone. Chats about a file that is gone go
-    on as chats about the project.
+    Files at the paths in `staying` are left alone, also when another request has written
+    them in the meantime. Chats about a file that is gone go on as chats about the project.
     """
-    stored = select(GeneratedFile).where(GeneratedFile.project_id == project.id)
+    # Two requests for the same project replace its files one after the other.
+    db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
+    stored = (
+        select(GeneratedFile)
+        .where(GeneratedFile.project_id == project.id)
+        .execution_options(populate_existing=True)
+    )
     known = {file.file_path: file for file in db.scalars(stored)}
     files = []
     for spec in specs:

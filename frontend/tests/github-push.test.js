@@ -78,6 +78,15 @@ describe('pushing the generated files to GitHub', () => {
     expect(page.find('.notice').textContent).toBe(text)
   })
 
+  it('says when the account may not change the repository', async () => {
+    post.mockRejectedValue(refused('GITHUB_WRITE_ACCESS_MISSING', 409))
+    await open()
+    await page.press('Push to GitHub')
+    await page.choose('[name="target_branch"]', 'branch:main')
+    await page.submit()
+    expect(page.find('[role="alert"]').textContent).toContain('Your GitHub account can read this repository but not change it. Ask its owner for write access.')
+  })
+
   it('creates a branch from a later page of branches and keeps the name after a refusal', async () => {
     branches = ({ page: number }) => response(number === 1
       ? { repo_url: repository, branches: ['main'], next_page: 2 }

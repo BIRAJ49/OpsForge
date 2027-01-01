@@ -126,6 +126,16 @@ describe('logs', () => {
       expect(asked('/logs/projects/1/targets')).toHaveLength(2)
     })
 
+    it('keeps the loaded lines when the pods cannot be read again', async () => {
+      await open()
+      await page.press('Pod logs')
+      await page.submit()
+      answers.targets = () => { throw refused('UPSTREAM_FAILURE', 502) }
+      await page.press('Refresh pods')
+      expect(page.texts('[role="alert"]')).toEqual(['OpsForge cannot reach the cluster right now. Try again in a moment.'])
+      expect(lines()).toEqual(['Ready', 'Request failed'])
+    })
+
     it('forgets the lines when the project changes and explains a refused read', async () => {
       await open()
       await page.press('Pod logs')

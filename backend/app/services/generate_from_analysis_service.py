@@ -109,31 +109,31 @@ def generate_from_analysis(
 ) -> list[GeneratedFile]:
     options = {"generate_github_actions": False, **(options or {})}
     require_template(analysis, options)
-    staying = _staying_files(project, analysis, options, github_username)
+    others = _other_paths(project, analysis, options, github_username)
+    staying = [file for file in project.generated_files if file.file_path in others]
     name_owner(project, staying, project.github_repo_url, github_username)
     options["stored_files"] = _content_to_match(project, staying)
     specs = build_analysis_files(project, analysis, options, github_username)
     release_connection(db)
     specs = _ai_refine_specs(project, analysis, specs)
-    return replace_files(db, project, specs, [file.file_path for file in staying])
+    return replace_files(db, project, specs, others)
 
 
-def _staying_files(
+def _other_paths(
     project: Project,
     analysis: ProjectAnalysis,
     options: dict,
     github_username: str | None,
-) -> list[GeneratedFile]:
-    """The files from before that nobody chose now, unless the setup has no place for them."""
+) -> set[str]:
+    """Where files stay that nobody chose now. The setup has no place for any others."""
     if not options.get("keep_other_files"):
-        return []
+        return set()
     setup = {"project_profile": options.get("project_profile")}
-    others = {
+    return {
         spec["file_path"]
         for spec in build_analysis_files(project, analysis, setup, github_username)
         if not _selected(spec, options)
     }
-    return [file for file in project.generated_files if file.file_path in others]
 
 
 def _content_to_match(project: Project, staying: list[GeneratedFile]) -> dict[str, str]:
