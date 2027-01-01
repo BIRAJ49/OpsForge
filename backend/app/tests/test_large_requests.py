@@ -113,8 +113,9 @@ def test_a_body_of_unknown_length_is_cut_off_early():
         while (await receive())["more_body"]:
             pass
 
+    request = LargeRequests(read)({"type": "http", "headers": []}, piece, None)
     with pytest.raises(HTTPException) as refusal:
-        asyncio.run(LargeRequests(read)({"type": "http", "headers": []}, piece, None))
+        asyncio.run(request)
 
     assert refusal.value.status_code == 401
     assert len(pieces) == 3
@@ -221,8 +222,9 @@ def test_a_failed_upload_makes_room_for_the_next(monkeypatch):
     async def body():
         return {"type": "http.request", "body": b"", "more_body": False}
 
+    request = guard(scope, body, None)
     with pytest.raises(ValueError):
-        asyncio.run(guard(scope, body, None))
+        asyncio.run(request)
     assert guard._users == set()
 
 
