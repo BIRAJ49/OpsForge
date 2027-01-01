@@ -30,7 +30,7 @@ describe('dashboards', () => {
     const open = (person = user) => page.show(createElement(UserDashboard, { user: person }))
 
     it('shows the latest projects, each with the page it opens on', async () => {
-      get.mockResolvedValue(response({ total_projects: 12, downloads: 3, recent_projects: recent }))
+      get.mockResolvedValue(response({ total_projects: 12, downloads: 3, recent_projects: recent, can_deploy: true }))
       await open()
       expect(page.find('h1').textContent).toBe('Test’s projects')
       expect(figures()).toEqual(['12', '3', '2 hours ago', 'User'])
@@ -38,6 +38,14 @@ describe('dashboards', () => {
       expect(page.all('.user-dashboard .row-link').map((node) => node.getAttribute('href'))).toEqual(['/app/projects/5/analysis', '/result/backend-6'])
       expect(page.find('.row-link').textContent).toBe('checkout-apiGitOps2 hours ago1 download')
       expect(page.all('.user-dashboard-steps a').map((node) => node.getAttribute('href'))).toEqual(['/app/project-analysis', '/app/generated-files', '/app/connect-github', '/app/gitops'])
+    })
+
+    it('leads to GitHub and not further when deploying is switched off', async () => {
+      get.mockResolvedValue(response({ total_projects: 2, downloads: 1, recent_projects: recent, can_deploy: false }))
+      await open()
+      expect(page.find('#next-steps-title').textContent).toBe('From repository to GitHub')
+      expect(page.all('.user-dashboard-steps a').map((node) => node.getAttribute('href'))).toEqual(['/app/project-analysis', '/app/generated-files', '/app/connect-github'])
+      expect(page.find('.page-description').textContent).toBe('Open a project to review its files or push them to GitHub.')
     })
 
     it('finds a project by name or type', async () => {

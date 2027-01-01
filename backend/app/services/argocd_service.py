@@ -432,14 +432,28 @@ def _get_application_from_kubernetes(name: str) -> dict | None:
         raise HTTPException(502, GITOPS_FAILURE) from exc
 
 
-def require_unregistered(db: Session, project: Project) -> None:
-    """Without its project, nobody could manage or stop a running application."""
-    registration = select(GitOpsOperation.id).where(
-        GitOpsOperation.project_id == project.id,
+def _registered_ids(db: Session, project_ids: list[int]) -> set[int]:
+    registrations = select(GitOpsOperation.project_id).where(
+        GitOpsOperation.project_id.in_(project_ids),
         GitOpsOperation.kind == "registration",
         GitOpsOperation.status != "rejected",
     )
-    if db.scalar(registration.limit(1)) is None:
+    return set(db.scalars(registrations.distinct()))
+
+
+def deployable_ids(db: Session, project_ids: list[int]) -> set[int]:
+    """The projects that can be deployed here.
+
+    While new deployments are switched off, those are only the ones from before.
+    """
+    if settings.PROJECT_NAMESPACE_PROVISIONING_ENABLED:
+        return set(project_ids)
+    return _registered_ids(db, project_ids)
+
+
+def require_unregistered(db: Session, project: Project) -> None:
+    """Without its project, nobody could manage or stop a running application."""
+    if not _registered_ids(db, [project.id]):
         return
     release_connection(db)
     try:

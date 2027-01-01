@@ -46,6 +46,17 @@ describe('the projects page', () => {
     expect(page.find('[role="alert"]').textContent).toBe('Shop could not be deployed. Try again in a moment.')
   })
 
+  it('offers Deploy only for projects that can be deployed on this server', async () => {
+    projects = [shop, { ...plan, can_deploy: false }]
+    await open()
+    expect(page.texts('fieldset button')).toEqual(['Deploy'])
+    expect(page.find('header').textContent).toContain('push its files to GitHub or roll it out.')
+    projects = [{ ...shop, can_deploy: false }]
+    await page.show(createElement(Projects), '/again')
+    expect(page.texts('fieldset button')).toEqual([])
+    expect(page.find('header').textContent).toContain('Open a project or push its files to GitHub.')
+  })
+
   it('deletes only after asking', async () => {
     const remove = vi.spyOn(api, 'delete')
       .mockRejectedValueOnce(unreachable())
