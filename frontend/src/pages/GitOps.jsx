@@ -81,7 +81,7 @@ function Source({ status, onSync, onCompare, onRetry }) {
   )
 }
 
-function Requests({ data = [], loading, problem, retry, repository }) {
+function Requests({ data, loading, problem, retry, repository }) {
   const columns = [
     { key: 'kind', header: 'Request', render: (row) => requestLabels[row.kind] || statusLabel(row.kind) },
     { key: 'status', header: 'Answer', render: (row) => <StatusBadge status={row.status} /> },
@@ -93,7 +93,8 @@ function Requests({ data = [], loading, problem, retry, repository }) {
     <Card>
       <CardHeader title="Your requests" description="What was asked for in OpsForge and how it was answered. The result of a sync is in the history above." />
       <CardContent>
-        {problem ? <PanelError onRetry={retry}>{problem}</PanelError> : <Table label="Your requests" columns={columns} data={data} loading={loading} emptyMessage="Nothing has been requested yet." />}
+        {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+        {(data || !problem) && <Table label="Your requests" columns={columns} data={data || []} loading={loading} emptyMessage="Nothing has been requested yet." />}
       </CardContent>
     </Card>
   )
@@ -136,7 +137,7 @@ function ProjectGitOps({ project, projects }) {
     const [status, history] = await Promise.all(['status', 'history'].map((part) => api.get(`/projects/${project.id}/gitops/${part}`)))
     return { status: unwrap(status), history: unwrap(history) }
   }, [project.id])
-  const { data, loading, problem, retry, refresh } = useLoad(request, 'The GitOps status could not be loaded. Check your connection, then try again.', clusterErrorMessage)
+  const { data, loading, problem, answers, retry, refresh } = useLoad(request, 'The GitOps status could not be loaded. Check your connection, then try again.', clusterErrorMessage)
   const loadRequests = useCallback(async () => unwrap(await api.get(`/projects/${project.id}/gitops/operations`)), [project.id])
   const requests = useLoad(loadRequests, 'Your earlier requests could not be loaded.')
   const [notice, setNotice] = useState(null)
@@ -150,7 +151,7 @@ function ProjectGitOps({ project, projects }) {
       setFollowing((left) => Math.max(0, left - 1))
       refresh()
     }, lookAgain)
-  }, [data, following, active, refresh])
+  }, [data, answers, following, active, refresh])
 
   async function send(path, { params, done, failed, describe = clusterErrorMessage }) {
     setNotice(null)

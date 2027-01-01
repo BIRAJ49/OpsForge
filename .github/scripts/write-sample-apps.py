@@ -296,6 +296,54 @@ bootstrapApplication(App, { providers: [provideZonelessChangeDetection()] })
 """,
 }
 
+# Both apps use a package of the repository, which has to be built before they work.
+SHARED = "@sample/text"
+SAMPLES["sample-workspace"] = {
+    "package.json": json.dumps(
+        {"private": True, "workspaces": ["apps/*", "packages/*"]}
+    ),
+    "packages/text/package.json": json.dumps(
+        {
+            "name": SHARED,
+            "version": "1.0.0",
+            "type": "module",
+            "main": "dist/index.js",
+            "scripts": {"build": "mkdir -p dist && cp index.js dist"},
+        }
+    ),
+    "packages/text/index.js": "export const text = 'running'\n",
+    "apps/api/package.json": json.dumps(
+        {
+            "name": "api",
+            "type": "module",
+            "scripts": {"start": "node server.js"},
+            "dependencies": {"express": "^5.1.0", SHARED: "*"},
+        }
+    ),
+    "apps/api/server.js": f"""import express from 'express'
+import {{ text }} from '{SHARED}'
+
+const app = express()
+app.get('/', (request, response) => response.json({{ status: text }}))
+app.listen(3000)
+""",
+    "apps/web/package.json": json.dumps(
+        {
+            "name": "web",
+            "type": "module",
+            "scripts": {"build": "vite build"},
+            "dependencies": {SHARED: "*"},
+            "devDependencies": {"vite": VITE_VERSION},
+        }
+    ),
+    "apps/web/index.html": """<!doctype html>
+<title>Sample</title>
+<p>running</p>
+<script type="module" src="/main.js"></script>
+""",
+    "apps/web/main.js": f"import {{ text }} from '{SHARED}'\ndocument.title = text\n",
+}
+
 
 def write(root: Path, files: dict[str, str]) -> None:
     for name, content in files.items():

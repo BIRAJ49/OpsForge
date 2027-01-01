@@ -1,5 +1,6 @@
 import { api, unwrap } from '../services/api'
 import { environmentLabel, projectTypeLabel } from './format'
+import { groupBy } from './groupBy'
 import { mergeMetricSeries } from './metricSeries'
 import { latestScans, severityTotals } from './scans'
 
@@ -33,7 +34,7 @@ const targetGroups = { gitops: 'gitops', kubernetes: 'kubernetes', helm: 'kubern
 
 /** Each environment with its number of projects per deployment target. */
 export function projectsByEnvironment(projects) {
-  return Array.from(Map.groupBy(projects, (project) => project.environment), ([environment, members]) => {
+  return groupBy(projects, (project) => project.environment).map(([environment, members]) => {
     const row = { label: environmentLabel(environment) }
     for (const { deployment_type: type } of members) {
       const group = targetGroups[type] || 'other'

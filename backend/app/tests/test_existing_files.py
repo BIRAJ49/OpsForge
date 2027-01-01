@@ -66,7 +66,9 @@ def test_new_files_fit_the_ones_that_stay(tmp_path, monkeypatch):
             Mock(), project, analysis, options, "acme"
         )
         specs, staying = save.call_args.args[2:]
-        assert set(staying) == stored.keys() - set(paths)
+        # Also places without a file yet: another request can fill them meanwhile.
+        assert stored.keys() - set(paths) < set(staying)
+        assert not set(staying) & set(paths)
         return {spec["file_path"]: spec["content"] for spec in specs}
 
     # Dockerfiles from an earlier version serve on port 80, as root.

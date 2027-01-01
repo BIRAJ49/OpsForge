@@ -196,7 +196,7 @@ function Analysis({ projectId, project, analysis, files, options, generated, onS
         </Notice>
       )}
       <Figures analysis={analysis} profile={profile} />
-      {profile && <DetectedSetup profile={profile} strategy={analysis.recommended_deployment_strategy} editing={editing} onEdit={setEditing} onSave={saveSetup} />}
+      {profile && <DetectedSetup profile={profile} backends={details.backends} strategy={analysis.recommended_deployment_strategy} editing={editing} onEdit={setEditing} onSave={saveSetup} />}
       <FileSelection
         options={options} selected={selected} existing={existing} onChange={setSelected}
         others={others} keep={keep} onKeep={setKeep} action={action}
