@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Check, Wand2 } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { ModeChoice } from '../../components/ui/ModeChoice'
 import { Notice } from '../../components/ui/Notice'
+import { useNavigateFromHere } from '../../hooks/useNavigateFromHere'
 import { environments } from '../../utils/workspacePreferences'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import {
   DIFFICULTIES,
   PROJECT_TYPES,
   clearDraft,
+  draftText,
   fileChoice,
   generateForVisitor,
   getGuestCount,
@@ -18,6 +20,7 @@ import {
   readDraft,
   saveDraft,
   saveProject,
+  slugify,
 } from '../../utils/generator'
 
 const SELF_HEALING = 'Self-Healing DevOps'
@@ -80,7 +83,7 @@ function savedText(user, loading, guestRemaining) {
 }
 
 export default function GeneratorPage({ user }) {
-  const navigate = useNavigate()
+  const navigate = useNavigateFromHere()
   const [form, setForm] = useState(startForm)
   const { projectType, difficulty, generationMode, requirement } = form
   const description = useRef(null)
@@ -116,7 +119,7 @@ export default function GeneratorPage({ user }) {
   async function generateForAccount(input) {
     const project = planProject(input)
     const created = await api.post('/projects', {
-      name: project.title.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-').replaceAll(/(^-|-$)/g, ''),
+      name: slugify(project.title),
       description: project.requirement,
       app_type: 'fullstack',
       stack: project.tools.join(' + '),
@@ -143,10 +146,11 @@ export default function GeneratorPage({ user }) {
 
     setLoading(true)
     try {
+      const draft = draftText()
       const input = { projectType, difficulty, requirement, user, generationMode }
       const project = await (user ? generateForAccount(input) : generateForVisitor(input))
       saveProject(project)
-      clearDraft()
+      clearDraft(draft)
       void navigate(`/result/${project.id}`)
     } catch (error) {
       setNotice(apiErrorMessage(error, 'The project could not be generated. Try again.'))

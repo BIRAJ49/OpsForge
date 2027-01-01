@@ -1,6 +1,6 @@
 import { ArrowLeft, Files, Rocket, UploadCloud } from 'lucide-react'
 import { useCallback, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { ProjectPicker } from '../components/ProjectPicker'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
@@ -10,6 +10,7 @@ import { PanelError, PanelLoading, SkeletonText } from '../components/ui/PanelSt
 import { Path } from '../components/ui/Path'
 import { Table } from '../components/ui/Table'
 import { useLoad } from '../hooks/useLoad'
+import { useNavigateFromHere } from '../hooks/useNavigateFromHere'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
 import { counted, projectTypeLabel } from '../utils/format'
 import { loadProjects, projectHome } from '../utils/projects'
@@ -137,7 +138,7 @@ function AnalysisHeader({ title, description, children }) {
 }
 
 function Analysis({ projectId, project, analysis, files, options, generated, onSaved }) {
-  const navigate = useNavigate()
+  const navigate = useNavigateFromHere()
   const details = analysis.analysis_json || {}
   const existing = filesInRepository(details)
   const [selected, setSelected] = useState(() => recommendedFiles(options, existing))

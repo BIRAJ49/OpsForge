@@ -14,3 +14,10 @@ export function downloadBlob(blob, filename) {
     window.setTimeout(() => URL.revokeObjectURL(url), KEEP_FOR)
   }
 }
+
+/** The name that the server gives a download. One that is more than plain letters also comes encoded. */
+export function downloadName({ headers }, fallback) {
+  const header = headers?.['content-disposition'] || ''
+  const encoded = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1]
+  return encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/.exec(header)?.[1] || fallback
+}

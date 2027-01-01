@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Link, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GeneratorPage from '../src/pages/saas/GeneratorPage'
 import { api } from '../src/services/api'
 import { getProjects } from '../src/utils/generator'
-import { refused, response, setUpPage, stubStorage, unreachable } from './page'
+import { later, refused, response, setUpPage, stubStorage, unreachable } from './page'
 
 const user = { id: 11, role: 'USER', name: 'Test Operator', email: 'operator@example.com' }
 
@@ -23,11 +23,11 @@ describe('generator page', () => {
   function Result() {
     return createElement('p', { id: 'result' }, 'Saved')
   }
-  const open = (person = null) => page.show(createElement(Routes, null,
+  const open = (person = null) => page.show(createElement('div', null, createElement(Routes, null,
     createElement(Route, { path: '/generate', element: createElement(GeneratorPage, { user: person }) }),
     createElement(Route, { path: '/result/:id', element: createElement(Result) }),
-    createElement(Route, { path: '*', element: null }),
-  ), '/generate')
+    createElement(Route, { path: '*', element: createElement(Link, { to: '/generate' }, 'Generator') }),
+  ), createElement(Link, { to: '/elsewhere' }, 'Somewhere else')), '/generate')
   const starting = (text) => page.all('button').find((node) => node.textContent.trim().startsWith(text))
   const result = () => page.find('#result')?.textContent
 
@@ -183,6 +183,41 @@ describe('generator page', () => {
       expect(page.control('Generate project').getAttribute('aria-busy')).toBe('true')
       await act(async () => finish(response({ id: 9 })))
       expect(result()).toBe('Saved')
+    })
+
+    it('leaves somebody alone who has opened another page in the meantime', async () => {
+      const { promise, arrive } = later({ id: 9, ...made })
+      post.mockReturnValue(promise)
+      await open(user)
+      await page.type('textarea', 'A shop')
+      await page.submit()
+      await page.press('Somewhere else')
+      await arrive()
+      expect(page.address()).toBe('/elsewhere')
+      expect(getProjects()[0]).toMatchObject({ backendProjectId: 9, requirement: 'A shop' })
+      expect(sessionStorage.getItem('opsforge_generator_draft')).toBeNull()
+    })
+
+    it('keeps the next text that is entered while the files are made', async () => {
+      const { promise, arrive } = later({ id: 9, ...made })
+      post.mockReturnValue(promise)
+      await open(user)
+      await page.type('textarea', 'A shop')
+      await page.submit()
+      await page.press('Somewhere else')
+      await page.press('Generator')
+      await page.type('textarea', 'A blog')
+      await arrive()
+      expect(page.address()).toBe('/generate')
+      expect(page.find('textarea').value).toBe('A blog')
+      expect(JSON.parse(sessionStorage.getItem('opsforge_generator_draft')).requirement).toBe('A blog')
+    })
+
+    it.each(['\u{1f680}\u{1f680}', '--'])('finds a name for the project when the title has no letters', async (title) => {
+      await open(user)
+      await page.type('textarea', `An app called "${title}"`)
+      await page.submit()
+      expect(post.mock.calls[0][1].name).toBe('generated-project')
     })
 
     it('keeps the text when the server does not answer', async () => {

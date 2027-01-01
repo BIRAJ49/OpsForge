@@ -48,7 +48,7 @@ from app.services.project_analyzer_service import (
     read_code,
     save_analysis,
 )
-from app.services.project_service import create_project
+from app.services.project_service import create_project, stack_text
 from app.services.setup_values import setup_problem
 from app.services.upload_service import cleanup_upload_path, extract_zip_upload
 from app.schemas.project import ProjectCreate
@@ -99,6 +99,7 @@ def upload_project(
         root, meta = extract_zip_upload(file)
         findings = read_code(root)
         project = create_project(db, details, current_user)
+        project.stack = stack_text(findings.data["detected_stack"])
         upload = UploadedProject(
             project_id=project.id,
             owner_id=current_user.id,
@@ -207,6 +208,7 @@ def import_from_github(
             current_user,
         )
         project.github_repo_url = payload.github_repo_url
+        project.stack = stack_text(findings.data["detected_stack"])
         upload = UploadedProject(
             project_id=project.id,
             owner_id=current_user.id,
@@ -273,6 +275,7 @@ def analyze_github_repo(
     root = clone_github_repo(repo_url, payload.branch_name, token)
     try:
         findings = read_code(root)
+        project.stack = stack_text(findings.data["detected_stack"])
         analysis = save_analysis(db, project.id, current_user.id, findings)
         ip, ua = request_meta(request)
         record_audit(

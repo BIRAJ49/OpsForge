@@ -30,6 +30,11 @@ def create_project(db: Session, payload: ProjectCreate, user: User) -> Project:
     return project
 
 
+def stack_text(names: list[str]) -> str:
+    """The stack of a project as people read it, within the length of its column."""
+    return " + ".join(names)[: Project.stack.type.length]
+
+
 def list_projects(db: Session, user: User) -> list[Project]:
     stmt = select(Project).order_by(Project.created_at.desc())
     if user.role != UserRole.ADMIN:

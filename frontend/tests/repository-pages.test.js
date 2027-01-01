@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { act, createElement } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Link, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProjectAnalysis from '../src/pages/ProjectAnalysis'
 import UploadProject from '../src/pages/UploadProject'
 import { api } from '../src/services/api'
-import { refused, response, setUpPage, unreachable } from './page'
+import { later, refused, response, setUpPage, unreachable } from './page'
 
 describe('pages for a repository', () => {
   const page = setUpPage()
@@ -21,12 +21,12 @@ describe('pages for a repository', () => {
     post = vi.spyOn(api, 'post')
   })
 
-  const open = (path) => page.show(createElement(Routes, null,
+  const open = (path) => page.show(createElement('div', null, createElement(Routes, null,
     createElement(Route, { path: '/app/upload-project', element: createElement(UploadProject) }),
     createElement(Route, { path: '/app/project-analysis', element: createElement(ProjectAnalysis) }),
     createElement(Route, { path: '/app/projects/:projectId/analysis', element: createElement(ProjectAnalysis) }),
     createElement(Route, { path: '*', element: null }),
-  ), path)
+  ), createElement(Link, { to: '/elsewhere' }, 'Somewhere else')), path)
 
   describe('upload', () => {
     const start = () => open('/app/upload-project')
@@ -75,6 +75,17 @@ describe('pages for a repository', () => {
       Object.assign(answers, { '/projects/7': { id: 7, name: 'shop' }, [base]: refused('NOT_FOUND', 404) })
       await act(async () => finish(response({ project: { id: 7 } })))
       expect(page.address()).toBe('/app/projects/7/analysis')
+    })
+
+    it('leaves somebody alone who has opened another page in the meantime', async () => {
+      const { promise, arrive } = later({ project: { id: 7 } })
+      post.mockReturnValue(promise)
+      await start()
+      await choose(new File(['x'], 'shop.zip'))
+      await page.submit()
+      await page.press('Somewhere else')
+      await arrive()
+      expect(page.address()).toBe('/elsewhere')
     })
 
     it('imports from GitHub', async () => {

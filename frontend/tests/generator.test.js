@@ -54,6 +54,16 @@ describe('project generation and local persistence', () => {
     expect(project.tools).toEqual(['GitHub Actions', 'GHCR', 'Kubernetes'])
   })
 
+  it.each([
+    ['A frontend for therapists in Miami, with laws and rapid answers', ['React']],
+    ['A MySQL shop with a helmet configurator', ['Docker']],
+    ['Dockerized APIs with PostgreSQL, cached pages and container scanning', ['FastAPI', 'PostgreSQL', 'Redis', 'Docker', 'Trivy']],
+    ['An API on AWS, with alerts', ['FastAPI', 'Terraform']],
+  ])('reads whole words in "%s"', (requirement, tools) => {
+    const project = planProject({ projectType: 'Terraform', difficulty: 'Beginner', requirement })
+    expect(project.tools).toEqual(tools)
+  })
+
   it('tracks guest usage and enforces the guest limit', () => {
     expect(getGuestCount()).toBe(0)
     expect(guestLimitReached()).toBe(false)

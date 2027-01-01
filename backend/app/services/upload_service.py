@@ -1,4 +1,5 @@
 import shutil
+import stat
 import struct
 import tempfile
 import zipfile
@@ -65,13 +66,15 @@ def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
     try:
         _preflight_zip_archive(zip_path)
         with zipfile.ZipFile(zip_path) as archive:
-            members = archive.infolist()
-            if not members:
+            entries = archive.infolist()
+            if not entries:
                 raise HTTPException(status_code=400, detail="Invalid ZIP file")
-            if len(members) > settings.MAX_UPLOAD_FILE_COUNT:
+            if len(entries) > settings.MAX_UPLOAD_FILE_COUNT:
                 raise HTTPException(
                     status_code=413, detail="ZIP contains too many entries"
                 )
+            # A link could lead out of the folder, and the analysis does without them.
+            members = [entry for entry in entries if not _is_link(entry)]
             total_uncompressed = 0
             for member in members:
                 _validate_zip_member(member)
@@ -268,6 +271,10 @@ def cleanup_upload_path(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
+def _is_link(member: zipfile.ZipInfo) -> bool:
+    return stat.S_ISLNK(member.external_attr >> 16)
+
+
 def _validate_zip_member(member: zipfile.ZipInfo) -> None:
     name = member.filename.replace("\\", "/")
     target = Path(name)
@@ -283,8 +290,6 @@ def _validate_zip_member(member: zipfile.ZipInfo) -> None:
         raise HTTPException(status_code=400, detail="ZIP path traversal is not allowed")
     if Path(name).is_absolute() or member.is_dir() and not name.strip("/"):
         raise HTTPException(status_code=400, detail="Invalid ZIP path")
-    if (member.external_attr >> 16) & 0o170000 == 0o120000:
-        raise HTTPException(status_code=400, detail="ZIP symlinks are not allowed")
     if member.file_size > settings.MAX_UPLOAD_FILE_SIZE_MB * 1024 * 1024:
         raise HTTPException(
             status_code=400, detail="ZIP contains a file that is too large"
