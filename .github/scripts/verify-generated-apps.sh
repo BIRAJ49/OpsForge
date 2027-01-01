@@ -24,6 +24,16 @@ finish() {
 }
 trap finish EXIT
 
+# A pod reaches a new service only a moment after the deployment is available.
+answers() {
+  local path=$1 text=$2
+  for _ in {1..20}; do
+    if kubectl get --raw "$path" | grep "$text"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
 python "$(dirname "$0")/write-sample-apps.py" "$work/apps"
 kind create cluster --name "$cluster" --wait 2m
 
@@ -42,6 +52,10 @@ for app in "$work"/apps/*; do
     if [[ $role == frontend ]]; then
       # Reloading a page of the app must not end in "not found".
       curl --fail --silent --show-error --max-time 5 "http://localhost:${address##*:}/a/page" | grep running
+    fi
+    if [[ $role == frontend && -f $app/frontend/proxy.conf.json ]]; then
+      # The page gets its data from the backend, through its own address.
+      curl --fail --silent --show-error --max-time 5 "http://localhost:${address##*:}/api" | grep '"status"'
     fi
     image=$(yq '.spec.template.spec.containers[0].image' "$manifest")
     docker tag "$name-$role" "$image"
@@ -65,5 +79,8 @@ for app in "$work"/apps/*; do
     port=$(service="$service" yq \
       'select(.metadata.name == strenv(service)) | .spec.ports[0].port' "$app/k8s/services.yaml")
     kubectl get --raw "/api/v1/namespaces/$namespace/services/$service:$port/proxy/" | grep running
+    if [[ $service == *-frontend && -f $app/frontend/proxy.conf.json ]]; then
+      answers "/api/v1/namespaces/$namespace/services/$service:$port/proxy/api" '"status"'
+    fi
   done
 done

@@ -402,10 +402,13 @@ jobs:
         run: |
           changes=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- \
             backend/app/services/compiled_app_service.py \
+            backend/app/services/dev_proxy_service.py \
+            backend/app/services/frontend_api_service.py \
             backend/app/services/generate_from_analysis_service.py \
             backend/app/services/node_app_service.py \
             backend/app/services/project_analyzer_service.py \
             backend/app/services/python_app_service.py \
+            backend/app/services/service_settings.py \
             backend/app/services/source_files.py \
             backend/app/services/stack_detector_service.py \
             backend/app/services/unsupported_stack_service.py \

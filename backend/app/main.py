@@ -194,7 +194,7 @@ def health():
 
 
 @app.get("/api/health/live", include_in_schema=False)
-def health_live():
+async def health_live():
     return success_response("OpsForge API is live", {"status": "healthy"})
 
 

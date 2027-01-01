@@ -20,6 +20,8 @@ _CENTRAL_DIRECTORY_SIGNATURE = b"PK\x01\x02"
 _CENTRAL_DIRECTORY_ENTRY = struct.Struct("<4s6H3L5H2L")
 _MAX_ZIP_COMMENT_BYTES = (1 << 16) - 1
 _MAX_CENTRAL_DIRECTORY_BYTES = 32 * 1024 * 1024
+# macOS adds these to a ZIP.
+MAC_ENTRIES = {"__MACOSX", ".DS_Store"}
 
 
 def ensure_upload_allowed(file: UploadFile, size: int | None) -> None:
@@ -46,10 +48,17 @@ def extract_zip_upload(file: UploadFile) -> tuple[Path, dict]:
                 raise HTTPException(status_code=413, detail="File too large")
             out.write(chunk)
     try:
-        return extract_zip_archive(zip_path, temp_dir)
+        extract_dir, details = extract_zip_archive(zip_path, temp_dir)
+        return _project_folder(extract_dir), details
     except Exception:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
+
+
+def _project_folder(extract_dir: Path) -> Path:
+    """The top of the code: a ZIP of a folder has the folder itself around it."""
+    found = [path for path in extract_dir.iterdir() if path.name not in MAC_ENTRIES]
+    return found[0] if len(found) == 1 and found[0].is_dir() else extract_dir
 
 
 def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
