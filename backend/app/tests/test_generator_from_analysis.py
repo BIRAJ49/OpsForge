@@ -455,8 +455,10 @@ def test_deselected_dockerfile_without_another_one(tmp_path):
 def test_regenerated_file_matches_the_other_stored_files(tmp_path):
     analysis = _analysis(_fastapi_vite_repo(tmp_path))
     current = _generate("app", analysis)
-    earlier = current["frontend/Dockerfile"].replace(
-        "nginxinc/nginx-unprivileged", "nginx"
+    earlier = (
+        current["frontend/Dockerfile"]
+        .replace("nginxinc/nginx-unprivileged", "nginx")
+        .replace("EXPOSE 8080", "EXPOSE 80")
     )
 
     def regenerate(path: str, dockerfile: str) -> str:

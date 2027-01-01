@@ -43,6 +43,10 @@ for app in "$work"/apps/*; do
       # Reloading a page of the app must not end in "not found".
       curl --fail --silent --show-error --max-time 5 "http://localhost:${address##*:}/a/page" | grep running
     fi
+    if [[ $role == frontend && -f $app/frontend/proxy.conf.json ]]; then
+      # The page gets its data from the backend, through its own address.
+      curl --fail --silent --show-error --max-time 5 "http://localhost:${address##*:}/api" | grep '"status"'
+    fi
     image=$(yq '.spec.template.spec.containers[0].image' "$manifest")
     docker tag "$name-$role" "$image"
     kind load docker-image "$image" --name "$cluster"
@@ -65,5 +69,8 @@ for app in "$work"/apps/*; do
     port=$(service="$service" yq \
       'select(.metadata.name == strenv(service)) | .spec.ports[0].port' "$app/k8s/services.yaml")
     kubectl get --raw "/api/v1/namespaces/$namespace/services/$service:$port/proxy/" | grep running
+    if [[ $service == *-frontend && -f $app/frontend/proxy.conf.json ]]; then
+      kubectl get --raw "/api/v1/namespaces/$namespace/services/$service:$port/proxy/api" | grep '"status"'
+    fi
   done
 done

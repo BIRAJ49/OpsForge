@@ -12,7 +12,9 @@ from app.services import (
     unsupported_stack_service,
 )
 from app.services.compiled_app_service import GO_LISTEN
-from app.services.node_app_service import NODE_PORT, NodePackage
+from app.services.dev_proxy_service import find_proxy
+from app.services.frontend_api_service import PUBLIC_ENV_PREFIXES, describe_variables
+from app.services.node_app_service import NODE_PORT, NodePackage, valid_port
 from app.services.python_app_service import PythonApp
 from app.services.source_files import is_plain_folder, is_test_path, safe_read_text
 
@@ -109,6 +111,9 @@ MAX_EXISTING_PATHS = 100
 IMAGE_USER_LINE = re.compile(
     r"(?im)^[ \t]*(?:FROM|USER|RUN[ \t]+(?:useradd|adduser))[ \t][^\r\n]*"
 )
+EXPOSE_LINE = re.compile(
+    r"(?im)^[ \t]*EXPOSE[ \t]+(?:(?P<number>\d{1,5})\b|\$\{?(?P<name>[A-Za-z_]\w{0,60}))"
+)
 ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist")
 PLATFORM_ENV_NAMES = {
     "CI",
@@ -133,7 +138,6 @@ NODE_ENV_PATTERN = re.compile(
 PUBLIC_ENV_PATTERN = re.compile(
     r"(?:import\.meta\.env|process\.env)\.((?:VITE|REACT_APP|NEXT_PUBLIC|VUE_APP)_[A-Z0-9_]+)"
 )
-PUBLIC_ENV_PREFIXES = ("VITE_", "REACT_APP_", "NEXT_PUBLIC_", "VUE_APP_")
 JAVA_ENV_PATTERN = re.compile(
     r"""System\.getenv\(\s{0,9}"([A-Z][A-Z0-9_]{0,80})"|\$\{([A-Z][A-Z0-9_]{0,80})"""
 )
@@ -250,6 +254,34 @@ def image_fingerprint(dockerfile: str) -> str:
     return hashlib.sha256("\n".join(lines[last_stage:]).encode()).hexdigest()
 
 
+def exposed_port(dockerfile: str) -> int | None:
+    """The port that the last image of a Dockerfile says it listens on."""
+    image = re.split(r"(?im)^[ \t]*FROM[ \t]", dockerfile)[-1]
+    exposed = EXPOSE_LINE.search(image)
+    if exposed is None:
+        return None
+    if exposed["number"]:
+        return valid_port(exposed["number"])
+    value = re.search(
+        rf"(?im)^[ \t]*(?:ENV|ARG)[ \t](?:[^\r\n]{{0,300}}[ \t])?{exposed['name']}[= \t]['\"]?(\d{{2,5}})\b",
+        dockerfile,
+    )
+    return valid_port(value[1]) if value else None
+
+
+def _own_dockerfiles(rels: list[str], files: list[Path]) -> dict[str, dict]:
+    texts = {
+        rel: safe_read_text(path)
+        for rel, path in zip(rels, files)
+        if path.name in DOCKERFILE_NAMES
+    }
+    ports = {rel: exposed_port(text) for rel, text in texts.items()}
+    return {
+        "dockerfiles": {rel: image_fingerprint(text) for rel, text in texts.items()},
+        "dockerfile_ports": {rel: port for rel, port in ports.items() if port},
+    }
+
+
 @dataclass
 class _Scan:
     """What detect_project has learned so far about one repository."""
@@ -327,7 +359,7 @@ def detect_project(root: Path) -> dict:
         scan.ports.setdefault("detected", port)
     _note_sqlite(scan)
     if scan.frontend_dir is not None and scan.frontend_runtime:
-        scan.frontend_runtime["build_env"] = _frontend_build_env(scan)
+        _describe_page(scan)
 
     existing = _existing_devops_files(rels)
     without_template = _without_template(scan, py_files)
@@ -353,11 +385,7 @@ def detect_project(root: Path) -> dict:
             rel for rel in rels if _is_committed_env_file(Path(rel).name)
         ),
         "existing_paths": _existing_paths(rels),
-        "dockerfiles": {
-            rel: image_fingerprint(safe_read_text(path))
-            for rel, path in zip(rels, files)
-            if path.name in DOCKERFILE_NAMES
-        },
+        **_own_dockerfiles(rels, files),
         "deployment_notes": list(dict.fromkeys(scan.deployment_notes)),
         "existing_devops_files": existing,
         "missing_devops_files": _missing_devops_files(existing),
@@ -902,15 +930,21 @@ def _first_configured_port(files: list[Path]) -> int | None:
     return None
 
 
-def _frontend_build_env(scan: _Scan) -> list[str]:
-    return sorted(
-        {
-            name
-            for path, text in scan.source_text.items()
-            if path.is_relative_to(scan.frontend_dir)
-            for name in PUBLIC_ENV_PATTERN.findall(text)
-        }
+def _describe_page(scan: _Scan) -> None:
+    """Add what the page needs to be built, and how it reaches its backend."""
+    sources = [
+        text
+        for path, text in scan.source_text.items()
+        if path.is_relative_to(scan.frontend_dir)
+    ]
+    names = sorted(
+        {name for text in sources for name in PUBLIC_ENV_PATTERN.findall(text)}
     )
+    scan.frontend_runtime |= {
+        "build_env": names,
+        **describe_variables(scan.frontend_dir, names, sources),
+        **find_proxy(scan.frontend_dir),
+    }
 
 
 def _relative_dir(root: Path, directory: Path) -> str:

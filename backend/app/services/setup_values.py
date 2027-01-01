@@ -10,7 +10,12 @@ LINE_BREAKS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")
 FOLDER = re.compile(r"[\w.(][\w.@+() /-]*")
 VARIABLE = re.compile(r"[\w.-]+", re.ASCII)
 PARTS = ("frontend", "backend")
-VARIABLE_LISTS = ("environment_variables", "build_env", "server_env")
+VARIABLE_LISTS = (
+    "environment_variables",
+    "build_env",
+    "build_env_given",
+    "server_env",
+)
 WHOLE_REPOSITORY = "."
 
 

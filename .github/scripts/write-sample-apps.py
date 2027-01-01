@@ -170,7 +170,8 @@ SAMPLES["sample-next"] = {
 }
 """,
 }
-# Two apps in TypeScript that need a build: the backend on a port of its own, and Angular.
+# Two apps in TypeScript that need a build: the backend on a port of its own, and Angular,
+# which asks its own address for the data.
 SAMPLES["sample-nest"] = {
     "package.json": json.dumps(
         {
@@ -212,7 +213,7 @@ import { NestFactory } from '@nestjs/core'
 
 @Controller()
 class Home {
-  @Get()
+  @Get(['', 'api'])
   status() {
     return { status: 'running' }
   }
@@ -263,6 +264,9 @@ NestFactory.create(App).then((app) => app.listen(process.env.PORT ?? 4000))
                 }
             },
         }
+    ),
+    "frontend/proxy.conf.json": json.dumps(
+        {"/api": {"target": "http://localhost:4000"}}
     ),
     "frontend/tsconfig.json": json.dumps(
         {

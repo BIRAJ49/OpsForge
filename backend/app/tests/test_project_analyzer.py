@@ -2,6 +2,10 @@ import io
 import zipfile
 from pathlib import Path
 
+import pytest
+from fastapi import UploadFile
+
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.user import User
 from app.core.security import create_access_token, hash_password
@@ -9,6 +13,7 @@ from app.models.user import UserRole
 from app.services.devops_recommendation_service import build_recommendations
 from app.services.secret_scanner_service import masked_env_vars, scan_text_for_secrets
 from app.services.stack_detector_service import detect_project
+from app.services.upload_service import cleanup_upload_path, extract_zip_upload
 
 
 def _zip_bytes(files: dict[str, str]) -> bytes:
@@ -47,6 +52,36 @@ def _sample_project_zip() -> bytes:
             "backend/.env": "DATABASE_URL=postgresql://user:password@localhost/app\nJWT_SECRET_KEY=super-secret\n",
         }
     )
+
+
+@pytest.mark.parametrize(
+    ("top", "others", "paths"),
+    [
+        ("", {}, ("backend", "frontend")),
+        ("shop-main/", {}, ("backend", "frontend")),
+        # What macOS adds is not a part of the project.
+        (
+            "shop/",
+            {"__MACOSX/shop/._backend": "x", ".DS_Store": "x"},
+            ("backend", "frontend"),
+        ),
+        ("code/", {"README.md": "# Shop\n"}, ("code/backend", "code/frontend")),
+    ],
+)
+def test_the_folder_around_the_code_does_not_count(
+    tmp_path, monkeypatch, top, others, paths
+):
+    monkeypatch.setattr(settings, "UPLOAD_TEMP_DIR", str(tmp_path))
+    with zipfile.ZipFile(io.BytesIO(_sample_project_zip())) as sample:
+        code = {f"{top}{name}": sample.read(name) for name in sample.namelist()}
+    upload = UploadFile(io.BytesIO(_zip_bytes(code | others)), filename="shop.zip")
+
+    root, _ = extract_zip_upload(upload)
+
+    found = detect_project(root)
+    assert (found["backend_path"], found["frontend_path"]) == paths
+    cleanup_upload_path(root)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_zip_upload_success_analysis_and_generation(client):
