@@ -5,9 +5,9 @@ track: one EC2 instance, one K3s server using embedded etcd, and retained
 encrypted EBS storage. It is suitable for a solo project that accepts downtime
 in exchange for lower cost.
 
-**Scope:** this is the hardened Terraform K3s target, not the lean staging
-or current production Compose runbook. See [staging](../deploy/ec2-staging/README.md),
-[production](production-runbook.md), and [platform](production-platform.md).
+**Scope:** this is the hardened Terraform K3s target. Production runs a smaller
+profile with its own [emergency guide](production-runbook.md). See also
+[staging](../deploy/ec2-staging/README.md) and [platform](production-platform.md).
 Do not activate it or change infrastructure without an approved plan.
 
 ## Service Classification

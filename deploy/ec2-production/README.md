@@ -1,5 +1,7 @@
 # OpsForge production on one EC2 instance
 
+**The earlier setup.** Production has run on K3s since 2026-12-25, see [Production-only GitOps](../../docs/production-only-gitops.md). Only the last section, about the backup upload, is in use. For a problem in production, open the [emergency guide](../../docs/production-runbook.md).
+
 The protected **staging** workflow builds, scans and attests the images, then verifies their GitOps deployment on the isolated staging cluster. Production on **main** verifies the exact tested tree, release manifest and attestations; it never rebuilds. When explicitly enabled, the separate production Compose workflow uses SSM to send those immutable digests to the production EC2 host. It backs up PostgreSQL to S3 before migrations and verifies both origin readiness and public HTTPS readiness. See the [release process](../../docs/release-process.md). This describes the supported delivery configuration, not a claim that any host is currently running.
 
 ## EC2 and Cloudflare

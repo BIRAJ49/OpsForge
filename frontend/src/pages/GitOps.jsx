@@ -26,6 +26,7 @@ import { isPullRequestUrl, pullRequestNumber } from '../utils/links'
 import { loadProjects } from '../utils/projects'
 import { statusLabel, statusTone } from '../utils/status'
 import ProposeChange from './ProposeChange'
+import { whenVisible } from '../utils/whenVisible'
 
 const requestLabels = {
   registration: 'Register application',
@@ -145,11 +146,10 @@ function ProjectGitOps({ project, projects }) {
 
   useEffect(() => {
     if (!data || !(following || active)) return undefined
-    const timer = window.setTimeout(() => {
+    return whenVisible(() => {
       setFollowing((left) => Math.max(0, left - 1))
       refresh()
     }, lookAgain)
-    return () => window.clearTimeout(timer)
   }, [data, following, active, refresh])
 
   async function send(path, { params, done, failed, describe = clusterErrorMessage }) {
