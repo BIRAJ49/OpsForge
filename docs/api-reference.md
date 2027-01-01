@@ -280,6 +280,7 @@ described in [External project monitoring](external-project-monitoring.md)
 | GET | `/api/monitoring/projects/{project_id}/external-history` | Authenticated |
 | POST | `/api/monitoring/projects/{project_id}/external-history` | Authenticated |
 | DELETE | `/api/monitoring/projects/{project_id}/external-history` | Authenticated |
+| GET | `/api/monitoring/reporter/{namespace}.yaml` | No bearer dependency (see route) |
 | POST | `/api/monitoring/external/{project_id}/snapshots` | Own token, no bearer (see route) |
 | POST | `/api/monitoring/external/{project_id}/logs` | Own token, no bearer (see route) |
 

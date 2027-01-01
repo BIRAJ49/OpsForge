@@ -13,6 +13,7 @@ from app.models.project import Project
 from app.models.project_telemetry import ProjectTelemetryConnection
 from app.schemas.project_telemetry import ExternalTelemetry
 from app.services import project_telemetry_history as history
+from app.services.namespace_service import user_app_namespace
 
 MIN_INTERVAL = timedelta(seconds=30)
 STALE_AFTER = timedelta(minutes=2)
@@ -65,6 +66,14 @@ def as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
+def _deployed_namespace(project: Project) -> str:
+    """Where the generated files put the app, also in a cluster of its owner."""
+    try:
+        return user_app_namespace(project.environment.value, project.namespace)
+    except HTTPException:
+        return project.namespace
+
+
 def status(db: Session, project: Project) -> dict:
     base = {
         "project_id": project.id,
@@ -72,6 +81,7 @@ def status(db: Session, project: Project) -> dict:
         "mode": "not_connected",
         "received_at": None,
         "snapshot": None,
+        "namespace": _deployed_namespace(project),
     }
     if not project.monitoring_enabled:
         return {**base, "mode": "disabled"}

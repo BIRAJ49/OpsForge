@@ -64,6 +64,25 @@ def age_snapshot(project_id, seconds):
         db.commit()
 
 
+def namespace_of(project_id):
+    with SessionLocal() as db:
+        return db.get(Project, project_id).namespace
+
+
+def test_status_names_the_namespace_of_the_generated_files(client, project_access):
+    project_id, owner_headers = project_access
+    with SessionLocal() as db:
+        db.get(Project, project_id).namespace = "shop"
+        db.commit()
+    assert observation(client, project_id, owner_headers)["namespace"] == "shop"
+    with SessionLocal() as db:
+        # It belongs to another environment, so no files can be generated for it.
+        other = f"opsforge-tenant-{'a' * 32}-prod"
+        db.get(Project, project_id).namespace = other
+        db.commit()
+    assert observation(client, project_id, owner_headers)["namespace"] == other
+
+
 def test_connection_lifecycle_and_freshness(client, project_access):
     project_id, owner_headers = project_access
     assert observation(client, project_id, owner_headers)["mode"] == "not_connected"
@@ -75,6 +94,7 @@ def test_connection_lifecycle_and_freshness(client, project_access):
         "mode": "awaiting_data",
         "received_at": None,
         "snapshot": None,
+        "namespace": namespace_of(project_id),
     }
     with SessionLocal() as db:
         stored = db.get(ProjectTelemetryConnection, project_id)
