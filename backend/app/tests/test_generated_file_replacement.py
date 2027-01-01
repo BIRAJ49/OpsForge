@@ -1,16 +1,18 @@
 """Writing the files of a project again keeps what belongs to them."""
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import select
 
 from app.api.routes import generated_files, project_analysis
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, release_connection
 from app.models.chatbot import ChatConversation
 from app.models.generated_file import GeneratedFile
 from app.models.project import Project
+from app.services import generate_from_analysis_service as generator
 from app.services.generated_file_service import replace_files
 from app.tests.test_account import foreign_keys
 from app.tests.test_chatbot_foundation import (
@@ -21,6 +23,7 @@ from app.tests.test_chatbot_foundation import (
     token_for,
 )
 from app.tests.test_project_analyzer import _sample_project_zip
+from app.tests.test_server_stays_responsive import on_postgresql
 
 __all__ = ["enabled", "foreign_keys"]
 
@@ -144,6 +147,63 @@ def test_files_that_are_not_chosen_again_can_go(client, owner):
     added = _generate(client, owner, address, choice)
 
     assert _stored(client, owner, project) == added
+
+
+def test_files_of_another_request_at_the_same_time_stay(client, owner, monkeypatch):
+    """The second request starts and ends while the first one waits for the AI."""
+    project, address = _uploaded(client, owner)
+    _generate(client, owner, address, {"selected_file_paths": [GONE]})
+    wait = generator._ai_refine_specs
+
+    def meanwhile(project, analysis, specs):
+        monkeypatch.setattr(generator, "_ai_refine_specs", wait)
+        _generate(client, owner, address, {"selected_file_paths": [WORKFLOW, GONE]})
+        return wait(project, analysis, specs)
+
+    monkeypatch.setattr(generator, "_ai_refine_specs", meanwhile)
+    _generate(client, owner, address, {"selected_file_paths": [KEPT]})
+
+    assert _stored(client, owner, project).keys() == {KEPT, GONE, WORKFLOW}
+
+
+def test_the_latest_content_is_saved_after_another_request(client, owner):
+    project = make_project(client, owner)
+    make_file(project, NEW, "first")
+    specs = [
+        {"file_name": NEW, "file_path": NEW, "file_type": "docker", "content": "first"}
+    ]
+    with SessionLocal() as db, SessionLocal() as other:
+        known = db.scalars(select(GeneratedFile)).all()
+        release_connection(db)
+        other.scalar(select(GeneratedFile)).content = "second"
+        other.commit()
+        replace_files(db, db.get(Project, project), specs)
+        db.commit()
+        assert [file.content for file in known] == ["first"]
+    with SessionLocal() as db:
+        assert db.scalar(select(GeneratedFile.content)) == "first"
+
+
+@on_postgresql
+def test_requests_for_one_project_replace_its_files_in_turn(client, owner):
+    project = make_project(client, owner)
+
+    def save(path):
+        with SessionLocal() as db:
+            file = {"file_name": path, "file_path": path, "file_type": "docker"}
+            specs = [{**file, "content": path}]
+            replace_files(db, db.get(Project, project), specs, {KEPT, GONE})
+            db.commit()
+
+    with ThreadPoolExecutor(1) as pool, SessionLocal() as db:
+        db.execute(select(Project.id).where(Project.id == project).with_for_update())
+        waiting = pool.submit(save, KEPT)
+        with pytest.raises(TimeoutError):
+            waiting.result(timeout=0.5)
+        db.commit()
+        waiting.result(timeout=10)
+        save(GONE)
+    assert _stored(client, owner, project).keys() == {KEPT, GONE}
 
 
 def test_files_without_a_place_in_the_setup_go(client, owner):

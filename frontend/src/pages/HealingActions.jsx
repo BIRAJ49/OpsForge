@@ -172,7 +172,8 @@ export default function HealingActions({ user }) {
         </div>
       </header>
       {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
-      {problem ? <PanelError onRetry={retry}>{problem}</PanelError> : (
+      {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+      {(data || !problem) && (
         <>
           <Counts actions={actions} loading={loading} />
           <Card>

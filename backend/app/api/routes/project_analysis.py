@@ -50,7 +50,11 @@ from app.services.project_analyzer_service import (
 )
 from app.services.project_service import create_project, stack_text
 from app.services.setup_values import setup_problem
-from app.services.upload_service import cleanup_upload_path, extract_zip_upload
+from app.services.upload_service import (
+    ZIP_ENCRYPTED,
+    cleanup_upload_path,
+    extract_zip_upload,
+)
 from app.schemas.project import ProjectCreate
 
 router = APIRouter(prefix="/projects", tags=["project-analysis"])
@@ -147,11 +151,10 @@ def upload_project(
         message = "Invalid upload" if exc.status_code < 500 else "Analysis unavailable"
         if exc.detail == "ZIP path traversal is not allowed":
             message = "ZIP path traversal is not allowed"
-        return error_response(
-            message,
-            "INVALID_UPLOAD" if exc.status_code < 500 else "ANALYSIS_FAILED",
-            exc.status_code,
-        )
+        code = "INVALID_UPLOAD" if exc.status_code < 500 else "ANALYSIS_FAILED"
+        if exc.detail == ZIP_ENCRYPTED:
+            message, code = ZIP_ENCRYPTED, "ZIP_ENCRYPTED"
+        return error_response(message, code, exc.status_code)
     except Exception as exc:
         db.rollback()
         log_failure("Project analysis failed", exc)

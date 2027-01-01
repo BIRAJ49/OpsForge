@@ -82,6 +82,34 @@ describe('GitOps', () => {
     expect(calls('/status')).toBe(settled + 12)
   })
 
+  it('keeps an open form when a later look fails, and goes on looking', async () => {
+    vi.useFakeTimers()
+    await open()
+    await page.press('Sync now')
+    await page.press('Propose a change')
+    await page.type('[name="image_tag"]', 'v2')
+    answers.status = () => { throw refused('UPSTREAM_FAILURE', 502) }
+    await act(async () => vi.advanceTimersByTimeAsync(5000))
+    expect(page.texts('[role="alert"]')).toEqual(['OpsForge cannot reach the cluster right now. Try again in a moment.'])
+    expect(page.find('[name="image_tag"]').value).toBe('v2')
+    await page.press('Retry')
+    expect(page.texts('[role="alert"]')).toHaveLength(1)
+    expect(page.find('[name="image_tag"]').value).toBe('v2')
+    answers.status = () => running
+    await act(async () => vi.advanceTimersByTimeAsync(5000))
+    expect(page.texts('[role="alert"]')).toEqual([])
+    expect(page.find('[name="image_tag"]').value).toBe('v2')
+  })
+
+  it('keeps the list of requests when it cannot be read again', async () => {
+    answers.operations = () => [{ id: 1, kind: 'retry', status: 'sync_requested', revision: head }]
+    await open()
+    answers.operations = () => { throw unreachable() }
+    await page.press('Sync now')
+    expect(panel('Your requests').textContent).toContain('Your earlier requests could not be loaded.')
+    expect(panel('Your requests').querySelectorAll('tbody tr')).toHaveLength(1)
+  })
+
   it('waits in a hidden tab and looks again when it is shown', async () => {
     vi.useFakeTimers()
     await open()

@@ -1,3 +1,23 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from fastapi import HTTPException
+
+from app.core.exceptions import PUBLIC_ERRORS
+from app.services import github_service as github
+from app.services.github_service import WRITE_ACCESS_MISSING
+
+LATER = (502, "GitHub operation failed")
+
+
+def test_missing_write_access_has_a_message_of_its_own():
+    code, _ = PUBLIC_ERRORS[(409, WRITE_ACCESS_MISSING)]
+    assert code == "GITHUB_WRITE_ACCESS_MISSING"
+
+
 def test_repository_creation_requires_github_connection(client, admin_token):
     headers = {"Authorization": f"Bearer {admin_token}"}
     response = client.post(
@@ -106,6 +126,35 @@ def test_push_stops_on_failed_upstream_operation(monkeypatch):
         .endswith("/organization/existing/git/ref/heads/feature/ops")
     )
     assert remote.patch.call_args.kwargs["json"]["force"] is False
+
+
+@pytest.mark.parametrize("step", range(3))
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (httpx.Response(403), (409, WRITE_ACCESS_MISSING)),
+        # GitHub hides from strangers what they may not do.
+        (httpx.Response(404), (409, WRITE_ACCESS_MISSING)),
+        (httpx.Response(403, headers={"Retry-After": "60"}), LATER),
+        (httpx.Response(403, headers={"X-RateLimit-Remaining": "0"}), LATER),
+        (httpx.Response(500), LATER),
+    ],
+)
+def test_push_without_write_access_says_so(monkeypatch, step, answer, expected):
+    session = AsyncMock()
+    remote = session.__aenter__.return_value
+    monkeypatch.setattr(github.httpx, "AsyncClient", lambda **kwargs: session)
+    remote.get.side_effect = [
+        httpx.Response(200, json={"object": {"sha": "base"}}),
+        httpx.Response(200, json={"tree": {"sha": "tree"}}),
+    ]
+    written = [httpx.Response(201, json={"sha": name}) for name in ("blob", "new-tree")]
+    remote.post.side_effect = [*written[:step], answer]
+    files = [SimpleNamespace(file_path="Dockerfile", content="FROM scratch")]
+    push = github.push_files("https://github.com/octo/shop", files, "test", "main")
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(push)
+    assert (error.value.status_code, error.value.detail) == expected
 
 
 def test_push_uses_existing_repo_default_branch_and_never_force_updates(monkeypatch):

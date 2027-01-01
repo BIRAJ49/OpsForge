@@ -106,10 +106,14 @@ export default function ProjectPodLogs({ project }) {
   const { data, loading, problem, retry, refresh } = useLoad(request, unreadable, clusterErrorMessage)
   const { mode, targets: pods = [], truncated } = data || {}
 
-  if (problem || mode === 'unavailable') return <PanelError onRetry={retry}>{problem || unreadable}</PanelError>
+  const failed = problem || (mode === 'unavailable' ? unreadable : '')
+  const error = failed && <PanelError onRetry={retry}>{failed}</PanelError>
+
+  if (failed && !pods.length) return error
   if (isNotLive(mode)) return <NotLive mode={mode} project={project} what="logs" />
   return (
     <section className="grid gap-4" aria-label="Pod logs">
+      {error}
       {truncated && <Notice tone="warning">Only the first 100 pods are listed.</Notice>}
       {pods.length > 0
         ? <PodTail project={project} pods={pods} onRefresh={refresh} />
