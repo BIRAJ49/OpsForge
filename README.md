@@ -25,14 +25,15 @@ Generated files need review before use.
 | Promote an OpsForge release | [Release and promotion procedure](docs/release-process.md) |
 | Configure CI/security checks and protections | [GitHub rulesets](docs/github-rulesets.md) |
 | Operate dedicated EC2 staging | [Staging GitOps](deploy/ec2-staging/README.md) |
-| Operate EC2 production | [Production Compose](deploy/ec2-production/README.md), [runbook](docs/production-runbook.md) |
+| Solve a problem in production or restore the database | [Emergency guide](docs/production-runbook.md) |
+| Look up the earlier Compose setup of production | [Production Compose](deploy/ec2-production/README.md) |
 | Understand current vs target infrastructure | [Platform architecture](docs/production-platform.md), [GitOps roadmap](docs/gitops-production-roadmap.md) |
 | Plan hardened K3s infrastructure | [Terraform](infra/terraform/README.md), [K3s recovery](docs/single-node-k3s-operations.md), [cost controls](docs/production-costs.md) |
 
 The separate [OpsForge-GitOps repository](https://github.com/BIRAJ49/OpsForge-GitOps)
 owns canonical Kubernetes desired state. The hardened K3s/Terraform platform is
-a distinct target, not a description of the dedicated lean staging or existing
-production Compose runtime.
+a distinct target. Production runs the smaller `production-ec2` profile of that
+repository on one EC2 server.
 
 ## Product capabilities
 

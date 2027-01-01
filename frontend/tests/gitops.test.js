@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GitOps from '../src/pages/GitOps'
 import { api } from '../src/services/api'
-import { refused, response, setUpPage, unreachable } from './page'
+import { refused, response, setUpPage, switchTab, unreachable } from './page'
 
 const repository = 'https://github.com/example/shop'
 const head = 'b'.repeat(40)
@@ -80,6 +80,18 @@ describe('GitOps', () => {
     const settled = calls('/status')
     for (let look = 0; look < 15; look += 1) await act(async () => vi.advanceTimersByTimeAsync(5000))
     expect(calls('/status')).toBe(settled + 12)
+  })
+
+  it('waits in a hidden tab and looks again when it is shown', async () => {
+    vi.useFakeTimers()
+    await open()
+    await page.press('Sync now')
+    const before = calls('/status')
+    await switchTab(true)
+    await act(async () => vi.advanceTimersByTimeAsync(60_000))
+    expect(calls('/status')).toBe(before)
+    await switchTab(false)
+    expect(calls('/status')).toBe(before + 1)
   })
 
   it('says when the cluster does not answer', async () => {

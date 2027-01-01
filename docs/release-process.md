@@ -81,7 +81,7 @@ Origin-only verification cannot supply human public-route acceptance.
 | Staging verifier waits/fails | EC2 instance running/SSM Online, correct account/region/instance, pinned verifier document, Argo health, migrations, actual pod imageID | Look up printed SSM command ID in Systems Manager. Inspect the intended staging cluster only, correct reviewed Git desired state or host prerequisite, then rerun staging. |
 | HTTP 403 from Cloudflare | Exact known host and `cf-mitigated: challenge` condition | A genuine configured challenge is recorded separately; verify readiness manually. Any other HTTP, TLS or malformed readiness error fails. Never turn a failing readiness check into success. |
 | SonarQube missing/failed | Project key, scoped token, HTTPS CA/trust, PR scan result | Repair credentials or quality issues; no fork secret exposure or skip. |
-| Production SSM failure | Exact promoted pair, backup script, migrations, container health, public tunnel/probe | Follow [production runbook](production-runbook.md). Keep last successful receipt; do not rebuild/retag or blindly roll back incompatible database changes. |
+| Production SSM failure | Exact promoted pair, backup script, migrations, container health, public tunnel/probe | This row is about the earlier Compose deployment. Keep last successful receipt; do not rebuild/retag or blindly roll back incompatible database changes. |
 
 See [rulesets and environment configuration](github-rulesets.md),
 [staging README](../deploy/ec2-staging/README.md) and

@@ -1,104 +1,161 @@
-# OpsForge production operations and recovery
+# OpsForge production: when something goes wrong
 
-**Choose the actual runtime first.** The current source promotion targets EC2
-Docker Compose, not a production Kubernetes root. This guide covers that
-path, followed by the legacy/hardened K3s distinction. Do not operate staging,
-the dataset collector or a different Kubernetes context by mistake.
+Production is one EC2 server with K3s, a small Kubernetes. Argo CD on the same
+server keeps it equal to the `main` branch of
+[OpsForge-GitOps](https://github.com/BIRAJ49/OpsForge-GitOps). Visitors come in
+through a Cloudflare tunnel. There is no second server: when this one is down,
+the whole site is down.
 
-## Before a production release
+Three rules for every incident:
 
-1. Confirm the approved account/region, expected production instance and host
-   identity. If it is intentionally stopped, get operator approval before
-   starting it. Confirm SSM is Online, Docker and cloudflared are healthy,
-   correct config exists and an off-host backup/restore path has been tested.
-2. Review exact staging release SHA, successful deployment/manifest,
-   attestations, public staging checks and the production PR. Follow the
-   [promotion procedure](release-process.md); feature flag, environment review
-   and main merge commit are separate controls.
-3. Confirm the database change is compatible with rollback, storage/capacity
-   is sufficient, and backup bucket/permissions are ready. Do not run
-   production migrations simply to test a new image.
+- **Change Git, not the server.** Argo CD undoes what you change by hand.
+- **Never delete a volume or a backup** to make something work again.
+- **Never start the earlier Docker Compose setup** in `/opt/opsforge-production`
+  next to K3s. Two systems would write at the same time.
 
-The source workflow invokes
-[`OpsForge-DeployEc2Production`](../deploy/ec2-production/run-command.yml) on the
-configured host after the provenance gate. The document locks
-`/opt/opsforge-production/deploy.lock`, pulls digest-pinned images, waits for
-PostgreSQL/Redis, invokes [backup script](../deploy/ec2-production/backup-postgres.sh),
-runs Compose (including the migration service), checks origin readiness and
-public home/API/database readiness. Only on success does it atomically replace
-`deployed-release`. The backup script produces a nonempty custom-format dump
-and uploads it to S3; restore validation and retention are operator obligations.
+## What runs where
 
-## Read-only verification
+| Part | Namespace | Name |
+| --- | --- | --- |
+| Website and API | `opsforge-production` | Deployments `opsforge-frontend` and `opsforge-backend` |
+| Database and cache | `opsforge-production` | StatefulSets `postgres` and `redis` |
+| Database update of a release | `opsforge-production` | Job `opsforge-migrate` |
+| Backup every six hours | `opsforge-production` | CronJob `postgres-backup`, volume `postgres-backups` |
+| OpsMind model | `opsforge-production` | Deployment `opsforge-qwen` |
+| Argo CD | `argocd` | Application `opsforge-production` |
+| Passwords and keys | `opsforge-production` | Secrets `opsforge-runtime`, `opsforge-ghcr`, `opsforge-qwen-auth` |
 
-Run only on the intentionally selected production instance via SSM. Do not
-print `.env`, credentials, docker registry auth or complete Compose config.
+The secrets are only on the server. They are in neither repository.
+
+## Look first
+
+Open `https://opsforge.birajadhikari49.com.np/api/health/ready`. A healthy site
+answers with `"status": "ready"` and `"database": "healthy"`.
+
+Then open a session on the server with AWS Systems Manager. These commands only
+read:
 
 ```bash
-cd /opt/opsforge-production
-sudo systemctl is-active docker cloudflared
-sudo cat deployed-release
-curl -fsS http://127.0.0.1:8080/api/health/ready
+sudo k3s kubectl -n argocd get application opsforge-production
+sudo k3s kubectl -n opsforge-production get pods,jobs
+sudo k3s kubectl -n opsforge-production get events --sort-by=.lastTimestamp | tail -20
+sudo k3s kubectl -n opsforge-production logs deployment/opsforge-backend --tail=100
+df -h / && free -m
 ```
 
-The receipt should contain only release SHA and two immutable digest variables.
-If it is missing, do not infer success. Inspect the exact SSM command ID in
-Run Command history; check container running state and logs with the proper
-Compose project/override and previously approved digest values. Ensure logs
-are redacted before sharing.
+Do not print secrets, and read logs before you share them.
 
-From an operator browser verify the configured public HTTPS page and
-`/api/health/ready` (data.status=ready, data.database=healthy), plus the
-critical authenticated journeys. Origin readiness alone isn't external uptime.
+## What to do
 
-## Failure / rollback
+| What you see | Where to look | What to do |
+| --- | --- | --- |
+| The site does not open, but all pods are running | The Cloudflare tunnel: `systemctl status cloudflared` and the Cloudflare dashboard | Start the tunnel again. Nothing in OpsForge has to change. |
+| `DATABASE_UNAVAILABLE` | Pod `postgres-0`, its log, free disk space | Solve the cause. The API recovers by itself. |
+| A merged release is not live | The Argo CD application: is it `Synced` and `Healthy`? The Jobs: did one fail? | See the next two rows. Otherwise read the message of the application. |
+| The Job `postgres-backup-before-update` failed | The log of the Job, free disk space | The database is unchanged and the earlier version is still running. Solve the cause, then sync again. Do not skip the backup. |
+| The Job `opsforge-migrate` failed | The log of the Job | The earlier version is still running. Save the log, then fix it with a new release. |
+| The new version has a serious bug | | [Go back to the earlier version](https://github.com/BIRAJ49/OpsForge-GitOps/blob/main/docs/operations.md#rollback-and-failed-migration). The database stays as it is. |
+| The disk is full | `df -h /`, `sudo du -xh --max-depth=3 /var/lib \| sort -h \| tail` | Find out what grew before you remove anything. Backups without an `.uploaded` file exist only here. |
+| The newest backup is older than eight hours | The latest Job of `postgres-backup`, and the upload service: `systemctl list-timers --all` | Solve the cause, then check that a new `.uploaded` file appears. |
+| Data is wrong or gone | | [Restore the database](#restore-the-database) |
+| The server is gone | | [Build the server again](#build-the-server-again) |
 
-| Failure | Response |
-| --- | --- |
-| Missing successful staging manifest or attestation | Do not deploy. Repair/rerun staging per [release procedure](release-process.md). |
-| SSM unavailable or wrong host | Verify account, region, instance state, role and document version. Do not switch to another EC2 instance simply to get a release green. |
-| Backup fails | Stop promotion; inspect backup permissions, destination and capacity. Do not skip backup. |
-| Migration or API readiness fails | Preserve logs/backup/last known-good receipt; assess migration state and whether a compatible forward fix or rollback is safe. |
-| Public HTTPS fails after origin success | Inspect tunnel, DNS/edge policy and public readiness independently. Do not use an origin-only check as successful production release. |
-| Image regression with compatible schema | Use a reviewed recovery operation with the previously verified digest pair, never a mutable tag or an image rebuild. Record decision and rerun readiness. |
-| Incompatible schema or data corruption | Restore a validated dump into an isolated new database first, compare schema and data, then approve the recovery/switchover. Do not blindly rerun migrations against production or restore over a live database. |
+## Backups
 
-For a manual diagnostic or emergency restart, record the incident and restore
-the intended state. The normal production path is the reviewed digest promotion.
-The [production host guide](../deploy/ec2-production/README.md) names required
-configuration, identity and backup prerequisites.
+The CronJob writes a dump every six hours, and a release writes one more right
+before it changes the database. Each dump has a checksum. A service on the
+server copies it to the private S3 bucket, under `postgres/production/`, and
+then adds an `.uploaded` file next to it. Copied dumps stay on the server for
+14 days.
 
-## Backup and recovery evidence
+The server can write to the bucket but not read from it. To download a backup,
+use your own AWS access.
 
-Schedule off-host logical backups between releases, verify object retention
-and encryption, and perform regular isolated restore drills. Check the
-custom-format dump with `pg_restore --list`, verify checksum after downloading,
-restore into an empty drill database using non-production credentials, and
-validate schema, representative row counts and application read/write.
-Record date, object key/version/hash, recovered commit/digests, recovery time
-and failure evidence. The current S3 upload is not equivalent to tested DR.
+## Restore the database
 
-Use retained EBS and snapshots according to the actual host configuration.
-Stopping an EC2 instance preserves it and the attached volumes; termination
-or deleting volumes is not the same as stopping. Do not destroy/replace a live
-instance to solve availability or disk pressure.
+Restore into a second database first. The live one stays untouched until you
+have compared both.
 
-## Legacy and hardened Kubernetes recovery (separate)
+1. Find the dumps on the server and choose the last good one:
 
-The compatibility Kubernetes manifests in `deploy/k8s/` and the previous
-GitOps `production/` root remain separate from the canonical hardened target.
-Do not apply both roots or install the production root onto the lean staging
-host. For hardened K3s activation and backup/recovery use
-[single-node K3s operations](single-node-k3s-operations.md) and the companion
-[GitOps operations guide](https://github.com/BIRAJ49/OpsForge-GitOps/blob/main/docs/operations.md).
-A non-cascading ownership handoff must preserve workloads and state; Git
-reconstructs desired state, not database content or secret values.
+   ```bash
+   volume=$(sudo k3s kubectl -n opsforge-production get pvc postgres-backups -o jsonpath='{.spec.volumeName}')
+   sudo sh -c "ls -l /var/lib/rancher/k3s/storage/${volume}_*/ready/*.dump"
+   dump=<full path of the chosen dump>
+   ```
 
-If recovering a **confirmed legacy** Sealed Secrets installation, export the
-controller key securely (never through CI or public logs), retain an encrypted
-offline copy, and restore only to the approved isolated recovery cluster.
-The hardened target uses separate external secret and K3s token recovery
-contracts; do not mix those procedures. Verify restored data, exact GitOps
-digests, Argo health, ingress, certificate/access restrictions, telemetry and
-rollback before any DNS change. Never claim the future RPO/RTO as met until
-actual drills are measured.
+2. Check that the file is complete:
+
+   ```bash
+   sudo sh -c "cd $(dirname "$dump") && sha256sum -c $(basename "$dump" .dump).sha256"
+   ```
+
+3. Restore it as `restored`:
+
+   ```bash
+   db() { sudo k3s kubectl -n opsforge-production exec -i postgres-0 -- sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD" PGUSER="$POSTGRES_USER" PGHOST=127.0.0.1; '"$1"; }
+   db 'createdb restored'
+   sudo cat "$dump" | db 'pg_restore -d restored --no-owner --exit-on-error'
+   ```
+
+4. Compare both databases:
+
+   ```bash
+   for name in '$POSTGRES_DB' restored; do
+     db "psql -d $name -Atc 'select (select count(*) from users), (select count(*) from projects), (select version_num from alembic_version)'"
+   done
+   ```
+
+   Everything that was saved after the dump is missing in `restored`. Decide
+   whether that is acceptable before you go on.
+
+5. Switch over. Nobody can use the site during this step:
+
+   ```bash
+   app() { sudo k3s kubectl -n argocd patch application opsforge-production --type merge -p "$1"; }
+   app '{"spec":{"syncPolicy":{"automated":null}}}'
+   sudo k3s kubectl -n opsforge-production scale deployment/opsforge-backend --replicas=0
+   sudo k3s kubectl -n opsforge-production rollout status deployment/opsforge-backend
+   db 'psql -d postgres -c "alter database \"$POSTGRES_DB\" rename to damaged" -c "alter database restored rename to \"$POSTGRES_DB\""'
+   app '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'
+   ```
+
+   Argo CD starts the API again. If the rename says that the database is in use,
+   wait until the last API pod and a running backup are gone, then repeat it.
+
+6. Check `/api/health/ready`, sign in and open a project. Keep `damaged` until
+   you are sure that nothing else is needed from it.
+
+## Build the server again
+
+A new server costs money, so the owner decides first. Git brings back
+everything except the content of the database, the secrets, the OpsMind model
+and its knowledge file.
+
+1. Install K3s and Argo CD in the versions of
+   [bootstrap-production-ec2.sh](https://github.com/BIRAJ49/OpsForge-GitOps/blob/main/scripts/bootstrap-production-ec2.sh).
+   The script was made for the move from Docker Compose and stops on an empty
+   server, so take the versions and checksums from it.
+2. Create the secrets again from your own copy. `JWT_SECRET_KEY` has to be the
+   old one: the saved GitHub and cloud connections are encrypted with it.
+3. Give Argo CD read access to OpsForge-GitOps, then apply
+   `bootstrap/lean-production-ec2-app.yaml` from there.
+4. Download the newest dump from S3 and restore it as described above.
+5. Point the Cloudflare tunnel at the new server. Do this last.
+6. Set up the backup upload again with
+   [upload-gitops-postgres-backups.sh](../deploy/ec2-production/upload-gitops-postgres-backups.sh),
+   then OpsMind with its
+   [model guide](https://github.com/BIRAJ49/OpsForge-GitOps/blob/main/docs/qwen-inference.md).
+
+## After an incident
+
+Check that the application is `Synced` and `Healthy` again and that a new backup
+was copied to S3. Write down what happened, what was lost and how long it took.
+
+## Practise before you need it
+
+The backup files and the restore commands were tried on a small test database on
+2027-01-01, but not yet on the server. Run steps 1 to 4 of the restore there once,
+and remove the copy with `db 'dropdb restored'`. Also keep a copy of the three
+secrets in a safe place outside the server. Without it, a lost server cannot be
+rebuilt completely.

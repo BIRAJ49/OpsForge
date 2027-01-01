@@ -31,10 +31,9 @@ flowchart LR
   The source release only opens a staging GitOps PR and verifies actual
   reconciliation, not an imperative deploy. The full observability/ESO
   stack is not presumed present on the lean host.
-- Existing production: EC2 Docker Compose with migration service and
-  root-owned host config. The source `main` promotion can invoke the scoped
-  production SSM document when enabled, which backs up PostgreSQL and deploys
-  the tested staging pair without rebuilding. This is not Argo CD production.
+- Production since 2026-12-25: K3s and Argo CD on the existing EC2 server, see
+  [Production-only GitOps](production-only-gitops.md). The earlier Docker
+  Compose deployment through SSM, shown in the diagram, is switched off.
 - Both environments are non-HA and may be stopped. Public URLs are configured
   destinations, not evidence of availability:
   [staging](https://opsforge-staging.birajadhikari49.com.np),

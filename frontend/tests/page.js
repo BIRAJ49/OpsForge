@@ -30,6 +30,12 @@ export function recordDownloads() {
   return names
 }
 
+/** The person leaves the tab of the page, or comes back to it. */
+export function switchTab(hidden) {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+  return act(async () => document.dispatchEvent(new Event('visibilitychange')))
+}
+
 /** localStorage of its own for a test, with what is in it from the start. */
 export function stubStorage(items = {}) {
   const stored = new Map(Object.entries(items))

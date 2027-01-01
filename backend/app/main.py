@@ -44,6 +44,7 @@ from app.core.response import error_response, success_response
 from app.models import *  # noqa: F403
 from app.services.app_alert_service import watching_apps
 from app.services.auth_service import seed_admin
+from app.services.cleanup_service import cleaning_up
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,7 @@ async def lifespan(app: FastAPI):
             seed_admin(db)
             db.commit()
         try:
-            async with watching_apps():
+            async with watching_apps(), cleaning_up():
                 yield
         finally:
             engine.dispose()
