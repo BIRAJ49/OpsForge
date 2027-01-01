@@ -154,7 +154,9 @@ def test_push_without_write_access_says_so(monkeypatch, step, answer, expected):
     push = github.push_files("https://github.com/octo/shop", files, "test", "main")
     with pytest.raises(HTTPException) as error:
         asyncio.run(push)
-    assert (error.value.status_code, error.value.detail) == expected
+    status, detail = expected
+    assert error.value.status_code == status
+    assert error.value.detail == detail
 
 
 def test_push_uses_existing_repo_default_branch_and_never_force_updates(monkeypatch):
