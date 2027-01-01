@@ -5,7 +5,7 @@ from app.core.database import get_db
 from app.core.permissions import get_current_user, project_for_user, request_meta
 from app.core.response import success_response
 from app.schemas.project import ProjectCreate, ProjectOut, ProjectUpdate
-from app.services.argocd_service import require_unregistered
+from app.services.argocd_service import deployable_ids, require_unregistered
 from app.services.audit_service import record_audit
 from app.services.generator_service import generate_files
 from app.services.integration_service import get_user_config_value
@@ -56,10 +56,12 @@ def create(
 def list_all(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     projects = list_projects(db, current_user)
     analyzed = analyzed_project_ids(db, projects)
+    deployable = deployable_ids(db, [project.id for project in projects])
     rows = [
         {
             **ProjectOut.model_validate(project).model_dump(),
             "has_analysis": project.id in analyzed,
+            "can_deploy": project.id in deployable,
         }
         for project in projects
     ]

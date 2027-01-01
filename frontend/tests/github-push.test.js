@@ -56,6 +56,16 @@ describe('pushing the generated files to GitHub', () => {
     expect(page.find('[name="target_branch"]').value).toBe('branch:release/next')
   })
 
+  it('does not lead to GitOps when deploying is switched off', async () => {
+    project = () => response({ ...target, can_deploy: false })
+    await open()
+    await page.press('Push to GitHub')
+    await page.choose('[name="target_branch"]', 'branch:release/next')
+    await page.submit()
+    expect(page.text()).toContain('Push to another branch')
+    expect(page.text()).not.toContain('Continue in GitOps')
+  })
+
   it.each([
     [{ files_pushed: 1 }, 'Pushed 1 file to example/shop on main.'],
     [{ files_pushed: 0, changed: false }, 'No changes: example/shop on main already has these files, so nothing was committed.'],
