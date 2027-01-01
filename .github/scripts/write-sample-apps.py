@@ -18,7 +18,7 @@ from app.models.project import DeploymentType, Environment, Project  # noqa: E40
 from app.services.generate_from_analysis_service import (  # noqa: E402
     generate_from_analysis,
 )
-from app.services.project_analyzer_service import analyze_project_path  # noqa: E402
+from app.services.project_analyzer_service import read_code, save_analysis  # noqa: E402
 
 # The same versions as OpsForge itself, so they are kept up to date in one place.
 PYTHON_PACKAGES = [
@@ -312,7 +312,7 @@ def main() -> None:
             environment=Environment.dev,
             deployment_type=DeploymentType.kubernetes,
         )
-        analysis = analyze_project_path(database, project.id, 1, root)
+        analysis = save_analysis(database, project.id, 1, read_code(root))
         generated = generate_from_analysis(database, project, analysis)
         write(root, {item.file_path: item.content for item in generated})
 
