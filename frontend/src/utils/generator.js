@@ -158,29 +158,27 @@ function inferTitle(description, projectType) {
   return titleOf(named || '') || titleOf(built || '') || `${projectType} Project`
 }
 
+/* What a description is about. The first match counts. */
+const TYPE_WORDS = [
+  ['AWS Deployment', ['terraform', 'ec2', 'aws', 'vpc', 'iam']],
+  ['Monitoring', ['monitoring', 'grafana', 'prometheus', 'alert', 'alerting']],
+  ['Self-Healing DevOps', ['self healing', 'self-healing', 'auto heal', 'auto-heal', 'rollback']],
+  ['Kubernetes', ['kubernetes', 'k8s', 'helm', 'ingress']],
+  ['CI/CD', ['pipeline', 'ci/cd', 'github actions', 'deploy workflow']],
+  ['Docker', ['docker', 'compose', 'container']],
+]
+const DIFFICULTY_WORDS = [
+  ['Advanced', ['production', 'enterprise', 'multi environment', 'multi-environment', 'advanced', 'scalable']],
+  ['Beginner', ['simple', 'basic', 'starter', 'beginner']],
+]
+
 function inferBlueprint(description, selectedProjectType, selectedDifficulty) {
   const text = description.toLowerCase()
   // Whole words only: "therapist" is no API, and "laws" are no AWS.
   const has = (...words) => new RegExp(String.raw`\b(?:${words.join('|')})(?:s|d|ized)?\b`).test(text)
-  const projectType = has('terraform', 'ec2', 'aws', 'vpc', 'iam')
-    ? 'AWS Deployment'
-    : has('monitoring', 'grafana', 'prometheus', 'alert', 'alerting')
-      ? 'Monitoring'
-      : has('self healing', 'self-healing', 'auto heal', 'auto-heal', 'rollback')
-        ? 'Self-Healing DevOps'
-        : has('kubernetes', 'k8s', 'helm', 'ingress')
-          ? 'Kubernetes'
-          : has('pipeline', 'ci/cd', 'github actions', 'deploy workflow')
-            ? 'CI/CD'
-            : has('docker', 'compose', 'container')
-              ? 'Docker'
-              : selectedProjectType
-
-  const difficulty = has('production', 'enterprise', 'multi environment', 'multi-environment', 'advanced', 'scalable')
-    ? 'Advanced'
-    : has('simple', 'basic', 'starter', 'beginner')
-      ? 'Beginner'
-      : selectedDifficulty
+  const firstNamed = (choices) => choices.find(([, words]) => has(...words))?.[0]
+  const projectType = firstNamed(TYPE_WORDS) || selectedProjectType
+  const difficulty = firstNamed(DIFFICULTY_WORDS) || selectedDifficulty
 
   const tools = [
     has('react', 'reactjs', 'frontend', 'dashboard') && 'React',
