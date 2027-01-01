@@ -7,7 +7,7 @@ from app.utils.masking import mask_dict, mask_secret
 
 
 def upsert_platform_integration(
-    db: Session, provider: str, secret: str | None, config: dict | None, user: User
+    db: Session, provider: str, secret: str | None, config: dict | None
 ) -> Integration:
     integration = db.scalar(
         select(Integration).where(

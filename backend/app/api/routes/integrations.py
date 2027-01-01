@@ -123,7 +123,7 @@ def _connect(
 ):
     secret = payload.token or payload.password
     config = payload.model_dump(exclude={"token", "password"}, exclude_none=True)
-    upsert_platform_integration(db, provider, secret, config, admin)
+    upsert_platform_integration(db, provider, secret, config)
     ip, ua = request_meta(request)
     record_audit(
         db,
