@@ -303,6 +303,51 @@ describe('pages for a repository', () => {
       expect(put.mock.calls[0][1].project_profile.frontend).toEqual({ ...profile.frontend, enabled: false })
     })
 
+    describe('with several backends', () => {
+      const users = { backend: { enabled: true, framework: 'Flask', root: 'users', port: 5000 }, databases: [], cache: ['Redis'], environment_variables: ['USER_KEY'], notes: [] }
+      const top = { ...users, backend: { ...users.backend, root: '.' } }
+      const api_ = { backend: profile.backend, databases: profile.databases, cache: [], environment_variables: profile.environment_variables, notes: profile.notes }
+      const choice = () => page.find('[aria-label="Choose the backend"]')
+      const show = (...backends) => {
+        answers[base].analysis_json.backends = backends
+        return start()
+      }
+      const save = () => vi.spyOn(api, 'put').mockImplementation(async (_, { project_profile: next }) => (
+        response({ analysis_json: { project_profile: next, backends: [api_, users, top] } })
+      ))
+
+      it('says which one gets the files, and changes it', async () => {
+        const put = save()
+        await show(api_, users, top)
+        expect(choice().querySelector('p').textContent).toBe('This repository has 3 backends. The files are only for the one in api.')
+        expect(page.control('Use the top folder (Flask)')).toBeDefined()
+        answers[`${base}/generate/options`] = [options[0], { file_path: 'users/Dockerfile', file_type: 'docker' }]
+        await page.press('Use users (Flask)')
+        expect(put).toHaveBeenLastCalledWith(`${base}/profile`, { project_profile: { ...profile, ...users } })
+        expect(choice().querySelector('p').textContent).toContain('only for the one in users.')
+        expect(page.find('.notice-floating').textContent).toBe('Setup saved. The files to generate are up to date with it.')
+        expect(checked()).toEqual([true, true])
+        await page.press('Use api (FastAPI)')
+        expect(put).toHaveBeenLastCalledWith(`${base}/profile`, { project_profile: profile })
+      })
+
+      it('says when the change did not work', async () => {
+        vi.spyOn(api, 'put').mockRejectedValue(unreachable())
+        await show(api_, users)
+        await page.press('Use users (Flask)')
+        expect(choice().querySelector('[role="alert"]').textContent).toBe('The other backend could not be chosen. Try again in a moment.')
+        expect(page.control('Use users (Flask)').disabled).toBe(false)
+      })
+
+      it('does not ask when there is nothing to choose', async () => {
+        await show(api_)
+        expect(choice()).toBeNull()
+        answers[base].analysis_json.project_profile = { ...profile, backend: { enabled: false } }
+        await show(api_, users)
+        expect(choice()).toBeNull()
+      })
+    })
+
     it('stays useful when little was found', async () => {
       Object.assign(answers, {
         [base]: { package_manager: 'poetry', analysis_json: { project_profile: { ai_assisted: true, frontend: { enabled: false } } } },
