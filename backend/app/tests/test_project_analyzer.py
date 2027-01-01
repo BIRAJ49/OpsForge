@@ -79,7 +79,8 @@ def test_the_folder_around_the_code_does_not_count(
     root, _ = extract_zip_upload(upload)
 
     found = detect_project(root)
-    assert (found["backend_path"], found["frontend_path"]) == paths
+    found_paths = found["backend_path"], found["frontend_path"]
+    assert found_paths == paths
     cleanup_upload_path(root)
     assert list(tmp_path.iterdir()) == []
 

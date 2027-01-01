@@ -112,7 +112,7 @@ IMAGE_USER_LINE = re.compile(
     r"(?im)^[ \t]*(?:FROM|USER|RUN[ \t]+(?:useradd|adduser))[ \t][^\r\n]*"
 )
 EXPOSE_LINE = re.compile(
-    r"(?im)^[ \t]*EXPOSE[ \t]+(?:(?P<number>\d{1,5})\b|\$\{?(?P<name>[A-Za-z_]\w{0,60}))"
+    r"(?im)^[ \t]*EXPOSE[ \t]+(?:(?P<number>\d{1,5})\b|\$\{?(?P<name>[a-z_]\w{0,60}))"
 )
 ENV_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist")
 PLATFORM_ENV_NAMES = {
