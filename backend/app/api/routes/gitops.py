@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import get_current_user, project_for_user, request_meta
 from app.core.response import success_response
 from app.models.user import UserRole
@@ -63,6 +63,7 @@ def operations(
 async def applications(
     db: Session = Depends(get_db), current_user=Depends(get_current_user)
 ):
+    release_connection(db)
     result = await argocd_service.list_applications()
     if current_user.role != UserRole.ADMIN:
         projects = {
@@ -103,8 +104,10 @@ async def create_application(
             409, "Link a GitHub repository before registering an application"
         )
     github_repo_parts(project.github_repo_url)
+    token = get_user_secret(db, "github", current_user)
+    release_connection(db)
     evidence = await gitops_lifecycle_service.registration_preflight(
-        project, path, get_user_secret(db, "github", current_user)
+        project, path, token
     )
     operation, audit = start_operation(
         db,
@@ -116,6 +119,7 @@ async def create_application(
         path=path,
     )
     db.refresh(project)
+    release_connection(db)
     result = await finish_operation(
         db,
         operation,
@@ -135,6 +139,7 @@ async def status(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    release_connection(db)
     return success_response(
         "GitOps status loaded", await argocd_service.status(project)
     )
@@ -175,6 +180,7 @@ def refresh(
     project = project_for_user(project_id, db, current_user)
     if not is_isolated_project(project) and current_user.role != UserRole.ADMIN:
         raise HTTPException(409, LEGACY_ISOLATION_REQUIRED)
+    release_connection(db)
     result = argocd_service.refresh(project)
     ip, ua = request_meta(request)
     record_audit(
@@ -198,6 +204,7 @@ async def history(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    release_connection(db)
     return success_response(
         "GitOps history loaded", await argocd_service.history(project)
     )
@@ -218,9 +225,9 @@ async def rollback_preview(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
-    result = await gitops_lifecycle_service.rollback(
-        project, revision, get_user_secret(db, "github", current_user)
-    )
+    token = get_user_secret(db, "github", current_user)
+    release_connection(db)
+    result = await gitops_lifecycle_service.rollback(project, revision, token)
     return success_response("Rollback preview loaded", result)
 
 
@@ -241,6 +248,7 @@ async def rollback(
     project = project_for_user(project_id, db, current_user)
     if not payload.confirmed:
         raise HTTPException(400, "Review and confirm the rollback proposal")
+    token = get_user_secret(db, "github", current_user)
     operation, audit = start_operation(
         db,
         project,
@@ -258,7 +266,7 @@ async def rollback(
         gitops_lifecycle_service.rollback(
             project,
             payload.revision,
-            get_user_secret(db, "github", current_user),
+            token,
             expected_head=payload.expected_head,
             expected_path=payload.expected_path,
             expected_repo=payload.expected_repo,

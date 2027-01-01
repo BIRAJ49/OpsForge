@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import get_current_user, project_for_user, request_meta
 from app.core.response import success_response
 from app.models.deployment import Deployment
@@ -84,6 +84,7 @@ async def deploy_project(
         raise HTTPException(409, "Confirm the deployment of reviewed Git state")
     if payload.image_tag is not None or payload.replicas is not None:
         return await _propose(db, project, current_user, request, payload)
+    release_connection(db)
     deployment = await deploy(db, project, current_user)
     ip, ua = request_meta(request)
     audit = record_audit(
@@ -96,7 +97,7 @@ async def deploy_project(
         user_agent=ua,
         status="requested",
     )
-    db.commit()
+    release_connection(db)
     try:
         await start_rollout(project, deployment)
     finally:
@@ -145,9 +146,9 @@ async def refresh(
         deployment.namespace == project.namespace
         and deployment.environment == project.environment.value
     ):
-        await deployment_service.refresh(
-            project, deployment, get_user_secret(db, "github", current_user)
-        )
+        token = get_user_secret(db, "github", current_user)
+        release_connection(db)
+        await deployment_service.refresh(project, deployment, token)
         db.commit()
     return success_response("Deployment status checked", _serialize(deployment))
 

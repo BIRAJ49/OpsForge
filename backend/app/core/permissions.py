@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.security import decode_token, made_with_current_password
 from app.models.project import Project
 from app.models.user import User, UserRole
@@ -108,6 +108,14 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
+def admin_who_waits(
+    admin: User = Depends(require_admin), db: Session = Depends(get_db)
+) -> User:
+    """An administrator whose request now waits for another service."""
+    release_connection(db)
+    return admin
+
+
 def project_for_user(project_id: int, db: Session, user: User) -> Project:
     project = db.get(Project, project_id)
     if not project or (user.role != UserRole.ADMIN and project.owner_id != user.id):
@@ -123,6 +131,15 @@ def namespaces_for_user(db: Session, user: User) -> set[str] | None:
         for project in db.query(Project).filter(Project.owner_id == user.id).all()
         if is_isolated_project(project)
     }
+
+
+def visible_namespaces(
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+) -> set[str] | None:
+    """What the user may see of the cluster, which the request now waits for."""
+    namespaces = namespaces_for_user(db, current_user)
+    release_connection(db)
+    return namespaces
 
 
 def request_meta(request: Request) -> tuple[str | None, str | None]:
