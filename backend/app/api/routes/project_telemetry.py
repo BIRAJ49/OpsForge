@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.permissions import bearer_scheme, get_current_user, project_for_user
@@ -117,7 +116,12 @@ def revoke_connection(
     return _no_store("External telemetry connection revoked")
 
 
-async def _read_report(request: Request, model, limit: int):
+Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)]
+
+
+async def _read_report(request: Request, credentials: Credentials, model, limit: int):
+    if credentials is None:
+        raise HTTPException(401, "Telemetry credential required")
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > limit:
@@ -127,6 +131,15 @@ async def _read_report(request: Request, model, limit: int):
         return model.model_validate_json(body)
     except ValidationError:
         raise HTTPException(422, "Invalid external report") from None
+
+
+# These come before the database in each route: a slow sender must not keep a place there.
+async def _snapshot(request: Request, credentials: Credentials) -> ExternalTelemetry:
+    return await _read_report(request, credentials, ExternalTelemetry, BODY_LIMIT)
+
+
+async def _log_report(request: Request, credentials: Credentials) -> ExternalLogReport:
+    return await _read_report(request, credentials, ExternalLogReport, LOG_BODY_LIMIT)
 
 
 @router.post(
@@ -141,18 +154,13 @@ async def _read_report(request: Request, model, limit: int):
         }
     },
 )
-async def receive_snapshot(
+def receive_snapshot(
     project_id: int,
-    request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    credentials: Credentials,
+    snapshot: Annotated[ExternalTelemetry, Depends(_snapshot)],
     db: Session = Depends(get_db),
 ):
-    if credentials is None:
-        raise HTTPException(401, "Telemetry credential required")
-    snapshot = await _read_report(request, ExternalTelemetry, BODY_LIMIT)
-    await run_in_threadpool(
-        service.receive, db, project_id, credentials.credentials, snapshot
-    )
+    service.receive(db, project_id, credentials.credentials, snapshot)
     return _no_store("External telemetry snapshot accepted")
 
 
@@ -211,16 +219,11 @@ def disable_external_logs(
         }
     },
 )
-async def receive_external_logs(
+def receive_external_logs(
     project_id: int,
-    request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    credentials: Credentials,
+    report: Annotated[ExternalLogReport, Depends(_log_report)],
     db: Session = Depends(get_db),
 ):
-    if credentials is None:
-        raise HTTPException(401, "Telemetry credential required")
-    report = await _read_report(request, ExternalLogReport, LOG_BODY_LIMIT)
-    await run_in_threadpool(
-        logs_service.receive, db, project_id, credentials.credentials, report
-    )
+    logs_service.receive(db, project_id, credentials.credentials, report)
     return _no_store("External log tail accepted")

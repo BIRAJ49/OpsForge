@@ -1,12 +1,14 @@
 import asyncio
 from collections.abc import AsyncGenerator, Generator
+from weakref import WeakValueDictionary
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from app.core.config import settings
+from app.core.visitor import visitor
 
 
 # A request needs several threads, one after the other, and keeps its connection between
@@ -17,6 +19,8 @@ REQUESTS_AT_ONCE = 35
 OTHER_CONNECTIONS = 5
 KEPT_CONNECTIONS = 10
 LONGEST_WAIT_SECONDS = 15
+# The next requests of the same visitor wait, so that one visitor cannot stop all others.
+REQUESTS_OF_ONE_VISITOR = 8
 
 
 class Base(DeclarativeBase):
@@ -53,19 +57,33 @@ def release_connection(db: Session) -> None:
 
 
 _turns = asyncio.Semaphore(REQUESTS_AT_ONCE)
+# Each one is gone as soon as no request of its visitor is left.
+_visitor_turns: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
 
 
-async def database_turn() -> AsyncGenerator[None, None]:
-    """Wait for a free connection without keeping a thread from the other requests."""
+async def _wait_for(turns: asyncio.Semaphore, deadline: float) -> None:
     try:
-        async with asyncio.timeout(LONGEST_WAIT_SECONDS):
-            await _turns.acquire()
+        async with asyncio.timeout_at(deadline):
+            await turns.acquire()
     except TimeoutError as exc:
         raise HTTPException(503, "The server is busy") from exc
+
+
+async def database_turn(request: Request) -> AsyncGenerator[None, None]:
+    """Wait for a free connection without keeping a thread from the other requests."""
+    deadline = asyncio.get_running_loop().time() + LONGEST_WAIT_SECONDS
+    own = _visitor_turns.setdefault(
+        visitor(request), asyncio.Semaphore(REQUESTS_OF_ONE_VISITOR)
+    )
+    await _wait_for(own, deadline)
     try:
-        yield
+        await _wait_for(_turns, deadline)
+        try:
+            yield
+        finally:
+            _turns.release()
     finally:
-        _turns.release()
+        own.release()
 
 
 def get_db(_turn: None = Depends(database_turn)) -> Generator[Session, None, None]:

@@ -1,35 +1,24 @@
+import json
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from fastapi import HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models.project_analysis import AnalysisFileSummary, ProjectAnalysis
+from app.services import code_reader
 from app.services.ai_service import suggest_project_profile
-from app.services.backend_choice_service import Detection, detect_apps
 from app.services.devops_recommendation_service import build_recommendations
-from app.services.secret_scanner_service import masked_env_vars, scan_text_for_secrets
-from app.services.stack_detector_service import (
-    is_ignored_path,
-    safe_read_text,
-)
 
 
 PACKAGE_JSON = "package.json"
 REQUIREMENTS_TXT = "requirements.txt"
-MAX_SCANNED_FILE_BYTES = 300_000
-IMPORTANT_NAMES = {
-    PACKAGE_JSON,
-    REQUIREMENTS_TXT,
-    "pyproject.toml",
-    "Dockerfile",
-    "docker-compose.yml",
-    ".env",
-    "vite.config.js",
-    "main.py",
-    "app.py",
-}
-IMPORTANT_PREFIXES = (".github/workflows/", "k8s/", "helm/", "terraform/", "argocd/")
+BACKEND_FOLDER = Path(__file__).resolve().parents[2]
+LONGEST_READING_SECONDS = 40
+TOO_LARGE_TO_READ = "The code is too large to read"
 ANALYSIS_COLUMNS = (
     "detected_project_type",
     "detected_stack",
@@ -103,23 +92,46 @@ class Findings:
 
 def read_code(root: Path) -> Findings:
     """Takes a while and may ask the AI, so it does without the database."""
-    detections = detect_apps(root)
-    detection = detections[0].found
-    env_files: dict[Path, dict[str, str]] = {}
-    warnings: list[str] = []
-    summaries: list[AnalysisFileSummary] = []
-    for path in root.rglob("*"):
-        _scan_file(root, path, env_files, warnings, summaries)
+    return findings_from(_describe_apart(root))
 
-    detection["detected_env_vars"] = {
-        name: value for env in env_files.values() for name, value in env.items()
-    }
-    detection["security_warnings"] = sorted(set(warnings))
+
+def _describe_apart(root: Path) -> dict:
+    """Read the files in a program of its own, which cannot stop the server."""
+    try:
+        reader = subprocess.run(
+            [sys.executable, "-m", code_reader.__name__, str(root.resolve())],
+            cwd=BACKEND_FOLDER,
+            # It gets none of the settings, because some of them are secret.
+            env={"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"},
+            capture_output=True,
+            timeout=LONGEST_READING_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise HTTPException(413, TOO_LARGE_TO_READ) from None
+    # Less than zero: the system has stopped it, for example because of its memory.
+    if reader.returncode == code_reader.TOO_LARGE or reader.returncode < 0:
+        raise HTTPException(413, TOO_LARGE_TO_READ)
+    if reader.returncode:
+        raise RuntimeError("The code could not be read")
+    return json.loads(reader.stdout)
+
+
+def findings_from(description: dict) -> Findings:
+    apps = description["apps"]
+    detection = apps[0]["found"]
+    summaries = [_summary_of(path) for path in description["important"]]
+    detection["detected_env_vars"] = description["variables"]
+    detection["security_warnings"] = description["warnings"]
     detection["important_files"] = [
         {"path": item.file_path, "type": item.file_type, "language": item.language}
         for item in summaries[:30]
     ]
-    profiles = [_profile_of(item, env_files) for item in detections]
+    # The setup with one backend, without the variables in the files of another one.
+    profiles = [
+        build_project_profile({**app["found"], "detected_env_vars": app["variables"]})
+        for app in apps
+    ]
     profile = profiles[0]
     ai_diagnostics: dict = {}
     ai_profile = suggest_project_profile(detection, profile, ai_diagnostics)
@@ -132,21 +144,20 @@ def read_code(root: Path) -> Findings:
             {key: item[key] for key in BACKEND_SETUP_KEYS}
             for item in (detection["project_profile"], *profiles[1:])
         ]
-        stacks = [name for item in detections for name in item.found["detected_stack"]]
+        stacks = [name for app in apps for name in app["found"]["detected_stack"]]
         detection["detected_stack"] = list(dict.fromkeys(stacks))
     recs = build_recommendations(detection)
     return Findings({**detection, **recs}, summaries)
 
 
-def _profile_of(detection: Detection, env_files: dict[Path, dict[str, str]]) -> dict:
-    """The setup with one backend, without the variables in the files of another one."""
-    names = {
-        name: value
-        for path, values in env_files.items()
-        if path not in detection.left_out
-        for name, value in values.items()
-    }
-    return build_project_profile({**detection.found, "detected_env_vars": names})
+def _summary_of(path: str) -> AnalysisFileSummary:
+    return AnalysisFileSummary(
+        file_path=path,
+        file_type=_file_type(path),
+        language=_language(path),
+        summary=_summary_for(path),
+        important=True,
+    )
 
 
 def save_analysis(
@@ -173,40 +184,6 @@ def _only_with_template(profile: dict, without_template: dict[str, str]) -> dict
         for part in without_template
     }
     return {**profile, **parts}
-
-
-def _scan_file(
-    root: Path,
-    path: Path,
-    env_files: dict[Path, dict[str, str]],
-    warnings: list[str],
-    summaries: list[AnalysisFileSummary],
-) -> None:
-    if not path.is_file() or is_ignored_path(path.relative_to(root)):
-        return
-    size = path.stat().st_size
-    if size > MAX_SCANNED_FILE_BYTES:
-        return
-    rel = path.relative_to(root).as_posix()
-    text = safe_read_text(path)
-    if not text and size:
-        return
-    _masked, found = scan_text_for_secrets(text, rel)
-    warnings.extend(found)
-    name = path.name.lower()
-    if name.startswith(".env") or name.endswith(".env"):
-        env_files[path], env_warnings = masked_env_vars(text, rel)
-        warnings.extend(env_warnings)
-    if path.name in IMPORTANT_NAMES or rel.startswith(IMPORTANT_PREFIXES):
-        summaries.append(
-            AnalysisFileSummary(
-                file_path=rel,
-                file_type=_file_type(rel),
-                language=_language(rel),
-                summary=_summary_for(rel),
-                important=True,
-            )
-        )
 
 
 def _delete_analyses(db: Session, project_id: int) -> None:

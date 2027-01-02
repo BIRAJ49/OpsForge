@@ -110,12 +110,17 @@ describe('pages for a repository', () => {
       expect(page.address()).toBe('/app/connect-github')
     })
 
-    it('says when a ZIP needs a password', async () => {
-      post.mockRejectedValue(refused('ZIP_ENCRYPTED'))
+    it.each([
+      ['ZIP_ENCRYPTED', 400, 'This ZIP is protected with a password. Create it again without one, then upload it.'],
+      ['ANALYSIS_BUSY', 429, 'OpsForge is still reading another project. Try again in a minute.'],
+      ['ANALYSIS_TOO_LARGE', 413, 'This code is too large to read. Leave out folders that are not source code, then try again.'],
+      ['REQUEST_TIMEOUT', 408, 'The upload stopped or was too slow. Check your connection, then try again.'],
+    ])('says why a ZIP was not read: %s', async (code, status, text) => {
+      post.mockRejectedValue(refused(code, status))
       await start()
       await choose(new File(['x'], 'shop.zip'))
       await page.submit()
-      expect(page.find('[role="alert"]').textContent).toBe('This ZIP is protected with a password. Create it again without one, then upload it.')
+      expect(page.find('[role="alert"]').textContent).toBe(text)
     })
 
     it('refuses a ZIP that is too large before sending it', async () => {
