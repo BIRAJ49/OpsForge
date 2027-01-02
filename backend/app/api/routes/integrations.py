@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from jwt import PyJWTError
 from sqlalchemy.orm import Session
@@ -19,9 +20,11 @@ from app.models.user import User
 from app.schemas.integration import IntegrationConnect
 from app.schemas.request_input import SearchText, Secret
 from app.services.audit_service import record_audit
+from app.services.github_grant import end_github_token
 from app.services.integration_service import (
     delete_user_integration,
     get_status,
+    get_user_secret,
     get_user_status,
     list_integrations,
     upsert_platform_integration,
@@ -177,32 +180,6 @@ def github_status(
     )
 
 
-@router.post("/github/user/connect")
-def github_user_connect(
-    payload: IntegrationConnect,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    secret = payload.token or payload.password
-    config = payload.model_dump(exclude={"token", "password"}, exclude_none=True)
-    upsert_user_integration(db, "github", secret, config, current_user)
-    ip, ua = request_meta(request)
-    record_audit(
-        db,
-        user_id=current_user.id,
-        action="User GitHub integration connection",
-        resource_type="integration",
-        resource_id="github",
-        ip_address=ip,
-        user_agent=ua,
-    )
-    db.commit()
-    return success_response(
-        "GitHub account connected", get_user_status(db, "github", current_user)
-    )
-
-
 @router.post("/github/oauth/start")
 def github_oauth_start(current_user=Depends(get_current_user)):
     if not settings.GITHUB_OAUTH_CLIENT_ID:
@@ -214,7 +191,7 @@ def github_oauth_start(current_user=Depends(get_current_user)):
         {
             "client_id": settings.GITHUB_OAUTH_CLIENT_ID,
             "redirect_uri": settings.GITHUB_OAUTH_REDIRECT_URI,
-            "scope": "repo workflow write:packages read:packages",
+            "scope": "repo workflow",
             "state": _github_oauth_state(current_user.id, browser),
             "allow_signup": "true",
         }
@@ -235,6 +212,7 @@ def github_user_disconnect(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    token = get_user_secret(db, "github", current_user)
     deleted = delete_user_integration(db, "github", current_user)
     ip, ua = request_meta(request)
     record_audit(
@@ -248,11 +226,13 @@ def github_user_disconnect(
         status="success" if deleted else "not_connected",
     )
     db.commit()
+    status = get_user_status(db, "github", current_user)
+    release_connection(db)
     return success_response(
         "GitHub account disconnected"
         if deleted
         else "GitHub account was not connected",
-        get_user_status(db, "github", current_user),
+        {**status, "ended_at_github": end_github_token(token)},
     )
 
 
@@ -276,6 +256,7 @@ async def github_oauth_callback(
     if not access:
         return _back_to_page("failed")
     access_token, login = access
+    earlier = get_user_secret(db, "github", user)
     upsert_user_integration(
         db, "github", access_token, {"method": "oauth", "login": login}, user
     )
@@ -290,6 +271,9 @@ async def github_oauth_callback(
         user_agent=ua,
     )
     db.commit()
+    release_connection(db)
+    if earlier != access_token:
+        await run_in_threadpool(end_github_token, earlier)
     return _back_to_page("connected")
 
 

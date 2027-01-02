@@ -85,6 +85,12 @@ function gitHubText(connected, available) {
     : 'Accounts cannot be connected on this server. Importing public repositories works without it.'
 }
 
+function generatorAi(services) {
+  if (!services.generation_ai_enabled) return 'Turned off on this server. Files are written from templates and your description.'
+  const receiver = services.generation_ai_external ? 'models of other companies, through OpenRouter' : 'a model that this server runs'
+  return `Turned on. Your description, details of your repository, and the logs and settings of failing pods go to ${receiver}. Passwords and keys that OpsForge recognizes are removed first.`
+}
+
 function Connections({ data }) {
   const { services, github_connected: connected, github_oauth_available: available } = data
   return (
@@ -104,7 +110,7 @@ function Connections({ data }) {
         <Connection name="OpsMind" text={services.opsmind_configured ? 'Ready to answer questions about your projects.' : 'Turned off on this server.'}>
           {services.opsmind_configured && <ButtonLink size="sm" variant="secondary" to="/app/opsmind">Open OpsMind</ButtonLink>}
         </Connection>
-        <Connection name="AI in the generator" text={services.generation_ai_enabled ? 'Turned on. A model reads your description before the files are written.' : 'Turned off on this server. Files are written from templates and your description.'} />
+        <Connection name="AI in the generator" text={generatorAi(services)} />
       </ul>
     </Card>
   )

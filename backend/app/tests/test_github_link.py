@@ -10,11 +10,13 @@ import pytest
 from app.api.routes import integrations
 from app.core.database import SessionLocal
 from app.models.integration import Integration
+from app.services import github_grant
 from app.tests.test_chatbot_foundation import token_for
 
 START = "/api/integrations/github/oauth/start"
 CALLBACK = "/api/integrations/github/oauth/callback"
 STATUS = "/api/integrations/github/status"
+DISCONNECT = "/api/integrations/github/user"
 # Built here so that no scanner takes it for a real one.
 GITHUB_ACCESS = "-".join(["access", "from", "github"])
 
@@ -137,3 +139,73 @@ def test_scripts_and_other_sites_cannot_use_the_cookie(
     assert ("Secure" in cookie) is secure
     value = cookie.split(";")[0].split("=", 1)[1]
     assert value not in str(jwt.decode(state, options={"verify_signature": False}))
+
+
+@pytest.fixture
+def ended(monkeypatch, github):
+    """GitHub ends every token it is asked to end."""
+    seen = []
+
+    def request(method, url, **options):
+        seen.append((method, url, options["json"]["access_token"]))
+        return httpx.Response(204, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(github_grant.httpx, "request", request)
+    return seen
+
+
+ENDED = ("DELETE", "https://api.github.com/applications/client/token", GITHUB_ACCESS)
+
+
+def connected(client, email):
+    headers = token_for(client, email)
+    _, state = start(client, headers)
+    assert finish(client, code="one-time", state=state) == "connected"
+    return headers
+
+
+def test_only_the_needed_permissions_are_asked_for(client, github):
+    response, _ = start(client, token_for(client, "link-scope@example.com"))
+    query = urlsplit(response.json()["data"]["auth_url"]).query
+    assert parse_qs(query)["scope"] == ["repo workflow"]
+
+
+def test_disconnecting_ends_the_token_at_github(client, ended):
+    headers = connected(client, "link-end@example.com")
+    answer = client.delete(DISCONNECT, headers=headers).json()["data"]
+    assert ended == [ENDED]
+    assert answer["ended_at_github"] is True
+    assert answer["status"] == "not_connected"
+    client.delete(DISCONNECT, headers=headers)
+    assert len(ended) == 1
+
+
+def test_disconnecting_works_without_an_answer_from_github(client, github, monkeypatch):
+    def request(*_, **__):
+        raise httpx.ConnectTimeout("slow")
+
+    monkeypatch.setattr(github_grant.httpx, "request", request)
+    headers = connected(client, "link-alone@example.com")
+    answer = client.delete(DISCONNECT, headers=headers)
+    assert answer.status_code == 200
+    assert answer.json()["data"]["ended_at_github"] is False
+    assert connections() == 0
+
+
+def test_connecting_again_ends_the_earlier_token(client, github, ended):
+    headers = connected(client, "link-again@example.com")
+    _, state = start(client, headers)
+    finish(client, code="one-time", state=state)
+    assert ended == []
+    newer = httpx.Response(200, json={"access_token": f"{GITHUB_ACCESS}-2"})
+    github.post.return_value = newer
+    _, state = start(client, headers)
+    finish(client, code="one-time", state=state)
+    assert ended == [ENDED]
+
+
+def test_deleting_the_account_ends_the_token(client, ended):
+    headers = connected(client, "link-gone@example.com")
+    body = {"password": "-".join(["password", "123"])}
+    assert client.post("/api/users/me/delete", headers=headers, json=body).is_success
+    assert ended == [ENDED]

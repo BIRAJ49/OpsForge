@@ -194,7 +194,6 @@ Source: [`integrations.py`](../backend/app/api/routes/integrations.py)
 | GET | `/api/integrations` | Authenticated |
 | POST | `/api/integrations/github/connect` | Admin |
 | GET | `/api/integrations/github/status` | Authenticated |
-| POST | `/api/integrations/github/user/connect` | Authenticated |
 | POST | `/api/integrations/github/oauth/start` | Authenticated |
 | DELETE | `/api/integrations/github/user` | Authenticated |
 | GET | `/api/integrations/github/oauth/callback` | No bearer dependency (see route) |

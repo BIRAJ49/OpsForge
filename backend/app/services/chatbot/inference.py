@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.logging import log_failure
 from app.schemas.chatbot import ModelAnswer
 from app.services.chatbot.context import redact
+from app.services.chatbot.foreign_advice import CHECK_FIRST, needs_a_check
 
 PROMPT_VERSION = "chatbot-v7"
 MAX_RESPONSE_BYTES = 32_768
@@ -208,6 +209,18 @@ def _validated_answer(raw: str, citable: list[str]) -> ModelAnswer:
     return answer
 
 
+def _advice(answer: ModelAnswer) -> list[str]:
+    return [answer.answer, *(item.guidance for item in answer.repair_suggestions)]
+
+
+def _guides(bounded: dict) -> list[str]:
+    return [
+        str(entry.get("content", ""))
+        for entry in bounded["evidence"]
+        if entry.get("source_type") == "knowledge"
+    ]
+
+
 def get_answer(
     question: str, context: list[dict], history: list[dict]
 ) -> ModelAnswer | None:
@@ -239,8 +252,11 @@ def get_answer(
         missing = missing[:7] + [
             "Some available context was omitted to fit the model input budget."
         ]
+    text = redact(_whole_sentences(answer.answer, _answer_length()))
+    if needs_a_check(_advice(answer), [question, *_guides(bounded)]):
+        text = f"{text}\n\n{CHECK_FIRST}"
     return ModelAnswer(
-        answer=redact(_whole_sentences(answer.answer, _answer_length())),
+        answer=text,
         evidence_ids=answer.evidence_ids,
         missing_evidence=missing,
         repair_suggestions=[

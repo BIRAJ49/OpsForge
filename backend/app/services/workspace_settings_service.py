@@ -50,6 +50,8 @@ def view(db: Session, user: User) -> dict:
             "managed_kubernetes": settings.KUBERNETES_MODE != "mock",
             "opsmind_configured": settings.CHATBOT_ENABLED and model_configured(),
             "generation_ai_enabled": settings.AI_ENABLED,
+            "generation_ai_external": settings.AI_ENABLED
+            and settings.AI_PROVIDER.strip().lower() == "openrouter",
             "email_configured": email_available(),
         },
     }

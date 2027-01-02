@@ -6,8 +6,10 @@ record, with no credentials in that record and no schema change. The Generate
 page reads the saved environment and allows a per-project override. Existing
 project environments are unchanged.
 
-GitHub OAuth connects and reconnects the user's account; disconnect removes the
-stored OpsForge token. Revoke the grant separately in GitHub if desired.
+GitHub OAuth connects and reconnects the user's account, with the scopes `repo` and
+`workflow`. Disconnecting, connecting again and deleting the account remove the stored
+token and end it at GitHub. When GitHub does not answer, the page says where to end the
+permission by hand.
 GHCR workflows use the connected GitHub account; no unrelated registry password
 can be entered. Verified email is read-only.
 

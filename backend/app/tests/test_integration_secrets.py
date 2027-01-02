@@ -14,7 +14,11 @@ from app.core.database import SessionLocal, engine
 from app.core.encryption import PREFIX
 from app.models.user import User
 from app.services import workspace_settings_service
-from app.services.integration_service import get_user_secret
+from app.services.integration_service import (
+    get_user_secret,
+    get_user_status,
+    upsert_user_integration,
+)
 from app.tests.test_chatbot_foundation import token_for
 from app.utils.masking import mask_secret
 
@@ -40,6 +44,15 @@ def stored_secrets() -> list[str | None]:
             text("SELECT secret_value FROM integrations ORDER BY id")
         )
         return [row.secret_value for row in rows]
+
+
+def connect_github(email: str, token: str | None, config: dict | None = None) -> dict:
+    """What the way back from GitHub saves, without asking GitHub."""
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        upsert_user_integration(db, "github", token, config, user)
+        db.commit()
+        return get_user_status(db, "github", user)
 
 
 def readable_secret() -> str | None:
@@ -73,13 +86,9 @@ def migrate(step: str):
             getattr(migration, step)()
 
 
-def test_a_user_token_is_encrypted_but_usable(client, owner, github_token):
-    connected = client.post(
-        "/api/integrations/github/user/connect",
-        headers=owner,
-        json={"token": github_token, "username": "owner"},
-    )
-    assert connected.json()["data"]["token"] == mask_secret(github_token)
+def test_a_user_token_is_encrypted_but_usable(owner, github_token):
+    connected = connect_github(OWNER, github_token, {"login": "owner"})
+    assert connected["token"] == mask_secret(github_token)
     [stored] = stored_secrets()
     assert stored.startswith(PREFIX)
     assert github_token not in stored
@@ -99,13 +108,9 @@ def test_a_platform_password_is_encrypted_too(client, admin_token, github_token)
 
 
 def test_a_changed_key_asks_for_a_new_connection(
-    client, owner, github_token, monkeypatch, caplog
+    owner, github_token, monkeypatch, caplog
 ):
-    client.post(
-        "/api/integrations/github/user/connect",
-        headers=owner,
-        json={"token": github_token},
-    )
+    connect_github(OWNER, github_token)
     monkeypatch.setattr(settings, "JWT_SECRET_KEY", secrets.token_hex(32))
     assert readable_secret() is None
     with SessionLocal() as db:

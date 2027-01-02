@@ -6,9 +6,11 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
+from app.core import config
 from app.core.exceptions import PUBLIC_ERRORS
 from app.services import github_service as github
 from app.services.github_service import WRITE_ACCESS_MISSING
+from app.tests.test_integration_secrets import connect_github
 
 LATER = (502, "GitHub operation failed")
 
@@ -536,14 +538,7 @@ def test_integration_configuration_routes(client, admin_token):
             ).status_code
             == 200
         )
-    assert (
-        client.post(
-            "/api/integrations/github/user/connect",
-            json={"username": "example"},
-            headers=headers,
-        ).status_code
-        == 200
-    )
+    connect_github(config.settings.ADMIN_EMAIL, None, {"username": "example"})
     assert (
         client.get("/api/integrations/github/status", headers=headers).json()["data"][
             "status"

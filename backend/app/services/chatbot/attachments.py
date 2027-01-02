@@ -17,6 +17,7 @@ from app.schemas.chatbot import MessageAttachment
 from app.services.chatbot.redaction import (
     REDACTED,
     is_sensitive_file,
+    mask_named_values,
     mask_private_keys,
     redact,
     redact_line,
@@ -148,7 +149,7 @@ def prepare(attachment: MessageAttachment | None, question: str) -> dict | None:
         return {**stored, "status": "sensitive_file"}
     if not readable:
         return {**stored, "status": "empty_file"}
-    lines = list(enumerate(mask_private_keys(readable)))
+    lines = list(enumerate(mask_named_values(mask_private_keys(readable))))
     kept = _select(lines, question, _is_log(name), STORED_BYTES)
     return {
         **stored,

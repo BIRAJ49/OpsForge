@@ -22,7 +22,7 @@ describe('account pages', () => {
     const settings = (changes) => ({
       profile: user, preferences: { workspace_name: 'My workspace', default_environment: 'dev', default_aws_region: 'us-east-1' },
       github_connected: true, github_oauth_available: true,
-      services: { managed_kubernetes: true, opsmind_configured: false, generation_ai_enabled: true, email_configured: false },
+      services: { managed_kubernetes: true, opsmind_configured: false, generation_ai_enabled: true, generation_ai_external: true, email_configured: false },
       email_alerts: true,
       ...changes,
     })
@@ -153,7 +153,7 @@ describe('account pages', () => {
       expect(connection('Kubernetes and Argo CD').textContent).toContain('This server deploys your projects from Git.')
       expect([...connection('Kubernetes and Argo CD').querySelectorAll('a')].map((node) => node.getAttribute('href'))).toEqual(['/app/gitops', '/app/monitoring'])
       expect(connection('OpsMind').textContent).toBe('OpsMindTurned off on this server.')
-      expect(connection('AI in the generator').textContent).toContain('Turned on.')
+      expect(connection('AI in the generator').textContent).toContain('go to models of other companies, through OpenRouter.')
     })
 
     it('say what this server cannot do', async () => {
@@ -164,6 +164,12 @@ describe('account pages', () => {
       expect(connection('Kubernetes and Argo CD').textContent).toContain('This server has no cluster.')
       expect(connection('OpsMind').querySelector('a').getAttribute('href')).toBe('/app/opsmind')
       expect(connection('AI in the generator').textContent).toContain('Turned off on this server.')
+    })
+
+    it('says when the generator uses a model of this server', async () => {
+      get.mockResolvedValue(response(settings({ services: { generation_ai_enabled: true, generation_ai_external: false } })))
+      await open()
+      expect(connection('AI in the generator').textContent).toContain('go to a model that this server runs.')
     })
 
     it('lead to a GitHub account that is not connected yet', async () => {
@@ -218,7 +224,7 @@ describe('account pages', () => {
     it('ends only after asking', async () => {
       get.mockResolvedValue(response(own))
       vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValue(true))
-      const remove = vi.spyOn(api, 'delete').mockRejectedValueOnce(unreachable()).mockResolvedValue(response({ status: 'not_configured' }))
+      const remove = vi.spyOn(api, 'delete').mockRejectedValueOnce(unreachable()).mockResolvedValue(response({ status: 'not_configured', ended_at_github: true }))
       await open()
       await page.press('Disconnect')
       expect(remove).not.toHaveBeenCalled()
@@ -228,6 +234,15 @@ describe('account pages', () => {
       expect(remove).toHaveBeenCalledWith('/integrations/github/user')
       expect(notice()).toBe('GitHub is disconnected.')
       expect(page.find('h2').textContent).toBe('Not connected')
+    })
+
+    it('says where to end the permission when GitHub did not answer', async () => {
+      get.mockResolvedValue(response(own))
+      vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
+      vi.spyOn(api, 'delete').mockResolvedValue(response({ status: 'not_configured', ended_at_github: false }))
+      await open()
+      await page.press('Disconnect')
+      expect(notice()).toContain('To end the permission on GitHub too, open Settings')
     })
 
     it('belongs to the server when the account has none of its own', async () => {

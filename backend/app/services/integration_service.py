@@ -73,7 +73,7 @@ def upsert_user_integration(
         db.add(integration)
     if secret:
         integration.secret_value = secret
-    integration.config = config or integration.config or {}
+    integration.config = config or {}
     integration.status = (
         "configured"
         if integration.secret_value or integration.config
