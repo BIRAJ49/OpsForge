@@ -26,6 +26,7 @@ _MAX_CENTRAL_DIRECTORY_BYTES = 32 * 1024 * 1024
 # macOS adds these to a ZIP.
 MAC_ENTRIES = {"__MACOSX", ".DS_Store"}
 INVALID_ZIP = "Invalid ZIP file"
+TOO_MANY_ENTRIES = "ZIP contains too many entries"
 ZIP_ENCRYPTED = "ZIP is protected with a password"
 _ENCRYPTED_FLAG = 0x1
 _FOLDER_PREFIX = "analysis-"
@@ -98,7 +99,7 @@ def _checked_members(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     if not entries:
         raise HTTPException(status_code=400, detail=INVALID_ZIP)
     if len(entries) > settings.MAX_UPLOAD_FILE_COUNT:
-        raise HTTPException(status_code=413, detail="ZIP contains too many entries")
+        raise HTTPException(status_code=413, detail=TOO_MANY_ENTRIES)
     # A link could lead out of the folder, and the analysis does without them.
     members = [entry for entry in entries if not _is_link(entry)]
     if any(member.flag_bits & _ENCRYPTED_FLAG for member in members):
@@ -179,7 +180,7 @@ def _preflight_zip_archive(zip_path: Path) -> None:
             directory_end = eocd_offset
 
         if entry_count > settings.MAX_UPLOAD_FILE_COUNT:
-            raise HTTPException(status_code=413, detail="ZIP contains too many entries")
+            raise HTTPException(status_code=413, detail=TOO_MANY_ENTRIES)
         if directory_size > _MAX_CENTRAL_DIRECTORY_BYTES:
             raise HTTPException(
                 status_code=413, detail="ZIP central directory is too large"
@@ -284,7 +285,7 @@ def _count_central_directory_entries(
         remaining -= record_size
         count += 1
         if count > settings.MAX_UPLOAD_FILE_COUNT:
-            raise HTTPException(status_code=413, detail="ZIP contains too many entries")
+            raise HTTPException(status_code=413, detail=TOO_MANY_ENTRIES)
     return count
 
 
