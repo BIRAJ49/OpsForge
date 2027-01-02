@@ -12,6 +12,7 @@ import yaml
 
 from app.core.config import settings
 from app.core.logging import log_failure
+from app.services.chatbot.redaction import redact
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
@@ -92,7 +93,7 @@ def _rewrite_docker_copy_dot(content: str) -> str:
 
 
 def sanitize_ai_text(value: str) -> str:
-    text = value or ""
+    text = redact(value or "")
     for pattern in SECRET_PATTERNS:
         text = pattern.sub(lambda match: f"{match.group(1)}=********", text)
     return text[:6000]

@@ -6,7 +6,9 @@ from app.core.telemetry import public_telemetry
 from app.services.secret_scanner_service import (
     CREDENTIAL_URL,
     HIGH_CONFIDENCE_PATTERNS,
+    NAMED_VALUE,
     SECRET_ASSIGNMENT,
+    value_after_name,
 )
 
 REDACTED = "[REDACTED]"
@@ -15,6 +17,13 @@ _BEARER = re.compile(r"(?i)\b(?:Bearer|Basic)\s+[^\s,;\"']+")
 _JWT = re.compile(r"(?<![\w-])(?>[\w-]*?\beyJ[\w-]+)\.[\w-]+\.[\w-]+\b", re.ASCII)
 _PEM_START = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 _PEM_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
+# A password right behind the option -p, and one behind the user name of curl.
+_MYSQL_PASSWORD = re.compile(
+    r"(\b(?:mysql|mysqldump|mariadb)\b[^\n|;&]{0,200}?\s-p)(?!\d+:\d)\S+"
+)
+_CURL_PASSWORD = re.compile(
+    r"(\bcurl\b[^\n|;&]{0,200}?\s(?:-u ?|--user[ =])[^\s:]+:)\S+"
+)
 _SECRET_STRUCTURE = re.compile(
     r"(?im)(?:^[^\S\n]*|[,{]\s*)['\"]?(?:kind['\"]?\s*:\s*['\"]?Secret\b|stringData\s*:|"
     r"(?:[\w.-]*(?:password|secret|token|private[_-]?key|api[_-]?key))\s*:\s*[|>])"
@@ -41,6 +50,9 @@ def redact(value: str) -> str:
     value = _JWT.sub(REDACTED, value)
     value = CREDENTIAL_URL.sub(REDACTED, value)
     value = SECRET_ASSIGNMENT.sub(REDACTED, value)
+    value = NAMED_VALUE.sub(REDACTED, value)
+    value = _MYSQL_PASSWORD.sub(rf"\1{REDACTED}", value)
+    value = _CURL_PASSWORD.sub(rf"\1{REDACTED}", value)
     return value
 
 
@@ -84,6 +96,15 @@ def mask_private_keys(lines: list[str]) -> list[str]:
     return masked
 
 
+def mask_named_values(lines: list[str]) -> list[str]:
+    """Remove a value when only the line before tells that it is a secret."""
+    masked = []
+    for previous, line in zip(["", *lines], lines):
+        start = value_after_name(previous, line)
+        masked.append(line if start is None else f"{line[:start]}{REDACTED}")
+    return masked
+
+
 def redact_line(line: str) -> str:
     """Best-effort redaction that leaves the rest of the line readable."""
     return _NAMED_SECRET.sub(REDACTED, redact(line))
@@ -92,7 +113,9 @@ def redact_line(line: str) -> str:
 def redact_log_messages(messages: list[str]) -> list[str]:
     """Best-effort whole-message redaction, including timestamp-separated PEM blocks."""
     sanitized = []
-    for message, masked in zip(messages, mask_private_keys(messages)):
+    for message, masked in zip(
+        messages, mask_named_values(mask_private_keys(messages))
+    ):
         sensitive = (
             masked != message
             or public_telemetry(message) != message

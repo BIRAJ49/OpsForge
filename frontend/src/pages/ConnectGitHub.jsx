@@ -47,7 +47,7 @@ function Account({ status, onConnect, onDisconnect }) {
           </div>
         </div>
         <p className="border-t border-slate-800 pt-4 text-sm leading-6 text-slate-400">
-          GitHub asks you to allow access to repositories, workflows and packages. OpsForge uses it to read the repositories you import and to push files to the branch you choose.
+          GitHub asks you to allow access to repositories and workflows. OpsForge uses it to read the repositories you import and to push files to the branch you choose.
         </p>
       </CardContent>
     </Card>
@@ -84,7 +84,7 @@ export default function ConnectGitHub() {
     try {
       const next = unwrap(await api.delete('/integrations/github/user'))
       update(() => next)
-      setMessage({ tone: 'success', text: 'GitHub is disconnected.' })
+      setMessage({ tone: 'success', text: next.ended_at_github ? 'GitHub is disconnected.' : 'GitHub is disconnected here. To end the permission on GitHub too, open Settings > Applications > Authorized OAuth Apps there.' })
     } catch (error) {
       setMessage({ tone: 'error', text: apiErrorMessage(error, 'GitHub could not be disconnected. Try again in a moment.') })
     }

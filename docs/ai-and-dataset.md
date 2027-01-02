@@ -35,8 +35,11 @@ together. After that, templates and rules answer. A long per-request timeout doe
 not extend this budget. File generation also uses `AI_GENERATION_CONCURRENCY`
 (default 4). OpsMind has a limit of its own.
 
-Do not send secrets, raw credentials or private repository content to an
-unapproved external provider. Sanitization is not a substitute for review.
+With an external provider, the project description, details of imported repositories,
+and the events, logs and deployment YAML of failing pods leave the server. The settings
+page tells users so. Known forms of passwords and keys are removed first, with the same
+rules as in OpsMind. Do not send secrets, raw credentials or private repository content
+to an unapproved external provider. Sanitization is not a substitute for review.
 
 ## SFT task contracts
 

@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import get_db, release_connection
 from app.core.permissions import get_current_user, rate_limit, request_meta
 from app.core.response import success_response
 from app.models.download import Download
@@ -12,6 +12,8 @@ from app.schemas.user import AccountDeletion, PasswordChange, UserOut
 from app.services import account_service
 from app.services.argocd_service import deployable_ids
 from app.services.audit_service import record_audit
+from app.services.github_grant import end_github_token
+from app.services.integration_service import get_user_secret
 from app.services.project_service import analyzed_project_ids
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -75,6 +77,7 @@ def delete_account(
     current_user=Depends(get_current_user),
 ):
     user_id = current_user.id
+    github_token = get_user_secret(db, "github", current_user)
     account_service.delete_account(db, current_user, payload.password)
     record_audit(
         db,
@@ -84,6 +87,8 @@ def delete_account(
         resource_id=user_id,
     )
     db.commit()
+    release_connection(db)
+    end_github_token(github_token)
     return success_response("Account deleted")
 
 

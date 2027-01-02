@@ -4,6 +4,7 @@ import pytest
 
 from app.tests.test_admin_accounts import _bearer
 from app.tests.test_chatbot_foundation import token_for
+from app.tests.test_integration_secrets import connect_github
 
 BASE = "/api/integrations"
 PROVIDERS = ("ghcr", "argocd", "kubernetes")
@@ -48,8 +49,7 @@ def test_the_list_has_no_details_either(client, connected):
 
 def test_people_still_see_their_own_connection(client, connected):
     person = token_for(client, "person@example.com")
-    own = {"username": "person", "token": "-".join(["person", "example", "value"])}
-    path = f"{BASE}/github/user/connect"
-    assert client.post(path, headers=person, json=own).status_code == 200
+    token = "-".join(["person", "example", "value"])
+    connect_github("person@example.com", token, {"username": "person"})
     seen = _status(client, person, "github")
     assert (seen["scope"], seen["config"]["username"]) == ("user", "person")
