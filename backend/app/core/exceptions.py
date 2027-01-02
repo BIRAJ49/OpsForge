@@ -27,6 +27,8 @@ ERRORS = {
     504: ("UPSTREAM_TIMEOUT", "An external service timed out"),
 }
 
+TOO_LONG_FOR_ITS_COLUMN = "22001"
+
 GITHUB_PUSH_ERRORS = {
     (409, "Another push is running"): (
         "GITHUB_PUSH_RUNNING",
@@ -224,6 +226,10 @@ ACCOUNT_ERRORS = {
     ),
 }
 UPLOAD_ERRORS = {
+    (409, "Project limit reached"): (
+        "PROJECT_LIMIT",
+        "You have as many projects as one account can have. Delete one that you no longer need.",
+    ),
     (429, "Another upload is running"): (
         "UPLOAD_BUSY",
         "Another upload is still being read. Try again in a moment.",
@@ -242,6 +248,13 @@ UPLOAD_ERRORS = {
     ),
 }
 
+INCIDENT_ERRORS = {
+    (409, "Incident limit reached"): (
+        "INCIDENT_LIMIT",
+        "Your projects have as many incidents as one account can have.",
+    ),
+}
+
 OPSMIND_ERRORS = {
     (429, "OpsMind is busy"): (
         "OPSMIND_BUSY",
@@ -257,6 +270,7 @@ PUBLIC_ERRORS = (
     | ACCOUNT_ERRORS
     | UPLOAD_ERRORS
     | OPSMIND_ERRORS
+    | INCIDENT_ERRORS
 )
 
 
@@ -314,6 +328,8 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
         if state == "23505":
             return status_error(409)
+        if state == TOO_LONG_FOR_ITS_COLUMN:
+            return status_error(422)
         if exc.connection_invalidated or state.startswith("08"):
             return status_error(503)
         return status_error(500)

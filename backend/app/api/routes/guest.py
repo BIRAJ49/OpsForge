@@ -1,6 +1,9 @@
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import Field
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -8,20 +11,25 @@ from app.core.permissions import client_address, rate_limit
 from app.core.response import success_response
 from app.models.guest_usage import GuestUsage
 from app.schemas.project import USUAL_DEPTH, Depth, Template
+from app.schemas.request_input import NO_NUL, Description, RequestInput
 from app.services.described_project_service import visitor_project
 
 router = APIRouter(prefix="/guest", tags=["guest"])
 
 GUEST_LIMIT = 3
+# The browser chooses its own name, so new names from one address are counted too.
+BROWSERS_OF_ONE_ADDRESS = 50
 LIMIT_REACHED = (
     "Guest generation limit reached. Login or create an account to continue."
 )
 GUEST_ERRORS = {429: {"description": "The visitor has used all generations"}}
+GENERATIONS = [Depends(rate_limit("guest-generate", 30, 60))]
+BrowserName = Annotated[str | None, Header(max_length=100, pattern=NO_NUL)]
 
 
-class VisitorProject(BaseModel):
+class VisitorProject(RequestInput):
     name: str = Field(min_length=1, max_length=120)
-    description: str = Field(default="", max_length=8000)
+    description: Description = ""
     template: Template | None = None
     depth: Depth = USUAL_DEPTH
 
@@ -38,13 +46,23 @@ def _usage(count: int) -> dict[str, int]:
     }
 
 
+def _browsers_today(db: Session, address: str | None) -> int:
+    yesterday = datetime.now(UTC) - timedelta(days=1)
+    return db.scalar(
+        select(func.count(GuestUsage.id)).where(
+            GuestUsage.ip_address == address, GuestUsage.created_at > yesterday
+        )
+    )
+
+
 def _count_generation(db: Session, request: Request, x_guest_id: str | None) -> dict:
     key = _guest_key(request, x_guest_id)
     row = db.scalar(select(GuestUsage).where(GuestUsage.guest_key == key))
     if not row:
-        row = GuestUsage(
-            guest_key=key, ip_address=client_address(request), generation_count=0
-        )
+        address = client_address(request)
+        if _browsers_today(db, address) >= BROWSERS_OF_ONE_ADDRESS:
+            raise HTTPException(status_code=429, detail=LIMIT_REACHED)
+        row = GuestUsage(guest_key=key, ip_address=address, generation_count=0)
         db.add(row)
         db.flush()
     if row.generation_count >= GUEST_LIMIT:
@@ -56,7 +74,7 @@ def _count_generation(db: Session, request: Request, x_guest_id: str | None) -> 
 @router.get("/usage")
 def usage(
     request: Request,
-    x_guest_id: str | None = Header(default=None),
+    x_guest_id: BrowserName = None,
     db: Session = Depends(get_db),
 ):
     key = _guest_key(request, x_guest_id)
@@ -66,10 +84,10 @@ def usage(
     )
 
 
-@router.post("/usage/increment", responses=GUEST_ERRORS)
+@router.post("/usage/increment", dependencies=GENERATIONS, responses=GUEST_ERRORS)
 def increment(
     request: Request,
-    x_guest_id: str | None = Header(default=None),
+    x_guest_id: BrowserName = None,
     db: Session = Depends(get_db),
 ):
     """For pages that were open before visitors got their files from the server."""
@@ -80,13 +98,13 @@ def increment(
 
 @router.post(
     "/generate",
-    dependencies=[Depends(rate_limit("guest-generate", 30, 60))],
+    dependencies=GENERATIONS,
     responses=GUEST_ERRORS,
 )
 def generate(
     payload: VisitorProject,
     request: Request,
-    x_guest_id: str | None = Header(default=None),
+    x_guest_id: BrowserName = None,
     db: Session = Depends(get_db),
 ):
     """Files for a visitor. They are returned and not saved."""

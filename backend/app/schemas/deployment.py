@@ -3,6 +3,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.request_input import RequestInput
+
 WorkloadName = Annotated[str, Field(pattern=r"^[a-z0-9]([-a-z0-9.]{0,61}[a-z0-9])?$")]
 PodName = Annotated[
     str, Field(max_length=253, pattern=r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")
@@ -11,7 +13,7 @@ Revision = Annotated[str, Field(pattern=r"^[a-f0-9]{40}$")]
 Replicas = Annotated[int, Field(ge=1, le=50)]
 
 
-class DeployRequest(BaseModel):
+class DeployRequest(RequestInput):
     """Without a change, reconcile the reviewed Git state; with one, propose it."""
 
     confirmed: bool = False
@@ -28,11 +30,11 @@ class DeployRequest(BaseModel):
         return self
 
 
-class ScaleRequest(BaseModel):
+class ScaleRequest(RequestInput):
     replicas: Replicas
 
 
-class ReviewedRollback(BaseModel):
+class ReviewedRollback(RequestInput):
     """The version to restore and the exact Git state it was previewed against."""
 
     revision: Revision

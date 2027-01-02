@@ -10,7 +10,9 @@ FOLDER = re.compile(r"[\w@.-]+(?:/[\w@.-]+)*", re.ASCII)
 # Python reads JSON with one call inside the other, and the stack of a thread is small.
 DEEPEST_JSON = 100
 JSON_PIECE = re.compile(r'"(?:[^"\\]|\\.)*+(?:"|(?:\\?\Z))|[\[\]{}]', re.DOTALL)
-SURROGATE = re.compile(r"\\u[dD][89a-fA-F]")
+# Half of a character and NUL. No database can save them.
+UNSAVABLE = re.compile(r"\\u(?:0000|[dD][89a-fA-F])")
+TOML_NUL = re.compile(r"\\(?:u0000|U00000000)")
 # Python keeps every beginning of such a key, so one long key fills the memory.
 TOML_NAME = r"""(?:[\w-]++|"(?:[^"\\\n]|\\.)*+"|'[^'\n]*+')"""
 LONG_TOML_KEY = re.compile(
@@ -22,7 +24,7 @@ def safe_read_text(path: Path, limit: int = 300_000) -> str:
     if path.stat().st_size > limit:
         return ""
     try:
-        return path.read_text(encoding="utf-8", errors="ignore")
+        return path.read_text(encoding="utf-8", errors="ignore").replace("\0", "")
     except OSError:
         return ""
 
@@ -49,9 +51,13 @@ def parse_json(text: str) -> object:
     if _is_too_deep(text):
         raise ValueError("JSON is nested too deeply")
     data = json.loads(text)
-    if SURROGATE.search(text):
-        # Half of a character cannot be saved. This fails for one, and not for an emoji.
-        json.dumps(data, ensure_ascii=False).encode()
+    if UNSAVABLE.search(text):
+        again = json.dumps(data, ensure_ascii=False)
+        # This fails for half of a character, and not for an emoji.
+        again.encode()
+        # Two backslashes are one in the text, so they do not start a NUL.
+        if r"\u0000" in again.replace(r"\\", ""):
+            raise ValueError("JSON contains NUL")
     return data
 
 
@@ -65,7 +71,7 @@ def read_json(path: Path) -> dict:
 
 def read_toml(path: Path) -> dict:
     text = safe_read_text(path)
-    if LONG_TOML_KEY.search(text):
+    if LONG_TOML_KEY.search(text) or TOML_NUL.search(text):
         return {}
     try:
         return tomllib.loads(text)

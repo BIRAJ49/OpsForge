@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.models.audit_log import AuditLog
 from app.models.email_token import EmailToken
+from app.models.guest_usage import GuestUsage
 from app.models.password_reset_token import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
@@ -64,6 +65,19 @@ def test_audit_entries_stay_for_a_year(user_id):
 
     with SessionLocal() as db:
         assert set(db.scalars(select(AuditLog.action))) == {"new", "almost a year"}
+
+
+def test_visitors_without_an_account_are_forgotten_after_a_month(client):
+    with SessionLocal() as db:
+        for name, days in {"new": 0, "last month": 29, "older": 31}.items():
+            used = NOW - timedelta(days=days)
+            db.add(GuestUsage(guest_key=name, created_at=used, updated_at=used))
+        db.commit()
+
+    service.clean_up(NOW)
+
+    with SessionLocal() as db:
+        assert set(db.scalars(select(GuestUsage.guest_key))) == {"new", "last month"}
 
 
 def test_it_cleans_up_as_long_as_the_server_runs(monkeypatch):

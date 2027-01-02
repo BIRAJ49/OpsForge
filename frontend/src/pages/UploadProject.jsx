@@ -31,7 +31,7 @@ function RepositoryFields({ id, onAddress }) {
         <input id={`${id}-repository`} name="github_repo_url" type="url" required className="forge-field" placeholder="https://github.com/owner/repo" aria-describedby={`${id}-repository-hint`} onChange={(event) => onAddress(event.target.value.trim())} />
       </Field>
       <Field id={`${id}-branch`} label="Branch (optional)" hint="Empty means the default branch.">
-        <input id={`${id}-branch`} name="branch_name" className="forge-field" placeholder="main" aria-describedby={`${id}-branch-hint`} />
+        <input id={`${id}-branch`} name="branch_name" className="forge-field" maxLength={255} placeholder="main" aria-describedby={`${id}-branch-hint`} />
       </Field>
     </div>
   )
@@ -144,7 +144,7 @@ export default function UploadProject() {
               />
             </Field>
             <Field id={`${id}-description`} label="Description (optional)">
-              <input id={`${id}-description`} name="description" className="forge-field" placeholder="What this project does" />
+              <input id={`${id}-description`} name="description" className="forge-field" maxLength={8000} placeholder="What this project does" />
             </Field>
             <SelectField id={`${id}-environment`} name="environment" label="Environment" options={['dev', 'staging', 'prod']} labelFor={environmentLabel} value={settings?.preferences.default_environment || 'dev'} />
             <SelectField id={`${id}-target`} name="deployment_type" label="Deployment target" options={['docker', 'kubernetes', 'helm', 'gitops']} labelFor={projectTypeLabel} value="gitops" />

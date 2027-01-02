@@ -5,6 +5,7 @@ disk until the request ends. It also waits for a slow body for ever.
 """
 
 import asyncio
+import re
 
 from fastapi import HTTPException
 from starlette.datastructures import Headers
@@ -17,6 +18,8 @@ MEGABYTE = 1024 * 1024
 # Everything that is not an upload is smaller than this.
 SMALL_BYTES = MEGABYTE
 UPLOADS_AT_ONCE = 4
+# Only these take a file.
+UPLOADS = re.compile(r"/api/(?:projects/upload|security/scan/project/\d+)/?")
 # A slow connection is fine, but one that sends next to nothing keeps a place for ever.
 LONGEST_PAUSE_SECONDS = 20
 LONGEST_SMALL_SECONDS = 60
@@ -57,7 +60,7 @@ class LargeRequests:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        body = _Body(self, Headers(scope=scope), receive)
+        body = _Body(self, scope, receive)
         try:
             await self.app(scope, body.receive, send)
         finally:
@@ -67,11 +70,12 @@ class LargeRequests:
 class _Body:
     """What one request sends, for as long as it keeps to the limits."""
 
-    def __init__(
-        self, guard: LargeRequests, headers: Headers, receive: Receive
-    ) -> None:
+    def __init__(self, guard: LargeRequests, scope: Scope, receive: Receive) -> None:
         self._guard = guard
-        self._headers = headers
+        self._headers = Headers(scope=scope)
+        self._most = SMALL_BYTES
+        if UPLOADS.fullmatch(scope["path"]):
+            self._most += settings.MAX_UPLOAD_SIZE_MB * MEGABYTE
         self._receive = receive
         self._received = 0
         self._started: float | None = None
@@ -99,12 +103,12 @@ class _Body:
 
     def _check_announced(self, size: int) -> None:
         """Refuse it before it is sent. The place is for somebody who really sends."""
-        _check_size(size)
+        self._check_size(size)
         if size > SMALL_BYTES:
             self._guard.check_room(_signed_in_user(self._headers))
 
     def _check_received(self) -> None:
-        _check_size(self._received)
+        self._check_size(self._received)
         if self._received > SMALL_BYTES and self._user is None:
             user = _signed_in_user(self._headers)
             self._guard.enter(user)
@@ -119,7 +123,6 @@ class _Body:
         except TimeoutError:
             raise HTTPException(408, "The request took too long") from None
 
-
-def _check_size(size: int) -> None:
-    if size > settings.MAX_UPLOAD_SIZE_MB * MEGABYTE + SMALL_BYTES:
-        raise HTTPException(413, "Request too large")
+    def _check_size(self, size: int) -> None:
+        if size > self._most:
+            raise HTTPException(413, "Request too large")

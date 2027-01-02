@@ -119,7 +119,7 @@ def _send_slowly(pieces, pause=30.0):
         assert (await receive())["type"] == "http.disconnect"
 
     guard = LargeRequests(read)
-    asyncio.run(guard({"type": "http", "headers": []}, receive, None))
+    asyncio.run(guard({"type": "http", "path": "/", "headers": []}, receive, None))
 
 
 def test_a_body_that_stops_is_given_up(monkeypatch):
@@ -156,7 +156,13 @@ def test_an_announced_upload_that_sends_nothing_keeps_no_place(monkeypatch):
     guard = LargeRequests(read)
     length = str(2 * large_requests.MEGABYTE).encode()
     request = guard(
-        {"type": "http", "headers": [(b"content-length", length)]}, nothing, None
+        {
+            "type": "http",
+            "path": "/api/projects/upload",
+            "headers": [(b"content-length", length)],
+        },
+        nothing,
+        None,
     )
     with pytest.raises(HTTPException) as refusal:
         asyncio.run(request)

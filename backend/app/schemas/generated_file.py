@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from app.schemas.request_input import FilePaths, RequestInput
+
 
 class GeneratedFileOut(BaseModel):
     id: int
@@ -16,8 +18,8 @@ class GeneratedFileOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class GenerateFilesRequest(BaseModel):
-    selected_file_paths: list[str] | None = None
+class GenerateFilesRequest(RequestInput):
+    selected_file_paths: FilePaths | None = None
 
 
 class GeneratedFileOptionOut(BaseModel):

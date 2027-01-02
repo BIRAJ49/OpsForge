@@ -5,6 +5,8 @@ from app.core.database import get_db
 from app.core.permissions import get_current_user, visible_namespaces
 from app.core.permissions import request_meta
 from app.core.response import success_response
+from app.schemas.deployment import PodName
+from app.schemas.request_input import ResourceName
 from app.services.audit_service import record_audit
 from app.services.kubernetes_service import kubernetes_service
 
@@ -83,9 +85,9 @@ def analyze_cluster_incidents(
 
 @router.post("/incidents/{pod_name}/ai-fix")
 def analyze_incident_fix(
-    pod_name: str,
+    pod_name: PodName,
     request: Request,
-    namespace: str | None = None,
+    namespace: ResourceName | None = None,
     allowed=Depends(visible_namespaces),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -106,14 +108,14 @@ def analyze_incident_fix(
 
 
 @router.get("/pods/{pod_name}/logs")
-def pod_logs(pod_name: str, allowed=Depends(visible_namespaces)):
+def pod_logs(pod_name: PodName, allowed=Depends(visible_namespaces)):
     return success_response(
         "Pod logs loaded", kubernetes_service.pod_logs(pod_name, allowed)
     )
 
 
 @router.get("/pods/{pod_name}/events")
-def pod_events(pod_name: str, allowed=Depends(visible_namespaces)):
+def pod_events(pod_name: PodName, allowed=Depends(visible_namespaces)):
     return success_response(
         "Pod events loaded", kubernetes_service.pod_events(pod_name, allowed)
     )

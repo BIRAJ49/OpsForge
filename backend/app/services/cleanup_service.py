@@ -1,4 +1,4 @@
-"""Delete what nobody needs any more: expired logins and codes, and old audit entries."""
+"""Delete what nobody needs any more: expired logins and codes, and old entries."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -11,12 +11,15 @@ from app.core.database import SessionLocal
 from app.core.logging import log_failure
 from app.models.audit_log import AuditLog
 from app.models.email_token import EmailToken
+from app.models.guest_usage import GuestUsage
 from app.models.password_reset_token import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 
 # The codes of the last hour are still counted to limit how many emails are sent.
 EXPIRED_KEPT = timedelta(days=1)
 AUDIT_KEPT = timedelta(days=365)
+# It has the address of a visitor without an account.
+GUEST_KEPT = timedelta(days=30)
 FIRST_AFTER_SECONDS = 10 * 60
 EVERY_SECONDS = 24 * 60 * 60
 
@@ -27,6 +30,7 @@ def clean_up(now: datetime | None = None) -> None:
         for table in (RefreshToken, EmailToken, PasswordResetToken):
             db.execute(delete(table).where(table.expires_at < now - EXPIRED_KEPT))
         db.execute(delete(AuditLog).where(AuditLog.created_at < now - AUDIT_KEPT))
+        db.execute(delete(GuestUsage).where(GuestUsage.updated_at < now - GUEST_KEPT))
         db.commit()
 
 

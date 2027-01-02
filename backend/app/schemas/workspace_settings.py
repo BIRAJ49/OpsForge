@@ -2,9 +2,10 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import ConfigDict, StringConstraints
 
 from app.models.project import Environment
+from app.schemas.request_input import RequestInput
 
 Region = Literal[
     "us-east-1",
@@ -25,7 +26,7 @@ Name = Annotated[
 ]
 
 
-class WorkspacePreferences(BaseModel):
+class WorkspacePreferences(RequestInput):
     model_config = ConfigDict(extra="forbid")
 
     workspace_name: Name = "My workspace"
@@ -33,7 +34,7 @@ class WorkspacePreferences(BaseModel):
     default_aws_region: Region = "us-east-1"
 
 
-class WorkspaceSettingsUpdate(BaseModel):
+class WorkspaceSettingsUpdate(RequestInput):
     model_config = ConfigDict(extra="forbid")
 
     name: Name

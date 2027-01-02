@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.schemas.request_input import RequestInput
+
 MAX_ATTACHMENT_CHARS = 200 * 1024
 
 ShortText = Annotated[
@@ -18,14 +20,14 @@ AnswerText = Annotated[
 ]
 
 
-class ConversationCreate(BaseModel):
+class ConversationCreate(RequestInput):
     model_config = ConfigDict(extra="forbid")
     project_id: int | None = Field(default=None, gt=0)
     file_id: int | None = Field(default=None, gt=0)
     title: ShortText = "New conversation"
 
 
-class ContextRequest(BaseModel):
+class ContextRequest(RequestInput):
     model_config = ConfigDict(extra="forbid")
     source: Literal[
         "configuration",
@@ -63,7 +65,7 @@ class MessageAttachment(BaseModel):
     content: Annotated[str, StringConstraints(max_length=MAX_ATTACHMENT_CHARS)]
 
 
-class MessageCreate(BaseModel):
+class MessageCreate(RequestInput):
     model_config = ConfigDict(extra="forbid")
     client_message_id: UUID
     message: QuestionText

@@ -1,6 +1,6 @@
 from fastapi import HTTPException
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session, defer
 
 from app.core.config import settings
 from app.models.project import Project
@@ -11,7 +11,18 @@ from app.utils.file_builder import normalize_project_name
 from app.services.namespace_service import is_isolated_project, new_project_namespace
 
 
+# Far more than anybody has, and few enough for the disk of the server.
+MOST_PROJECTS = 200
+
+
+def _check_room(db: Session, user: User) -> None:
+    count = select(func.count(Project.id)).where(Project.owner_id == user.id)
+    if db.scalar(count) >= MOST_PROJECTS:
+        raise HTTPException(409, "Project limit reached")
+
+
 def create_project(db: Session, payload: ProjectCreate, user: User) -> Project:
+    _check_room(db, user)
     slug = normalize_project_name(payload.name)
     namespace = new_project_namespace(payload.environment.value)
     data = payload.model_dump()
@@ -33,6 +44,12 @@ def create_project(db: Session, payload: ProjectCreate, user: User) -> Project:
 def stack_text(names: list[str]) -> str:
     """The stack of a project as people read it, within the length of its column."""
     return " + ".join(names)[: Project.stack.type.length]
+
+
+def every_project() -> Select[tuple[Project]]:
+    """For the lists of an administrator, which do not show the long descriptions."""
+    newest_first = select(Project).order_by(Project.created_at.desc())
+    return newest_first.options(defer(Project.description))
 
 
 def list_projects(db: Session, user: User) -> list[Project]:

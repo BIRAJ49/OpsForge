@@ -4,6 +4,13 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.project import AppType, DeploymentType, Environment
+from app.schemas.request_input import (
+    Address,
+    BranchName,
+    Description,
+    RequestInput,
+    ShortText,
+)
 
 Template = Literal[
     "Docker",
@@ -18,11 +25,11 @@ Depth = Literal["Beginner", "Intermediate", "Advanced"]
 USUAL_DEPTH: Depth = "Intermediate"
 
 
-class ProjectCreate(BaseModel):
+class ProjectCreate(RequestInput):
     name: str = Field(min_length=2, max_length=120)
-    description: str | None = None
+    description: Description | None = None
     app_type: AppType
-    stack: str = "React + FastAPI + PostgreSQL + Redis"
+    stack: ShortText = "React + FastAPI + PostgreSQL + Redis"
     deployment_type: DeploymentType
     environment: Environment
     monitoring_enabled: bool = True
@@ -39,29 +46,32 @@ class ProjectCreate(BaseModel):
         return self
 
 
-class ProjectUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=2, max_length=120)
-    description: str | None = None
-    app_type: AppType | None = None
-    stack: str | None = None
-    deployment_type: DeploymentType | None = None
-    environment: Environment | None = None
-    monitoring_enabled: bool | None = None
-    security_scan_enabled: bool | None = None
-    ai_assistant_enabled: bool | None = None
-    auto_healing_enabled: bool | None = None
+class ProjectUpdate(RequestInput):
+    """What is left out stays the same. Only the description can be emptied."""
+
+    name: str = Field(default=None, min_length=2, max_length=120)
+    description: Description | None = None
+    app_type: AppType = Field(default=None)
+    stack: ShortText = Field(default=None)
+    deployment_type: DeploymentType = Field(default=None)
+    environment: Environment = Field(default=None)
+    monitoring_enabled: bool = Field(default=None)
+    security_scan_enabled: bool = Field(default=None)
+    ai_assistant_enabled: bool = Field(default=None)
+    auto_healing_enabled: bool = Field(default=None)
 
 
-class GitHubPushRequest(BaseModel):
-    github_repo_url: str | None = Field(default=None, max_length=500)
-    branch_name: str | None = Field(default=None, max_length=255)
-    new_branch_name: str | None = Field(default=None, max_length=255)
+class GitHubPushRequest(RequestInput):
+    github_repo_url: Address | None = None
+    branch_name: BranchName | None = None
+    new_branch_name: BranchName | None = None
 
 
-class ProjectOut(BaseModel):
+class ProjectSummary(BaseModel):
+    """A project in the lists of an administrator, without its text."""
+
     id: int
     name: str
-    description: str | None
     app_type: AppType
     stack: str
     deployment_type: DeploymentType
@@ -79,3 +89,7 @@ class ProjectOut(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ProjectOut(ProjectSummary):
+    description: str | None

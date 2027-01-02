@@ -9,16 +9,17 @@ from app.models.audit_log import AuditLog
 from app.models.deployment import Deployment
 from app.models.download import Download
 from app.models.guest_usage import GuestUsage
-from app.models.incident import Incident
 from app.models.project import Project
 from app.models.user import User
 from app.schemas.audit_log import AuditLogOut
 from app.schemas.deployment import DeploymentOut
 from app.schemas.incident import IncidentOut
-from app.schemas.project import ProjectOut
+from app.schemas.project import ProjectSummary
 from app.schemas.user import UserOut, UserRoleUpdate
 from app.services import monitoring_service
 from app.services.audit_service import record_audit
+from app.services.incident_service import every_incident
+from app.services.project_service import every_project
 from app.services.user_service import (
     change_role,
     disable_user,
@@ -129,10 +130,10 @@ def enable(
 
 @router.get("/projects")
 def projects(db: Session = Depends(get_db), admin=Depends(require_admin)):
-    rows = db.scalars(select(Project).order_by(Project.created_at.desc())).all()
+    rows = db.scalars(every_project()).all()
     return success_response(
         "All projects loaded",
-        [ProjectOut.model_validate(row).model_dump() for row in rows],
+        [ProjectSummary.model_validate(row).model_dump() for row in rows],
     )
 
 
@@ -147,7 +148,7 @@ def deployments(db: Session = Depends(get_db), admin=Depends(require_admin)):
 
 @router.get("/incidents")
 def incidents(db: Session = Depends(get_db), admin=Depends(require_admin)):
-    rows = db.scalars(select(Incident).order_by(Incident.created_at.desc())).all()
+    rows = db.scalars(every_incident()).all()
     return success_response(
         "All incidents loaded",
         [IncidentOut.model_validate(row).model_dump() for row in rows],
@@ -196,7 +197,7 @@ def settings(admin=Depends(require_admin)):
 @router.get("/stats")
 def stats(db: Session = Depends(get_db), admin=Depends(require_admin)):
     users = db.scalars(select(User).order_by(User.created_at.desc())).all()
-    projects = db.scalars(select(Project).order_by(Project.created_at.desc())).all()
+    projects = db.scalars(every_project()).all()
     total_downloads = db.scalar(select(func.count(Download.id))) or 0
     type_rows = db.execute(
         select(Project.deployment_type, func.count(Project.id)).group_by(
@@ -214,7 +215,7 @@ def stats(db: Session = Depends(get_db), admin=Depends(require_admin)):
                 UserOut.model_validate(user).model_dump() for user in users[:6]
             ],
             "recent_projects": [
-                ProjectOut.model_validate(project).model_dump()
+                ProjectSummary.model_validate(project).model_dump()
                 for project in projects[:8]
             ],
             "most_used_project_types": [

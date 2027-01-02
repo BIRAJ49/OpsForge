@@ -26,6 +26,7 @@ _MAX_CENTRAL_DIRECTORY_BYTES = 32 * 1024 * 1024
 # macOS adds these to a ZIP.
 MAC_ENTRIES = {"__MACOSX", ".DS_Store"}
 INVALID_ZIP = "Invalid ZIP file"
+LONGEST_NAME = 500
 TOO_MANY_ENTRIES = "ZIP contains too many entries"
 ZIP_ENCRYPTED = "ZIP is protected with a password"
 _ENCRYPTED_FLAG = 0x1
@@ -53,6 +54,11 @@ def ensure_upload_allowed(file: UploadFile, size: int | None) -> None:
         raise HTTPException(status_code=400, detail=INVALID_ZIP)
     if size and size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File too large")
+
+
+def shown_name(filename: str | None) -> str | None:
+    """The name of an uploaded file as it fits into its column."""
+    return filename and filename.replace("\0", "")[:LONGEST_NAME]
 
 
 def new_upload_folder() -> Path:

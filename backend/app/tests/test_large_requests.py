@@ -113,7 +113,9 @@ def test_a_body_of_unknown_length_is_cut_off_early():
         while (await receive())["more_body"]:
             pass
 
-    request = LargeRequests(read)({"type": "http", "headers": []}, piece, None)
+    request = LargeRequests(read)(
+        {"type": "http", "path": UPLOAD, "headers": []}, piece, None
+    )
     with pytest.raises(HTTPException) as refusal:
         asyncio.run(request)
 
@@ -148,6 +150,7 @@ class Upload:
         self.done = asyncio.Event()
         self.scope = {
             "type": "http",
+            "path": UPLOAD,
             "user": user,
             "upload": self,
             "headers": [(b"content-length", str(LARGE).encode())],
@@ -217,7 +220,8 @@ def test_a_failed_upload_makes_room_for_the_next(monkeypatch):
 
     guard = LargeRequests(broken)
     monkeypatch.setattr(large_requests, "_signed_in_user", lambda _: "7")
-    scope = {"type": "http", "headers": [(b"content-length", str(LARGE).encode())]}
+    announced = [(b"content-length", str(LARGE).encode())]
+    scope = {"type": "http", "path": UPLOAD, "headers": announced}
 
     async def body():
         return {"type": "http.request", "body": b"0" * LARGE, "more_body": False}

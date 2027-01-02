@@ -31,6 +31,7 @@ def nested(levels: int) -> str:
         '{"a": ' + "9" * 5000 + "}",
         # Half of a character, which no database can save.
         '{"start": "\\ud800"}',
+        '{"start": "node a\\u0000"}',
         '{"start": "node',
         "[1]",
         "",
@@ -49,6 +50,8 @@ def test_json_that_cannot_be_used_counts_as_empty(tmp_path, text):
         ('{"a": "' + "[" * 500 + '"}', "[" * 500),
         ('{"a": "\\"' + "{" * 500 + '"}', '"' + "{" * 500),
         ('{"a": "\\ud83d\\ude80"}', "\N{ROCKET}"),
+        ('{"a": "\\\\u0000"}', r"\u0000"),
+        ('{"a": "b\0c"}', "bc"),
     ],
 )
 def test_ordinary_json_is_read(tmp_path, text, value):
@@ -73,6 +76,7 @@ def test_json_with_many_short_lists_is_read(tmp_path):
         'a = {b = """\n""", ' + ".".join("c" * 100) + " = 1}",
         "a = " + "[" * 5000,
         "a = " + "9" * 5000,
+        'a = "\\u0000"',
         "a = ",
     ],
 )

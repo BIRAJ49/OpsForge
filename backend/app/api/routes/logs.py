@@ -8,6 +8,7 @@ from app.core.permissions import get_current_user, namespaces_for_user, project_
 from app.core.response import success_response
 from app.models.project import Project
 from app.schemas.project_logs import PodLogQuery
+from app.schemas.request_input import ResourceName, SearchText
 from app.services import logs_service, project_pod_logs_service
 from app.services.namespace_service import verify_project_namespace
 
@@ -51,12 +52,12 @@ def _visible_namespace(
 @router.get("", responses=SCOPE_RESPONSES)
 def logs(
     project_id: int | None = None,
-    service: str | None = None,
-    severity: str | None = None,
-    start_time: str | None = None,
-    end_time: str | None = None,
-    search: str | None = None,
-    namespace: str | None = None,
+    service: ResourceName | None = None,
+    severity: ResourceName | None = None,
+    start_time: ResourceName | None = None,
+    end_time: ResourceName | None = None,
+    search: SearchText | None = None,
+    namespace: ResourceName | None = None,
     limit: int = 500,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -81,7 +82,7 @@ def logs(
 
 @router.get("/services", responses=SCOPE_RESPONSES)
 def services(
-    namespace: str | None = None,
+    namespace: ResourceName | None = None,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -96,10 +97,10 @@ def services(
 
 @router.get("/search", responses=SCOPE_RESPONSES)
 def search(
-    q: str,
-    service: str | None = None,
-    severity: str | None = None,
-    namespace: str | None = None,
+    q: SearchText,
+    service: ResourceName | None = None,
+    severity: ResourceName | None = None,
+    namespace: ResourceName | None = None,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):

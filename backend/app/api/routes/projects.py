@@ -2,7 +2,12 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.permissions import get_current_user, project_for_user, request_meta
+from app.core.permissions import (
+    get_current_user,
+    project_for_user,
+    request_meta,
+    user_rate_limit,
+)
 from app.core.response import success_response
 from app.schemas.project import ProjectCreate, ProjectOut, ProjectUpdate
 from app.services.argocd_service import deployable_ids, require_unregistered
@@ -21,7 +26,11 @@ from app.services.project_service import (
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-@router.post("")
+@router.post(
+    "",
+    dependencies=[Depends(user_rate_limit("project-create", 30, 60))],
+    responses={409: {"description": "The account has too many projects"}},
+)
 def create(
     payload: ProjectCreate,
     request: Request,
