@@ -1,13 +1,15 @@
 import hmac
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import jwt
 from jwt import PyJWTError
 from passlib.context import CryptContext
 
 from app.core.config import settings
-from app.models.user import User
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -29,7 +31,7 @@ def password_mark(password_hash: str) -> str:
     return hmac.new(key, password_hash.encode(), "sha256").hexdigest()[:32]
 
 
-def create_access_token(user: User, expires_delta: timedelta | None = None) -> str:
+def create_access_token(user: "User", expires_delta: timedelta | None = None) -> str:
     expires = datetime.now(UTC) + (
         expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
@@ -45,7 +47,7 @@ def create_access_token(user: User, expires_delta: timedelta | None = None) -> s
     )
 
 
-def made_with_current_password(payload: dict[str, Any], user: User) -> bool:
+def made_with_current_password(payload: dict[str, Any], user: "User") -> bool:
     """A new password ends every login from before it."""
     mark = str(payload.get("password"))
     return hmac.compare_digest(mark, password_mark(user.password_hash))

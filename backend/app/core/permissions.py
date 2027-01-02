@@ -1,6 +1,5 @@
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
-from ipaddress import IPv6Address, ip_address, ip_network
 from threading import Lock
 from typing import Callable
 
@@ -8,9 +7,9 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.database import get_db, release_connection
 from app.core.security import decode_token, made_with_current_password
+from app.core.visitor import client_address, visitor_network
 from app.models.project import Project
 from app.models.user import User, UserRole
 from app.services.namespace_service import is_isolated_project
@@ -21,28 +20,6 @@ _rate_lock = Lock()
 # No limit looks further back than this.
 LONGEST_WINDOW = timedelta(hours=1)
 MANY_VISITORS = 10_000
-
-
-def client_address(request: Request) -> str | None:
-    """The visitor's address, which a trusted proxy in front of the server tells."""
-    if settings.CLIENT_IP_HEADER:
-        told = request.headers.get(settings.CLIENT_IP_HEADER, "").partition("%")[0]
-        try:
-            return str(ip_address(told.strip()))
-        except ValueError:
-            pass
-    return request.client.host if request.client else None
-
-
-def _visitor(request: Request) -> str:
-    """One connection has a whole range of IPv6 addresses, so the range counts as one."""
-    address = client_address(request) or "unknown"
-    try:
-        if isinstance(ip_address(address), IPv6Address):
-            return str(ip_network((address, 64), strict=False))
-    except ValueError:
-        pass
-    return address
 
 
 def _forget_old_visitors(now: datetime) -> None:
@@ -69,7 +46,7 @@ def _count_request(key: str, limit: int, window_seconds: int) -> None:
 
 def rate_limit(name: str, limit: int, window_seconds: int) -> Callable:
     def dependency(request: Request) -> None:
-        _count_request(f"{name}:{_visitor(request)}", limit, window_seconds)
+        _count_request(f"{name}:{visitor_network(request)}", limit, window_seconds)
 
     return dependency
 

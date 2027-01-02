@@ -4,7 +4,9 @@ import struct
 import tempfile
 import zipfile
 import zlib
+from contextlib import suppress
 from pathlib import Path
+from time import time
 
 from fastapi import HTTPException, UploadFile
 
@@ -26,6 +28,9 @@ MAC_ENTRIES = {"__MACOSX", ".DS_Store"}
 INVALID_ZIP = "Invalid ZIP file"
 ZIP_ENCRYPTED = "ZIP is protected with a password"
 _ENCRYPTED_FLAG = 0x1
+_FOLDER_PREFIX = "analysis-"
+# Longer than any analysis or scan.
+_OLDEST_FOLDER_SECONDS = 2 * 60 * 60
 # Python unpacks the other methods without a limit, whatever size the ZIP names.
 _SAFE_METHODS = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
 # Damaged, packed in a way that Python cannot unpack, or with names that are no text.
@@ -49,11 +54,21 @@ def ensure_upload_allowed(file: UploadFile, size: int | None) -> None:
         raise HTTPException(status_code=413, detail="File too large")
 
 
-def extract_zip_upload(file: UploadFile) -> tuple[Path, dict]:
-    ensure_upload_allowed(file, None)
+def new_upload_folder() -> Path:
+    """An empty folder for one code base, on a disk without old ones."""
     upload_root = Path(settings.UPLOAD_TEMP_DIR)
     upload_root.mkdir(parents=True, exist_ok=True)
-    temp_dir = Path(tempfile.mkdtemp(prefix="analysis-", dir=upload_root))
+    for folder in upload_root.glob(f"{_FOLDER_PREFIX}*"):
+        # A server that was stopped in the middle of its work has left it behind.
+        with suppress(FileNotFoundError):
+            if time() - folder.stat().st_mtime > _OLDEST_FOLDER_SECONDS:
+                shutil.rmtree(folder, ignore_errors=True)
+    return Path(tempfile.mkdtemp(prefix=_FOLDER_PREFIX, dir=upload_root))
+
+
+def extract_zip_upload(file: UploadFile) -> tuple[Path, dict]:
+    ensure_upload_allowed(file, None)
+    temp_dir = new_upload_folder()
     zip_path = temp_dir / "source.zip"
     total = 0
     with zip_path.open("wb") as out:
@@ -275,7 +290,7 @@ def _count_central_directory_entries(
 
 def cleanup_upload_path(path: Path) -> None:
     base = path
-    while base.name != "" and base.name != "analysis-" and base.parent != base:
+    while base.name != "" and base.name != _FOLDER_PREFIX and base.parent != base:
         if base.parent == Path(settings.UPLOAD_TEMP_DIR):
             shutil.rmtree(base, ignore_errors=True)
             return

@@ -1,6 +1,5 @@
 import re
 import shutil
-import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -8,7 +7,7 @@ import httpx
 from fastapi import HTTPException
 
 from app.core.config import settings
-from app.services.upload_service import extract_zip_archive
+from app.services.upload_service import extract_zip_archive, new_upload_folder
 
 
 GITHUB_RE = re.compile(
@@ -148,9 +147,7 @@ def clone_github_repo(
         raise HTTPException(status_code=403, detail="GitHub import is disabled")
     owner, repo = github_repo_parts(repo_url)
     branch = validate_github_branch(branch_name)
-    upload_root = Path(settings.UPLOAD_TEMP_DIR)
-    upload_root.mkdir(parents=True, exist_ok=True)
-    temp_dir = Path(tempfile.mkdtemp(prefix="analysis-", dir=upload_root))
+    temp_dir = new_upload_folder()
     archive_path = temp_dir / "source.zip"
     try:
         status = _download_archive(

@@ -10,7 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.permissions import get_current_user, rate_limit, request_meta
+from app.core.permissions import (
+    get_current_user,
+    rate_limit,
+    request_meta,
+    user_rate_limit,
+)
+from app.core.places import Places
 from app.core.response import success_response
 from app.models.chatbot import ChatConversation, ChatTurn
 from app.models.user import User
@@ -27,11 +33,14 @@ from app.services.chatbot.tools.ci import resolve_ci_access
 
 router = APIRouter(tags=["OpsMind"])
 TURN_ENDED = "Turn is no longer active"
+# The model answers one question after the other, and each can take a minute.
+QUESTIONS = Places(4, wait_seconds=0, busy="OpsMind is busy")
 MESSAGE_ERRORS = {
     400: {"description": "The question needs a project"},
     403: {"description": "The account may no longer use OpsMind"},
     404: {"description": "The conversation or a selected record does not exist"},
     409: {"description": "Another question is running, or this one was already sent"},
+    429: {"description": "OpsMind is busy with other questions"},
     503: {"description": "OpsMind could not answer"},
 }
 
@@ -355,7 +364,7 @@ def _save_answer(
     "/conversations/{conversation_id}/messages",
     dependencies=[
         Depends(_enabled),
-        Depends(rate_limit("chatbot-turn", 15, 60)),
+        Depends(user_rate_limit("chatbot-turn", 15, 60)),
     ],
     responses=MESSAGE_ERRORS,
 )
@@ -383,24 +392,35 @@ def post_message(
         if not _is_repeat(existing, question, context_request, attachment):
             raise HTTPException(409, "Message ID already used")
         return success_response("Existing turn", _turn_data(existing))
-
     if project is None and payload.context.source != "configuration":
         raise HTTPException(400, "Select a project for operational evidence")
-    history = _history(db, conversation_key)
-    now = datetime.now(UTC)
-    turn_key = str(uuid4())
+    turn = ChatTurn(
+        id=str(uuid4()),
+        conversation_id=conversation_key,
+        client_message_id=client_key,
+        question=question,
+        context_request=context_request,
+        attachment=attachment,
+        status="running",
+    )
+    with QUESTIONS.one_for(current_user.id):
+        return _run_turn(db, request, current_user, turn, payload.context)
+
+
+def _claim(db: Session, user: User, conversation_id: str, turn_id: str, now) -> None:
+    """Let this turn be the only one of its conversation, and end interrupted ones."""
     claim = db.execute(
         update(ChatConversation)
         .where(
-            ChatConversation.id == conversation_key,
-            ChatConversation.owner_id == current_user.id,
+            ChatConversation.id == conversation_id,
+            ChatConversation.owner_id == user.id,
             or_(
                 ChatConversation.active_turn_id.is_(None),
                 ChatConversation.lease_until <= now,
             ),
         )
         .values(
-            active_turn_id=turn_key,
+            active_turn_id=turn_id,
             lease_until=now
             + timedelta(
                 seconds=2 * settings.CHATBOT_REQUEST_TIMEOUT_SECONDS
@@ -414,27 +434,30 @@ def post_message(
     if claim.rowcount != 1:
         db.rollback()
         raise HTTPException(409, "A turn is already running")
-
-    # Mark stale interrupted turns before starting another turn.
     db.execute(
         update(ChatTurn)
         .where(
-            ChatTurn.conversation_id == conversation_key,
+            ChatTurn.conversation_id == conversation_id,
             ChatTurn.status == "running",
         )
         .values(status="interrupted", completed_at=now)
     )
-    turn = ChatTurn(
-        id=turn_key,
-        conversation_id=conversation_key,
-        client_message_id=client_key,
-        question=question,
-        context_request=context_request,
-        attachment=attachment,
-        status="running",
-        # SQLite's own clock counts whole seconds, too few to tell the order of questions.
-        created_at=now,
-    )
+
+
+def _run_turn(
+    db: Session,
+    request: Request,
+    current_user: User,
+    turn: ChatTurn,
+    context: ContextRequest,
+):
+    conversation_key, turn_key = turn.conversation_id, turn.id
+    question, attachment = turn.question, turn.attachment
+    history = _history(db, conversation_key)
+    now = datetime.now(UTC)
+    _claim(db, current_user, conversation_key, turn_key, now)
+    # SQLite's own clock counts whole seconds, too few to tell the order of questions.
+    turn.created_at = now
     db.add(turn)
     try:
         db.commit()
@@ -450,7 +473,7 @@ def post_message(
             conversation_key,
             question,
             history,
-            payload.context,
+            context,
             attachment,
         )
     except HTTPException:

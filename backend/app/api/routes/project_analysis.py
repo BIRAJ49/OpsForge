@@ -11,7 +11,9 @@ from app.core.permissions import (
     request_meta,
     user_rate_limit,
 )
+from app.core.exceptions import UPLOAD_ERRORS
 from app.core.logging import log_failure
+from app.core.places import Places
 from app.core.response import error_response, success_response
 from app.models.project import AppType, DeploymentType, Environment
 from app.models.project_analysis import (
@@ -51,7 +53,6 @@ from app.services.project_analyzer_service import (
 from app.services.project_service import create_project, stack_text
 from app.services.setup_values import setup_problem
 from app.services.upload_service import (
-    ZIP_ENCRYPTED,
     cleanup_upload_path,
     extract_zip_upload,
 )
@@ -60,6 +61,8 @@ from app.schemas.project import ProjectCreate
 router = APIRouter(prefix="/projects", tags=["project-analysis"])
 # Reading a whole code base is the most work a request can ask for.
 READS_CODE = [Depends(user_rate_limit("project-analysis", 20, 600))]
+# Each one can have a folder of 50 MB and a program with 300 MB of memory.
+ANALYSES = Places(2, wait_seconds=15, busy="Another analysis is running")
 IMPORT_FAILED = "GITHUB_IMPORT_FAILED"
 IMPORT_FAILED_MESSAGE = "GitHub import failed"
 IMPORT_ERRORS = {
@@ -100,8 +103,9 @@ def upload_project(
     release_connection(db)
     root: Path | None = None
     try:
-        root, meta = extract_zip_upload(file)
-        findings = read_code(root)
+        with ANALYSES.one_for(current_user.id):
+            root, meta = extract_zip_upload(file)
+            findings = read_code(root)
         project = create_project(db, details, current_user)
         project.stack = stack_text(findings.data["detected_stack"])
         upload = UploadedProject(
@@ -152,8 +156,9 @@ def upload_project(
         if exc.detail == "ZIP path traversal is not allowed":
             message = "ZIP path traversal is not allowed"
         code = "INVALID_UPLOAD" if exc.status_code < 500 else "ANALYSIS_FAILED"
-        if exc.detail == ZIP_ENCRYPTED:
-            message, code = ZIP_ENCRYPTED, "ZIP_ENCRYPTED"
+        code, message = UPLOAD_ERRORS.get(
+            (exc.status_code, exc.detail), (code, message)
+        )
         return error_response(message, code, exc.status_code)
     except Exception as exc:
         db.rollback()
@@ -194,8 +199,11 @@ def import_from_github(
     try:
         token = get_user_secret(db, "github", current_user)
         release_connection(db)
-        root = clone_github_repo(payload.github_repo_url, payload.branch_name, token)
-        findings = read_code(root)
+        with ANALYSES.one_for(current_user.id):
+            root = clone_github_repo(
+                payload.github_repo_url, payload.branch_name, token
+            )
+            findings = read_code(root)
         project = create_project(
             db,
             ProjectCreate(
@@ -245,11 +253,11 @@ def import_from_github(
         )
     except HTTPException as exc:
         db.rollback()
-        return error_response(
-            IMPORT_FAILED_MESSAGE,
-            IMPORT_ERRORS.get(exc.detail, IMPORT_FAILED),
-            exc.status_code,
+        code, message = UPLOAD_ERRORS.get(
+            (exc.status_code, exc.detail),
+            (IMPORT_ERRORS.get(exc.detail, IMPORT_FAILED), IMPORT_FAILED_MESSAGE),
         )
+        return error_response(message, code, exc.status_code)
     except Exception as exc:
         db.rollback()
         log_failure(IMPORT_FAILED_MESSAGE, exc)
@@ -275,9 +283,11 @@ def analyze_github_repo(
         )
     token = get_user_secret(db, "github", current_user)
     release_connection(db)
-    root = clone_github_repo(repo_url, payload.branch_name, token)
+    root = None
     try:
-        findings = read_code(root)
+        with ANALYSES.one_for(current_user.id):
+            root = clone_github_repo(repo_url, payload.branch_name, token)
+            findings = read_code(root)
         project.stack = stack_text(findings.data["detected_stack"])
         analysis = save_analysis(db, project.id, current_user.id, findings)
         ip, ua = request_meta(request)
@@ -296,7 +306,8 @@ def analyze_github_repo(
             ProjectAnalysisOut.model_validate(analysis).model_dump(),
         )
     finally:
-        cleanup_upload_path(root)
+        if root:
+            cleanup_upload_path(root)
 
 
 @router.post("/{project_id}/analyze")

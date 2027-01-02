@@ -1,8 +1,10 @@
 """Read a large request only for somebody who is signed in, and only a few at a time.
 
 The framework reads the whole body before it checks the login, and keeps it on a small
-disk until the request ends.
+disk until the request ends. It also waits for a slow body for ever.
 """
+
+import asyncio
 
 from fastapi import HTTPException
 from starlette.datastructures import Headers
@@ -15,6 +17,10 @@ MEGABYTE = 1024 * 1024
 # Everything that is not an upload is smaller than this.
 SMALL_BYTES = MEGABYTE
 UPLOADS_AT_ONCE = 4
+# A slow connection is fine, but one that sends next to nothing keeps a place for ever.
+LONGEST_PAUSE_SECONDS = 20
+LONGEST_SMALL_SECONDS = 60
+LONGEST_UPLOAD_SECONDS = 600
 
 
 def _signed_in_user(headers: Headers) -> str:
@@ -36,38 +42,84 @@ class LargeRequests:
         self.app = app
         self._users: set[str] = set()
 
-    def _reserve(self, headers: Headers) -> str:
-        user = _signed_in_user(headers)
+    def check_room(self, user: str) -> None:
         if user in self._users or len(self._users) >= UPLOADS_AT_ONCE:
             raise HTTPException(429, "Another upload is running")
+
+    def enter(self, user: str) -> None:
+        self.check_room(user)
         self._users.add(user)
-        return user
+
+    def leave(self, user: str) -> None:
+        self._users.discard(user)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        headers = Headers(scope=scope)
-        declared = _declared_bytes(headers)
-        received = 0
-        user = None
-
-        def check(size: int) -> None:
-            nonlocal user
-            if size > settings.MAX_UPLOAD_SIZE_MB * MEGABYTE + SMALL_BYTES:
-                raise HTTPException(413, "Request too large")
-            if size > SMALL_BYTES and user is None:
-                user = self._reserve(headers)
-
-        async def checked_receive() -> Message:
-            nonlocal received
-            check(declared)
-            message = await receive()
-            received += len(message.get("body", b""))
-            check(received)
-            return message
-
+        body = _Body(self, Headers(scope=scope), receive)
         try:
-            await self.app(scope, checked_receive, send)
+            await self.app(scope, body.receive, send)
         finally:
-            self._users.discard(user)
+            body.close()
+
+
+class _Body:
+    """What one request sends, for as long as it keeps to the limits."""
+
+    def __init__(
+        self, guard: LargeRequests, headers: Headers, receive: Receive
+    ) -> None:
+        self._guard = guard
+        self._headers = headers
+        self._receive = receive
+        self._received = 0
+        self._started: float | None = None
+        self._complete = False
+        # Who has one of the places for uploads.
+        self._user: str | None = None
+
+    def close(self) -> None:
+        if self._user is not None:
+            self._guard.leave(self._user)
+            self._user = None
+
+    async def receive(self) -> Message:
+        if self._complete:
+            # Only the end of the connection is left, and that can take its time.
+            return await self._receive()
+        if self._started is None:
+            self._started = asyncio.get_running_loop().time()
+            self._check_announced(_declared_bytes(self._headers))
+        message = await self._next_message()
+        self._received += len(message.get("body", b""))
+        self._complete = not message.get("more_body", False)
+        self._check_received()
+        return message
+
+    def _check_announced(self, size: int) -> None:
+        """Refuse it before it is sent. The place is for somebody who really sends."""
+        _check_size(size)
+        if size > SMALL_BYTES:
+            self._guard.check_room(_signed_in_user(self._headers))
+
+    def _check_received(self) -> None:
+        _check_size(self._received)
+        if self._received > SMALL_BYTES and self._user is None:
+            user = _signed_in_user(self._headers)
+            self._guard.enter(user)
+            self._user = user
+
+    async def _next_message(self) -> Message:
+        longest = LONGEST_UPLOAD_SECONDS if self._user else LONGEST_SMALL_SECONDS
+        left = self._started + longest - asyncio.get_running_loop().time()
+        try:
+            async with asyncio.timeout(min(left, LONGEST_PAUSE_SECONDS)):
+                return await self._receive()
+        except TimeoutError:
+            raise HTTPException(408, "The request took too long") from None
+
+
+def _check_size(size: int) -> None:
+    if size > settings.MAX_UPLOAD_SIZE_MB * MEGABYTE + SMALL_BYTES:
+        raise HTTPException(413, "Request too large")

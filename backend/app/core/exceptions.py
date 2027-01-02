@@ -16,6 +16,7 @@ ERRORS = {
     403: ("FORBIDDEN", "Access denied"),
     404: ("NOT_FOUND", "Resource not found"),
     405: ("METHOD_NOT_ALLOWED", "Method not allowed"),
+    408: ("REQUEST_TIMEOUT", "The request took too long"),
     409: ("CONFLICT", "Request conflicts with the current state"),
     413: ("PAYLOAD_TOO_LARGE", "Request is too large"),
     422: ("VALIDATION_ERROR", "Validation failed"),
@@ -227,9 +228,24 @@ UPLOAD_ERRORS = {
         "UPLOAD_BUSY",
         "Another upload is still being read. Try again in a moment.",
     ),
+    (429, "Another analysis is running"): (
+        "ANALYSIS_BUSY",
+        "OpsForge is still reading another project. Try again in a minute.",
+    ),
+    (413, "The code is too large to read"): (
+        "ANALYSIS_TOO_LARGE",
+        "This code is too large to read. Leave out what is not source code.",
+    ),
     (400, "ZIP is protected with a password"): (
         "ZIP_ENCRYPTED",
         "This ZIP is protected with a password. Create it again without one.",
+    ),
+}
+
+OPSMIND_ERRORS = {
+    (429, "OpsMind is busy"): (
+        "OPSMIND_BUSY",
+        "OpsMind is still answering other questions. Try again in a moment.",
     ),
 }
 
@@ -240,6 +256,7 @@ PUBLIC_ERRORS = (
     | SCAN_ERRORS
     | ACCOUNT_ERRORS
     | UPLOAD_ERRORS
+    | OPSMIND_ERRORS
 )
 
 

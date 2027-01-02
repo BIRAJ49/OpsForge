@@ -402,6 +402,7 @@ jobs:
         run: |
           changes=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- \
             backend/app/services/backend_choice_service.py \
+            backend/app/services/code_reader.py \
             backend/app/services/compiled_app_service.py \
             backend/app/services/dev_proxy_service.py \
             backend/app/services/frontend_api_service.py \

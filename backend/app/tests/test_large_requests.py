@@ -155,7 +155,7 @@ class Upload:
         self.task = asyncio.create_task(guard(self.scope, self._body, None))
 
     async def _body(self):
-        return {"type": "http.request", "body": b"", "more_body": False}
+        return {"type": "http.request", "body": b"0" * LARGE, "more_body": False}
 
 
 @pytest.fixture
@@ -220,7 +220,7 @@ def test_a_failed_upload_makes_room_for_the_next(monkeypatch):
     scope = {"type": "http", "headers": [(b"content-length", str(LARGE).encode())]}
 
     async def body():
-        return {"type": "http.request", "body": b"", "more_body": False}
+        return {"type": "http.request", "body": b"0" * LARGE, "more_body": False}
 
     request = guard(scope, body, None)
     with pytest.raises(ValueError):
