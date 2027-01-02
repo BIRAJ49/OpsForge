@@ -44,12 +44,11 @@ export function saveSession({ access_token: accessToken, refresh_token: refreshT
 
 /** Log out here at once. The server is told in the background; its tokens also expire on their own. */
 export async function endSession() {
-  const accessToken = localStorage.getItem('opsforge_access_token')
   const refreshToken = localStorage.getItem('opsforge_refresh_token')
   clearSession()
   if (!refreshToken) return
   try {
-    await api.post('/auth/logout', { refresh_token: refreshToken }, { headers: { Authorization: `Bearer ${accessToken}` } })
+    await api.post('/auth/logout', { refresh_token: refreshToken })
   } catch {
     // Nothing to do for the person: this browser no longer holds the login.
   }

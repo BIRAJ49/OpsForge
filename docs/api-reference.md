@@ -40,12 +40,11 @@ Source: [`auth.py`](../backend/app/api/routes/auth.py)
 | POST | `/api/auth/register` | No bearer dependency (see route) |
 | POST | `/api/auth/login` | No bearer dependency (see route) |
 | POST | `/api/auth/refresh` | No bearer dependency (see route) |
-| POST | `/api/auth/logout` | Authenticated |
+| POST | `/api/auth/logout` | No bearer dependency (see route) |
 | POST | `/api/auth/verify-email` | No bearer dependency (see route) |
 | POST | `/api/auth/resend-verification-code` | No bearer dependency (see route) |
 | POST | `/api/auth/forgot-password` | No bearer dependency (see route) |
 | POST | `/api/auth/reset-password` | No bearer dependency (see route) |
-| POST | `/api/auth/verify-reset-code` | No bearer dependency (see route) |
 | GET | `/api/auth/me` | Authenticated |
 
 ## Deployments

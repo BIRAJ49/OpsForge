@@ -272,14 +272,15 @@ describe('app', () => {
       answers['/auth/logout'] = { status: 500, data: {} }
       sessionStorage.setItem('opsforge_generator_draft', '{"requirement":"A private plan"}')
       sessionStorage.setItem('opsforge_after_github', '/app/projects/7/github/push')
-      const token = await open('/app/settings', member)
+      await open('/app/settings', member)
       await press('Log out')
       expect(sessionStorage).toHaveLength(0)
       expect(window.location.pathname).toBe('/')
       expect(stored.size).toBe(0)
       const [logout] = requests('/auth/logout')
       expect(JSON.parse(logout.data)).toEqual({ refresh_token: refreshToken })
-      expect(logout.headers.Authorization).toBe(`Bearer ${token}`)
+      // The token for reading pages may have run out by now, so it is not needed.
+      expect(logout.headers.Authorization).toBeUndefined()
       expect(control('Log in')).toBeDefined()
     })
 

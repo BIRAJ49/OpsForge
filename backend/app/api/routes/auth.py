@@ -12,7 +12,6 @@ from app.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     VerifyEmailRequest,
-    VerifyResetCodeRequest,
 )
 from app.schemas.user import UserOut
 from app.services import auth_service
@@ -47,12 +46,12 @@ def register(
 
 @router.post("/login", dependencies=[Depends(rate_limit("login", 8, 300))])
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    user, tokens = auth_service.login(db, payload.email, payload.password)
     ip, ua = request_meta(request)
+    user, tokens = auth_service.login(db, payload.email, payload.password, ip)
     record_audit(
         db,
         user_id=user.id,
-        action="User login",
+        action=auth_service.LOGIN,
         resource_type="user",
         resource_id=user.id,
         ip_address=ip,
@@ -74,24 +73,21 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
     )
 
 
-@router.post("/logout")
-def logout(
-    payload: LogoutRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    auth_service.logout(db, payload.refresh_token)
-    ip, ua = request_meta(request)
-    record_audit(
-        db,
-        user_id=current_user.id,
-        action="User logout",
-        resource_type="user",
-        resource_id=current_user.id,
-        ip_address=ip,
-        user_agent=ua,
-    )
+@router.post("/logout", dependencies=[Depends(rate_limit("logout", 30, 300))])
+def logout(payload: LogoutRequest, request: Request, db: Session = Depends(get_db)):
+    """The access token may have run out by now, so this does without it."""
+    user_id = auth_service.logout(db, payload.refresh_token)
+    if user_id:
+        ip, ua = request_meta(request)
+        record_audit(
+            db,
+            user_id=user_id,
+            action="User logout",
+            resource_type="user",
+            resource_id=user_id,
+            ip_address=ip,
+            user_agent=ua,
+        )
     db.commit()
     return success_response("Logout successful")
 
@@ -154,17 +150,22 @@ def forgot_password(
         user_agent=ua,
     )
     db.commit()
-    return success_response("If the account exists, a reset code was sent")
+    return success_response("If the account exists, a reset link was sent")
 
 
 @router.post(
-    "/reset-password", dependencies=[Depends(rate_limit("reset-password", 5, 900))]
+    "/reset-password",
+    dependencies=[Depends(rate_limit("reset-password", 10, 900))],
+    responses={400: {"description": "The link does not work, or a common password"}},
 )
 def reset_password(
-    payload: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)
+    payload: ResetPasswordRequest,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
 ):
     user = auth_service.reset_password(
-        db, payload.email, payload.code, payload.new_password
+        db, payload.token, payload.new_password, background.add_task
     )
     ip, ua = request_meta(request)
     record_audit(
@@ -177,29 +178,8 @@ def reset_password(
         user_agent=ua,
     )
     db.commit()
-    return success_response("Password reset successful")
-
-
-@router.post(
-    "/verify-reset-code",
-    dependencies=[Depends(rate_limit("verify-reset-code", 10, 900))],
-)
-def verify_reset_code(
-    payload: VerifyResetCodeRequest, request: Request, db: Session = Depends(get_db)
-):
-    user = auth_service.verify_password_reset_code(db, payload.email, payload.code)
-    ip, ua = request_meta(request)
-    record_audit(
-        db,
-        user_id=user.id,
-        action="Password reset code verification",
-        resource_type="user",
-        resource_id=user.id,
-        ip_address=ip,
-        user_agent=ua,
-    )
-    db.commit()
-    return success_response("Reset code verified")
+    # The link does not tell the page whose it is, and the next step is to log in.
+    return success_response("Password reset successful", {"email": user.email})
 
 
 @router.get("/me")

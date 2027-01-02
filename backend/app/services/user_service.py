@@ -14,8 +14,9 @@ def change_role(user: User, role: UserRole) -> User:
     return user
 
 
-def disable_user(user: User) -> User:
+def disable_user(db: Session, user: User) -> User:
     user.is_active = False
+    end_logins(db, user)
     return user
 
 

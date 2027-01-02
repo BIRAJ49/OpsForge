@@ -60,6 +60,19 @@ Do not print secrets, and read logs before you share them.
 | Data is wrong or gone | | [Restore the database](#restore-the-database) |
 | The server is gone | | [Build the server again](#build-the-server-again) |
 
+## Nobody can manage the site
+
+A start of the server creates the administrator from `ADMIN_EMAIL` only when this
+account does not exist. It does not change an account that exists, so a disabled
+administrator stays disabled. When no other administrator is left, give the account its
+rights back with this command. The password stays the same, and every login of the account
+ends.
+
+```bash
+sudo k3s kubectl -n opsforge-production exec deployment/opsforge-backend -- \
+  python -m app.restore_admin
+```
+
 ## Backups
 
 The CronJob writes a dump every six hours, and a release writes one more right

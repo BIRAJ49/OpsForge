@@ -156,37 +156,50 @@ describe('sign-in pages', () => {
   })
 
   describe('forgotten password', () => {
-    it('is replaced in three steps', async () => {
+    const token = ['link', 'from', 'the', 'email'].join('-')
+
+    it('sends a link and says where to look', async () => {
       await open('/forgot-password')
       expect(document.activeElement.name).toBe('email')
       await enter({ email })
       expect(post).toHaveBeenLastCalledWith('/auth/forgot-password', { email })
       expect(page.address()).toBe('/reset-password')
-      expect(page.text()).toContain(`If ${email} has an account, a 6-digit code is on its way to it.`)
-      expect(page.find('[name="email"]')).toBeNull()
-      await enter({ code: '654321' })
-      expect(post).toHaveBeenLastCalledWith('/auth/verify-reset-code', { email, code: '654321' })
+      expect(title()).toBe('Check your email')
+      expect(page.text()).toContain(`If ${email} has an account, a link is on its way to it.`)
+      expect(page.control('Resend link in 30s').disabled).toBe(true)
+    })
+
+    it('takes a new password from whoever opens the link', async () => {
+      const clean = vi.spyOn(window.history, 'replaceState')
+      await open(`/reset-password#${token}`)
       expect(title()).toBe('Choose a new password')
+      expect(clean.mock.calls.at(-1)[2]).not.toContain(token)
       await enter({ password, confirm_password: `${password}-other` })
       expect(problem()).toBe('Passwords do not match')
-      post.mockResolvedValueOnce(response({})).mockResolvedValueOnce(response(session))
+      post.mockResolvedValueOnce(response({ email })).mockResolvedValueOnce(response(session))
       await enter({ password, confirm_password: password })
-      expect(post.mock.calls.slice(-2)).toEqual([
-        ['/auth/reset-password', { email, code: '654321', new_password: password }], ['/auth/login', { email, password }],
+      expect(post.mock.calls).toEqual([
+        ['/auth/reset-password', { token, new_password: password }], ['/auth/login', { email, password }],
       ])
       expect(page.address()).toBe('/dashboard')
     })
 
-    it('asks for the address when the page is opened directly', async () => {
+    it.each([
+      ['RESET_LINK_INVALID', 'This link was already used or has expired. Ask for a new one.'],
+      ['PASSWORD_TOO_COMMON', 'This password is one of those that are tried first. Choose another one.'],
+    ])('says why the password was not saved: %s', async (code, text) => {
+      post.mockRejectedValue(refused(code, 400))
+      await open(`/reset-password#${token}`)
+      await enter({ password, confirm_password: password })
+      expect(problem()).toBe(text)
+      await page.press('Ask for a new one')
+      expect(title()).toBe('Reset your password')
+    })
+
+    it('asks for the address when the page is opened without a link', async () => {
       await open('/reset-password')
-      expect(page.text()).toContain('Enter your address and the 6-digit code from your email.')
-      expect(page.control('Resend code')).toBeUndefined()
-      await page.type('[name="email"]', email)
-      await page.press('Resend code')
-      expect(post).toHaveBeenLastCalledWith('/auth/forgot-password', { email })
-      await enter({ code: '654321' })
-      expect(post).toHaveBeenLastCalledWith('/auth/verify-reset-code', { email, code: '654321' })
-      expect(page.text()).toContain(`For ${email}.`)
+      expect(title()).toBe('Reset your password')
+      expect(document.activeElement.name).toBe('email')
     })
   })
 })

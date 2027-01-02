@@ -216,6 +216,14 @@ SCAN_ERRORS = {
     ),
 }
 ACCOUNT_ERRORS = {
+    (400, "Password is too common"): (
+        "PASSWORD_TOO_COMMON",
+        "This password is one of those that are tried first. Choose another one.",
+    ),
+    (400, "Invalid or expired reset link"): (
+        "RESET_LINK_INVALID",
+        "This link was already used or has expired. Ask for a new one.",
+    ),
     (400, "Current password is wrong"): (
         "WRONG_PASSWORD",
         "That is not your current password.",

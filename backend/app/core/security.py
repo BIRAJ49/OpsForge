@@ -3,9 +3,11 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import jwt
+from fastapi import HTTPException
 from jwt import PyJWTError
 from passlib.context import CryptContext
 
+from app.core.common_passwords import COMMON_PASSWORDS
 from app.core.config import settings
 
 if TYPE_CHECKING:
@@ -16,6 +18,13 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 def hash_password(password: str) -> str:
     return pwd_context.hash(password)
+
+
+def new_password_hash(password: str) -> str:
+    """For a password that somebody just chose."""
+    if password.lower() in COMMON_PASSWORDS:
+        raise HTTPException(400, "Password is too common")
+    return hash_password(password)
 
 
 def verify_password(password: str, password_hash: str | None) -> bool:

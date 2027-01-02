@@ -1,10 +1,13 @@
 import pytest
 from sqlalchemy import select
 
+from app import restore_admin
 from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.models.audit_log import AuditLog
-from app.models.user import User
+from app.models.refresh_token import RefreshToken
+from app.models.user import User, UserRole
+from app.services.auth_service import seed_admin
 
 EMAIL = "member@example.com"
 LOGIN = "/api/auth/login"
@@ -37,6 +40,9 @@ def test_enabled_account_needs_a_new_login(client, admin_token, member):
     old_login = {"refresh_token": before["refresh_token"]}
     client.patch(f"/api/admin/users/{user_id}/disable", headers=admin)
     assert client.post(LOGIN, json=credentials).status_code == 403
+    with SessionLocal() as db:
+        token = select(RefreshToken).where(RefreshToken.user_id == user_id)
+        assert db.scalar(token).revoked is True
 
     enabled = client.patch(f"/api/admin/users/{user_id}/enable", headers=admin)
 
@@ -77,6 +83,46 @@ def test_admin_changes_a_role(client, admin_token, member):
     assert changed.json()["data"]["role"] == "ADMIN"
     with SessionLocal() as db:
         assert db.get(User, user_id).role.value == "ADMIN"
+        newest = select(AuditLog.action).order_by(AuditLog.id.desc())
+        assert db.scalar(newest) == "Role change from USER to ADMIN"
+
+
+def test_admin_cannot_change_the_own_role(client, admin_token):
+    admin = _bearer(admin_token)
+    own_id = client.get("/api/auth/me", headers=admin).json()["data"]["id"]
+    path = f"/api/admin/users/{own_id}/role"
+    refused = client.patch(path, headers=admin, json={"role": "USER"})
+    assert refused.status_code == 400
+    assert client.get("/api/admin/users", headers=admin).status_code == 200
+
+
+def _first_admin(db):
+    return db.scalar(select(User).where(User.role == UserRole.ADMIN))
+
+
+def test_a_start_leaves_a_disabled_admin_disabled(client, admin_token):
+    with SessionLocal() as db:
+        admin = _first_admin(db)
+        admin.is_active, admin.name = False, "Former Admin"
+        db.commit()
+        seed_admin(db)
+        db.commit()
+        assert (admin.is_active, admin.name) == (False, "Former Admin")
+    assert client.get("/api/auth/me", headers=_bearer(admin_token)).status_code == 401
+
+
+def test_the_command_brings_the_admin_back(client, admin_token, capsys):
+    with SessionLocal() as db:
+        admin = _first_admin(db)
+        admin.is_active, admin.role = False, UserRole.USER
+        db.commit()
+
+    restore_admin.main()
+
+    with SessionLocal() as db:
+        assert _first_admin(db).is_active is True
+        assert set(db.scalars(select(RefreshToken.revoked))) == {True}
+    assert "all rights again" in capsys.readouterr().out
 
 
 def test_admin_cannot_disable_the_own_account(client, admin_token):

@@ -131,6 +131,8 @@ const publicErrors = new Map([
   ['POD_NOT_FOUND', 'That pod no longer exists. Reload the page.'],
   ['POD_WITHOUT_DEPLOYMENT', 'This pod does not belong to a deployment, so it cannot be restarted here.'],
   ['DEPLOYMENT_NOT_RUNNING', 'That deployment is not running in the project namespace.'],
+  ['PASSWORD_TOO_COMMON', 'This password is one of those that are tried first. Choose another one.'],
+  ['RESET_LINK_INVALID', 'This link was already used or has expired. Ask for a new one.'],
   ['WRONG_PASSWORD', 'That is not your current password.'],
   ['ADMIN_ACCOUNT', 'Admin accounts cannot be deleted here.'],
   ['SCANNER_UNAVAILABLE', 'Security scans are not available on this server.'],

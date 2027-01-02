@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -36,11 +36,16 @@ def me(current_user=Depends(get_current_user)):
 def change_password(
     payload: PasswordChange,
     request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
     tokens = account_service.change_password(
-        db, current_user, payload.current_password, payload.new_password
+        db,
+        current_user,
+        payload.current_password,
+        payload.new_password,
+        background.add_task,
     )
     ip, ua = request_meta(request)
     record_audit(

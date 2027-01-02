@@ -14,6 +14,7 @@ from app.models.project_telemetry import ProjectTelemetryConnection
 from app.schemas.project_telemetry import ExternalTelemetry
 from app.services import project_telemetry_history as history
 from app.services.namespace_service import user_app_namespace
+from app.utils.clock import as_utc
 
 MIN_INTERVAL = timedelta(seconds=30)
 STALE_AFTER = timedelta(minutes=2)
@@ -59,11 +60,6 @@ def revoke(db: Session, project: Project) -> None:
         # Its silence is wanted, so nobody gets an email about it.
         db.execute(delete(AppAlert).where(AppAlert.project_id == project.id))
         db.flush()
-
-
-def as_utc(value: datetime) -> datetime:
-    # SQLite returns naive timestamps; all stored observations are UTC.
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 def _deployed_namespace(project: Project) -> str:

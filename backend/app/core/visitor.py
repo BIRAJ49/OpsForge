@@ -19,15 +19,19 @@ def client_address(request: HTTPConnection) -> str | None:
     return request.client.host if request.client else None
 
 
-def visitor_network(request: HTTPConnection) -> str:
+def network_of(address: str | None) -> str:
     """One connection has a whole range of IPv6 addresses, so the range counts as one."""
-    address = client_address(request) or "unknown"
+    address = address or "unknown"
     try:
         if isinstance(ip_address(address), IPv6Address):
             return str(ip_network((address, 64), strict=False))
     except ValueError:
         pass
     return address
+
+
+def visitor_network(request: HTTPConnection) -> str:
+    return network_of(client_address(request))
 
 
 def visitor(request: HTTPConnection) -> str:
