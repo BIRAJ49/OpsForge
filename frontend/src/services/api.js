@@ -78,6 +78,8 @@ const publicErrors = new Map([
   ['OPSMIND_BUSY', 'OpsMind is still answering other questions. Try again in a moment.'],
   ['PAYLOAD_TOO_LARGE', 'The upload is too large.'],
   ['UPLOAD_BUSY', 'Another upload is still being read. Try again in a moment.'],
+  ['PROJECT_LIMIT', 'Your account has no room for another project. Delete one that you no longer need, then try again.'],
+  ['INCIDENT_LIMIT', 'Your account has no room for another incident.'],
   ['INVALID_UPLOAD', 'This ZIP could not be read. Check that it opens on your computer, contains your source code and is smaller than 50 MB.'],
   ['ANALYSIS_BUSY', 'OpsForge is still reading another project. Try again in a minute.'],
   ['ANALYSIS_TOO_LARGE', 'This code is too large to read. Leave out folders that are not source code, then try again.'],

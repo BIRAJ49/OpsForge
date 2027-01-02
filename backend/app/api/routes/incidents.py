@@ -8,6 +8,7 @@ from app.core.permissions import (
     project_for_user,
     rate_limit,
     request_meta,
+    user_rate_limit,
 )
 from app.core.response import success_response
 from app.schemas.healing_action import RESTART, ROLLBACK, HealingActionRequest
@@ -45,7 +46,11 @@ def list_all(db: Session = Depends(get_db), current_user=Depends(get_current_use
     )
 
 
-@router.post("")
+@router.post(
+    "",
+    dependencies=[Depends(user_rate_limit("incident-create", 30, 60))],
+    responses={409: {"description": "The account has too many incidents"}},
+)
 def create(
     payload: IncidentCreate,
     request: Request,
@@ -84,7 +89,7 @@ def patch(
     current_user=Depends(get_current_user),
 ):
     incident = get_incident(db, incident_id, current_user)
-    update_incident(incident, payload)
+    update_incident(incident, payload, current_user)
     db.commit()
     return success_response(
         "Incident updated", IncidentOut.model_validate(incident).model_dump()

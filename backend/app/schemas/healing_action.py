@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.schemas.deployment import PodName, Replicas, ReviewedRollback, Revision
 from app.schemas.deployment import WorkloadName
 from app.schemas.incident import IncidentDetails
+from app.schemas.request_input import LongText, RequestInput
 
 RESTART = "restart deployment"
 SCALE = "scale deployment"
@@ -14,7 +15,7 @@ CREATE_INCIDENT = "create incident"
 RESOLVE_INCIDENT = "mark resolved"
 
 
-class RestartParameters(BaseModel):
+class RestartParameters(RequestInput):
     """A pod may be named instead of its Deployment, together with what was seen."""
 
     workload: WorkloadName | None = None
@@ -58,14 +59,14 @@ def check_parameters(action_type: str, parameters: dict | None) -> dict:
     return schema.model_validate(parameters or {}).model_dump(exclude_none=True)
 
 
-class HealingAnalyzeRequest(BaseModel):
+class HealingAnalyzeRequest(RequestInput):
     project_id: int | None = None
     deployment_id: int | None = None
     incident_id: int | None = None
-    signal: str
+    signal: LongText
 
 
-class HealingActionRequest(BaseModel):
+class HealingActionRequest(RequestInput):
     project_id: int | None = None
     deployment_id: int | None = None
     incident_id: int | None = None

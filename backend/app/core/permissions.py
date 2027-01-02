@@ -20,6 +20,8 @@ _rate_lock = Lock()
 # No limit looks further back than this.
 LONGEST_WINDOW = timedelta(hours=1)
 MANY_VISITORS = 10_000
+# As long as the columns for it.
+LONGEST_BROWSER_NAME = 500
 
 
 def _forget_old_visitors(now: datetime) -> None:
@@ -120,4 +122,5 @@ def visible_namespaces(
 
 
 def request_meta(request: Request) -> tuple[str | None, str | None]:
-    return client_address(request), request.headers.get("user-agent")
+    browser = request.headers.get("user-agent")
+    return client_address(request), browser and browser[:LONGEST_BROWSER_NAME]

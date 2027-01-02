@@ -35,7 +35,7 @@ export default function ProjectSettingsForm({ project, onSaved }) {
   return (
     <form className="grid gap-5" aria-label="Project settings" onSubmit={submit}>
       <Field id={`${id}-description`} label="Description">
-        <textarea id={`${id}-description`} name="description" className="forge-field" rows={3} defaultValue={project.description ?? ''} />
+        <textarea id={`${id}-description`} name="description" className="forge-field" rows={3} maxLength={8000} defaultValue={project.description ?? ''} />
       </Field>
       <Field id={`${id}-target`} label="Deployment target" hint="On the GitOps page, Helm projects register their helm folder and all others their k8s folder. An application that is already registered keeps its folder.">
         <select id={`${id}-target`} aria-describedby={`${id}-target-hint`} name="deployment_type" className="forge-field" defaultValue={project.deployment_type}>

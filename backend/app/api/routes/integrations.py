@@ -17,6 +17,7 @@ from app.core.permissions import get_current_user, require_admin, request_meta
 from app.core.response import success_response
 from app.models.user import User
 from app.schemas.integration import IntegrationConnect
+from app.schemas.request_input import SearchText, Secret
 from app.services.audit_service import record_audit
 from app.services.integration_service import (
     delete_user_integration,
@@ -258,9 +259,9 @@ def github_user_disconnect(
 @router.get("/github/oauth/callback")
 async def github_oauth_callback(
     request: Request,
-    code: str = "",
-    state: str = "",
-    browser: str = Cookie(default="", alias=OAUTH_COOKIE),
+    code: SearchText = "",
+    state: Secret = "",
+    browser: str = Cookie(default="", alias=OAUTH_COOKIE, max_length=8_000),
     db: Session = Depends(get_db),
 ):
     if not settings.GITHUB_OAUTH_CLIENT_ID or not settings.GITHUB_OAUTH_CLIENT_SECRET:

@@ -53,6 +53,8 @@ def test_error_handlers_map_failures_without_details(caplog):
     def fail(kind: str):
         if kind == "conflict":
             raise DBAPIError("private statement", {}, DatabaseFailure("23505"))
+        if kind == "too-long":
+            raise DBAPIError("private statement", {}, DatabaseFailure("22001"))
         if kind == "unavailable":
             raise DBAPIError("private statement", {}, DatabaseFailure("08006"))
         if kind == "database":
@@ -74,6 +76,7 @@ def test_error_handlers_map_failures_without_details(caplog):
     with TestClient(app, raise_server_exceptions=False) as client:
         for kind, status in [
             ("conflict", 409),
+            ("too-long", 422),
             ("unavailable", 503),
             ("database", 500),
             ("timeout", 504),

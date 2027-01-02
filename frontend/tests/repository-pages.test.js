@@ -114,6 +114,7 @@ describe('pages for a repository', () => {
       ['ZIP_ENCRYPTED', 400, 'This ZIP is protected with a password. Create it again without one, then upload it.'],
       ['ANALYSIS_BUSY', 429, 'OpsForge is still reading another project. Try again in a minute.'],
       ['ANALYSIS_TOO_LARGE', 413, 'This code is too large to read. Leave out folders that are not source code, then try again.'],
+      ['PROJECT_LIMIT', 409, 'Your account has no room for another project. Delete one that you no longer need, then try again.'],
       ['REQUEST_TIMEOUT', 408, 'The upload stopped or was too slow. Check your connection, then try again.'],
     ])('says why a ZIP was not read: %s', async (code, status, text) => {
       post.mockRejectedValue(refused(code, status))

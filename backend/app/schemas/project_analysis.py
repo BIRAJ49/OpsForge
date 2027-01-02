@@ -4,13 +4,20 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.models.project import DeploymentType, Environment
 from app.models.project_analysis import UploadStatus, UploadType
+from app.schemas.request_input import (
+    Address,
+    BranchName,
+    Description,
+    FilePaths,
+    RequestInput,
+)
 
 
-class GithubImportRequest(BaseModel):
+class GithubImportRequest(RequestInput):
     project_name: str = Field(min_length=2, max_length=120)
-    description: str | None = None
-    github_repo_url: str
-    branch_name: str | None = None
+    description: Description | None = None
+    github_repo_url: Address
+    branch_name: BranchName | None = None
     environment: Environment = Environment.dev
     deployment_type: DeploymentType = DeploymentType.gitops
     monitoring_enabled: bool = True
@@ -19,13 +26,13 @@ class GithubImportRequest(BaseModel):
     auto_healing_enabled: bool = False
 
 
-class AnalyzeGithubRequest(BaseModel):
-    github_repo_url: str | None = None
-    branch_name: str | None = None
+class AnalyzeGithubRequest(RequestInput):
+    github_repo_url: Address | None = None
+    branch_name: BranchName | None = None
 
 
-class GenerateFromAnalysisRequest(BaseModel):
-    selected_file_paths: list[str] | None = None
+class GenerateFromAnalysisRequest(RequestInput):
+    selected_file_paths: FilePaths | None = None
     # Files from before stay when they are not generated again.
     keep_other_files: bool = True
     generate_docker: bool = True
@@ -43,12 +50,12 @@ class GenerateFromAnalysisRequest(BaseModel):
     project_profile: dict | None = None
 
 
-class ProjectProfileUpdateRequest(BaseModel):
+class ProjectProfileUpdateRequest(RequestInput):
     project_profile: dict
 
 
-class RegenerateFileRequest(BaseModel):
-    file_path: str
+class RegenerateFileRequest(RequestInput):
+    file_path: Address
 
 
 class UploadedProjectOut(BaseModel):

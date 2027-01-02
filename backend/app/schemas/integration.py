@@ -2,13 +2,15 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from app.schemas.request_input import Address, RequestInput, Secret, ShortText
 
-class IntegrationConnect(BaseModel):
-    token: str | None = None
-    server: str | None = None
-    username: str | None = None
-    password: str | None = None
-    kubeconfig_path: str | None = None
+
+class IntegrationConnect(RequestInput):
+    token: Secret | None = None
+    server: Address | None = None
+    username: ShortText | None = None
+    password: Secret | None = None
+    kubeconfig_path: Address | None = None
 
 
 class IntegrationOut(BaseModel):

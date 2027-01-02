@@ -55,8 +55,10 @@ from app.services.setup_values import setup_problem
 from app.services.upload_service import (
     cleanup_upload_path,
     extract_zip_upload,
+    shown_name,
 )
 from app.schemas.project import ProjectCreate
+from app.schemas.request_input import NO_NUL, Description
 
 router = APIRouter(prefix="/projects", tags=["project-analysis"])
 # Reading a whole code base is the most work a request can ask for.
@@ -74,10 +76,10 @@ IMPORT_ERRORS = {
 @router.post("/upload", dependencies=READS_CODE)
 def upload_project(
     request: Request,
-    project_name: str = Form(...),
-    description: str | None = Form(None),
-    upload_type: str = Form("zip"),
-    branch_name: str = Form("main"),
+    project_name: str = Form(..., min_length=2, max_length=120, pattern=NO_NUL),
+    description: Description | None = Form(None, pattern=NO_NUL),
+    upload_type: str = Form("zip", max_length=20, pattern=NO_NUL),
+    branch_name: str = Form("main", max_length=255, pattern=NO_NUL),
     environment: Environment = Form(Environment.dev),
     deployment_type: DeploymentType = Form(DeploymentType.gitops),
     monitoring_enabled: bool = Form(True),
@@ -112,7 +114,7 @@ def upload_project(
             project_id=project.id,
             owner_id=current_user.id,
             upload_type=UploadType.zip,
-            original_filename=file.filename,
+            original_filename=shown_name(file.filename),
             branch_name=branch_name,
             file_count=meta["file_count"],
             total_size=meta["total_size"],
