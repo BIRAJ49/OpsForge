@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { confirmAction } from '../../components/ui/confirm'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
-import { chatbotApi } from './chatbotApi'
+import { PAGE, chatbotApi } from './chatbotApi'
 import { readAttachment } from './attachment'
 import { NO_CONTEXT, contextOf, contextRequest, conversationTitle } from './chatbotContext'
 import { deliver, dequeue, dropFailed, enqueue, followQueue, forgetConversation, queueNow, restoreQueue } from './chatbotQueue'
 
 const NO_TURNS = []
+
+/** A new item can move an older one to the next page, which then comes twice. */
+const without = (items, known) => items.filter(item => !known.some(({ id }) => id === item.id))
 
 function useOpening() {
   const [round, setRound] = useState(0)
@@ -15,6 +18,7 @@ function useOpening() {
   const [caps, setCaps] = useState(null)
   const [projects, setProjects] = useState([])
   const [conversations, setConversations] = useState([])
+  const [hasOlder, setHasOlder] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -28,6 +32,7 @@ function useOpening() {
         if (!live) return
         setProjects(available)
         setConversations(saved)
+        setHasOlder(saved.length === PAGE)
         void restoreQueue(saved)
       } catch (error) {
         if (live) setFailure(apiErrorMessage(error, 'OpsMind could not be opened. Check your connection, then try again.'))
@@ -45,7 +50,13 @@ function useOpening() {
     setRound(count => count + 1)
   }
 
-  return { loading, failure, caps, projects, conversations, setConversations, reload }
+  async function loadOlder() {
+    const older = await chatbotApi.list(conversations.length)
+    setConversations(items => [...items, ...without(older, items)])
+    setHasOlder(older.length === PAGE)
+  }
+
+  return { loading, failure, caps, projects, conversations, setConversations, hasOlder, loadOlder, reload }
 }
 
 function useProjectFiles(enabled, projectId, onFailure) {
@@ -93,9 +104,10 @@ function useAttachment() {
 /** Everything the OpsMind page knows and can do. Turns and the unanswered
     question belong to their conversation, so an answer never lands in another. */
 export function useOpsMind(linkedContext) {
-  const { setConversations, ...opening } = useOpening()
+  const { setConversations, loadOlder, ...opening } = useOpening()
   const [active, setActive] = useState(null)
   const [turnsByConversation, setTurnsByConversation] = useState({})
+  const [hasOlderTurns, setHasOlderTurns] = useState(false)
   const [context, setContext] = useState(linkedContext)
   const [question, setQuestion] = useState('')
   const { file, fileProblem, attach, keepFile } = useAttachment()
@@ -130,6 +142,7 @@ export function useOpsMind(linkedContext) {
 
   function startOver() {
     setActive(null)
+    setHasOlderTurns(false)
     setContext(NO_CONTEXT)
     clearDraft()
     setError('')
@@ -142,6 +155,7 @@ export function useOpsMind(linkedContext) {
     try {
       const history = await chatbotApi.messages(conversation.id)
       setTurnsByConversation(saved => ({ ...saved, [conversation.id]: history }))
+      setHasOlderTurns(history.length === PAGE)
       setContext(contextOf(conversation, history))
       setActive(conversation)
       // Checking for a late answer keeps what was typed in the meantime.
@@ -151,6 +165,24 @@ export function useOpsMind(linkedContext) {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function showOlder(load) {
+    setBusy(true)
+    setError('')
+    try {
+      await load()
+    } catch (failure) {
+      setError(apiErrorMessage(failure, 'The older ones could not be loaded. Try again in a moment.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function loadOlderTurns() {
+    const older = await chatbotApi.messages(active.id, turns.length)
+    setTurnsByConversation(saved => ({ ...saved, [active.id]: [...without(older, saved[active.id]), ...saved[active.id]] }))
+    setHasOlderTurns(older.length === PAGE)
   }
 
   async function remove(conversation) {
@@ -220,6 +252,9 @@ export function useOpsMind(linkedContext) {
     queuedFor: new Set(queue.map(message => message.conversation.id)),
     dequeue,
     open, remove, startOver, send,
+    showOlder: () => showOlder(loadOlder),
+    hasOlderTurns,
+    showOlderTurns: () => showOlder(loadOlderTurns),
     askAgain: text => ask(text),
     retry: () => {
       setError('')

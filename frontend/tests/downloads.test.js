@@ -151,6 +151,8 @@ describe('download of a project', () => {
     get.mockRejectedValueOnce(new Error('No answer'))
     await downloadProject(project, 'zip')
     expect(await unzip(saved[1].blob)).toEqual(project.files)
+    // The account has it already, so this browser keeps no copy.
+    expect(getProjects()).toEqual([])
   })
 })
 

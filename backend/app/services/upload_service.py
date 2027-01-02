@@ -61,15 +61,19 @@ def shown_name(filename: str | None) -> str | None:
     return filename and filename.replace("\0", "")[:LONGEST_NAME]
 
 
+def remove_upload_folders(older_than: int) -> None:
+    """Remove the code that a server left behind when it stopped in the middle of its work."""
+    for folder in Path(settings.UPLOAD_TEMP_DIR).glob(f"{_FOLDER_PREFIX}*"):
+        with suppress(FileNotFoundError):
+            if time() - folder.stat().st_mtime >= older_than:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
 def new_upload_folder() -> Path:
     """An empty folder for one code base, on a disk without old ones."""
     upload_root = Path(settings.UPLOAD_TEMP_DIR)
     upload_root.mkdir(parents=True, exist_ok=True)
-    for folder in upload_root.glob(f"{_FOLDER_PREFIX}*"):
-        # A server that was stopped in the middle of its work has left it behind.
-        with suppress(FileNotFoundError):
-            if time() - folder.stat().st_mtime > _OLDEST_FOLDER_SECONDS:
-                shutil.rmtree(folder, ignore_errors=True)
+    remove_upload_folders(older_than=_OLDEST_FOLDER_SECONDS)
     return Path(tempfile.mkdtemp(prefix=_FOLDER_PREFIX, dir=upload_root))
 
 

@@ -31,7 +31,7 @@ function ConversationsLoading() {
   )
 }
 
-export function ConversationList({ loading, failed, conversations, projects, activeId, waitingFor, queuedFor, busy, onNew, onOpen, onDelete }) {
+export function ConversationList({ loading, failed, conversations, projects, activeId, waitingFor, queuedFor, busy, hasOlder, onNew, onOpen, onDelete, onOlder }) {
   const projectName = id => (id ? projects.find(project => project.id === id)?.name || 'Project' : 'No project')
 
   return (
@@ -55,6 +55,8 @@ export function ConversationList({ loading, failed, conversations, projects, act
           </ul>
         </section>
       ))}
+      {hasOlder && <Button variant="secondary" size="sm" disabled={busy} onClick={() => { void onOlder() }}>Show older conversations</Button>}
+      {conversations.length > 0 && <p className="opsmind-quiet">A conversation is deleted 90 days after its last question.</p>}
     </>
   )
 }

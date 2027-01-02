@@ -9,6 +9,7 @@ from app.core.database import SessionLocal, engine
 from app.core.security import create_access_token, decode_token, password_mark
 from app.models.audit_log import AuditLog
 from app.models.deployment import Deployment
+from app.models.healing_action import HealingAction
 from app.models.integration import Integration
 from app.models.project import Project
 from app.models.user import User
@@ -104,12 +105,16 @@ def test_wrong_password_changes_nothing(client, member):
 def test_deleted_account_leaves_nothing_personal(client, member, foreign_keys):
     user_id, credentials = member
     headers = _bearer(_login(client, credentials)["access_token"])
-    client.post("/api/auth/forgot-password", json={"email": EMAIL})
+    for typed in (EMAIL, EMAIL.upper()):
+        client.post("/api/auth/forgot-password", json={"email": typed})
     project = make_project(client, headers, "Shop")
     make_file(project, "README.md", "text")
     other = make_project(client, token_for(client, "other@example.com"), "Other")
     with SessionLocal() as db:
         db.add(Integration(provider="github", scope="user", owner_id=user_id))
+        # Releases before this one saved the address as it was typed.
+        db.add(AuditLog(action="Earlier", resource_id=EMAIL.upper(), ip_address="::1"))
+        db.add(HealingAction(project_id=project, action_type="create incident"))
         db.add(
             Deployment(
                 project_id=other,
@@ -135,7 +140,9 @@ def test_deleted_account_leaves_nothing_personal(client, member, foreign_keys):
         assert db.scalar(select(Integration)) is None
         logs = db.scalars(select(AuditLog)).all()
         assert "Account deletion" in {log.action for log in logs}
-        assert EMAIL not in {log.resource_id for log in logs}
+        assert EMAIL not in {str(log.resource_id).lower() for log in logs}
+        assert {log.ip_address for log in logs if log.action == "Earlier"} == {None}
+        assert db.scalar(select(HealingAction)) is None
         assert user_id not in {log.user_id for log in logs}
 
 
@@ -143,3 +150,16 @@ def test_admin_account_stays(client, admin_token):
     response = client.post(DELETE, json={"password": NEW}, headers=_bearer(admin_token))
     assert response.status_code == 400
     assert response.json()["error_code"] == "ADMIN_ACCOUNT"
+
+
+def test_a_deleted_project_takes_its_healing_actions_along(client, member):
+    _, credentials = member
+    headers = _bearer(_login(client, credentials)["access_token"])
+    gone, kept = (make_project(client, headers, name) for name in ("Gone", "Kept"))
+    with SessionLocal() as db:
+        for project in (gone, kept):
+            db.add(HealingAction(project_id=project, action_type="create incident"))
+        db.commit()
+    assert client.delete(f"/api/projects/{gone}", headers=headers).status_code == 200
+    with SessionLocal() as db:
+        assert db.scalars(select(HealingAction.project_id)).all() == [kept]

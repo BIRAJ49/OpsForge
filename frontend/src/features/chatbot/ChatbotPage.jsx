@@ -82,7 +82,7 @@ function Chat({ chat }) {
   const list = (
     <ConversationList loading={chat.loading} failed={Boolean(chat.failure)} conversations={chat.conversations} projects={chat.projects} busy={chat.busy}
       activeId={chat.active?.id} waitingFor={chat.waitingFor} queuedFor={chat.queuedFor}
-      onNew={startOver} onOpen={open} onDelete={chat.remove} />
+      hasOlder={chat.hasOlder} onNew={startOver} onOpen={open} onDelete={chat.remove} onOlder={chat.showOlder} />
   )
 
   return (
@@ -102,7 +102,7 @@ function Chat({ chat }) {
           <h1 className={started ? 'sr-only' : 'page-title'}>{started ? chat.active?.title || 'New conversation' : 'What are you working on?'}</h1>
           {started && (
             <Thread key={chat.active?.id} turns={chat.turns} pending={chat.pending} disabled={chat.busy || chat.waiting}
-              onAskAgain={chat.askAgain} onRefresh={chat.refresh} onRetry={chat.retry} />
+              onOlder={chat.hasOlderTurns && chat.showOlderTurns} onAskAgain={chat.askAgain} onRefresh={chat.refresh} onRetry={chat.retry} />
           )}
           <Composer question={chat.question} onQuestion={chat.setQuestion} onSend={() => { void chat.send() }}
             attachment={chat.file} problem={chat.fileProblem} onAttach={attach} onDetach={removeFile}

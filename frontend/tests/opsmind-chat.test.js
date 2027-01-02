@@ -130,6 +130,44 @@ describe('OpsMind chat', () => {
     expect(box().value).toBe('Follow-up')
   })
 
+  describe('with more than one page', () => {
+    const page = (name, count = 50) => Array.from({ length: count }, (_, place) => ({ id: `${name}-${place}`, title: `${name} ${place}`, updated_at: '2027-01-01T10:00:00Z' }))
+    const titles = () => [...container.querySelectorAll('.opsmind-history .opsmind-conversation span')].map(item => item.textContent)
+
+    it('shows the older conversations as well, each one once', async () => {
+      const [newer, older] = [page('newer'), page('older', 2)]
+      chatbotApi.list.mockResolvedValueOnce(newer).mockRejectedValueOnce(new Error('No answer')).mockResolvedValueOnce([newer[49], ...older])
+      await render()
+      expect(text()).toContain('A conversation is deleted 90 days after its last question.')
+      await click(button('Show older conversations'))
+      expect(text()).toContain('The older ones could not be loaded. Try again in a moment.')
+      await click(button('Show older conversations'))
+      expect(chatbotApi.list).toHaveBeenLastCalledWith(50)
+      expect(titles()).toEqual([...newer, ...older].map(({ title }) => title))
+      expect(button('Show older conversations')).toBeUndefined()
+      expect(text()).not.toContain('could not be loaded')
+    })
+
+    it('shows the older messages above the newer ones and stays where the reader is', async () => {
+      const turns = (name, count) => page(name, count).map(({ id, title }) => answered(id, title, `About ${title}.`))
+      const [newer, older] = [turns('newer', 50), turns('older', 1)]
+      chatbotApi.list.mockResolvedValue([{ id: 'long', title: 'Long one' }])
+      vi.spyOn(chatbotApi, 'messages').mockResolvedValueOnce(newer).mockResolvedValueOnce([...older, newer[0]])
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      await render()
+      await click(button('Long one'))
+      expect(scroll).toHaveBeenCalledTimes(1)
+      await click(button('Show older messages'))
+      expect(chatbotApi.messages).toHaveBeenLastCalledWith('long', 50)
+      const questions = [...container.querySelectorAll('.opsmind-question p')].map(item => item.textContent)
+      expect(questions).toEqual([...older, ...newer].map(({ question }) => `You asked: ${question}`))
+      expect(button('Show older messages')).toBeUndefined()
+      expect(scroll).toHaveBeenCalledTimes(1)
+      await click(button('New conversation'))
+      expect(button('Show older messages')).toBeUndefined()
+    })
+  })
+
   describe('queue', () => {
     let answers
     const queued = () => [...container.querySelectorAll('.opsmind-queue li span')].map(item => item.textContent)

@@ -7,3 +7,16 @@ export const RETURN_TO = 'opsforge_after_github'
 export function forgetTab() {
   for (const item of [DRAFT, RETURN_TO]) sessionStorage.removeItem(item)
 }
+
+/** How often this browser generated without an account. It says nothing about a person. */
+export const GUEST_COUNT = 'opsforge_guest_generation_count'
+export const GUEST_ID = 'opsforge_guest_id'
+
+/** Everything of a person that this browser keeps, for logging out on a shared computer. */
+export function forgetBrowser() {
+  forgetTab()
+  const items = Array.from({ length: localStorage.length }, (_, place) => localStorage.key(place))
+  for (const item of items) {
+    if (item.startsWith('opsforge_') && item !== GUEST_COUNT && item !== GUEST_ID) localStorage.removeItem(item)
+  }
+}

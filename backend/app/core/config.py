@@ -117,7 +117,6 @@ class Settings(BaseSettings):
     MAX_UPLOAD_PATH_DEPTH: int = 32
     MAX_UPLOAD_PATH_LENGTH: int = 1024
     UPLOAD_TEMP_DIR: str = "/tmp/opsforge-uploads"
-    DELETE_UPLOAD_AFTER_ANALYSIS: bool = True
     ALLOW_GITHUB_IMPORT: bool = True
     ALLOW_ZIP_UPLOAD: bool = True
     MONITORING_MODE: str = "mock"

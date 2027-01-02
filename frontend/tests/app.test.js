@@ -208,8 +208,10 @@ describe('app', () => {
         const signedOut = vi.fn()
         window.addEventListener(SIGNED_OUT, signedOut, { once: true })
         stored.clear()
+        sessionStorage.setItem('opsforge_generator_draft', 'A private plan')
         await elsewhere(key, null)
         expect(heading()).toBe('Log in to continue')
+        expect(sessionStorage).toHaveLength(0)
         // The questions that wait for OpsMind belong to that account.
         expect(signedOut).toHaveBeenCalledTimes(1)
         await elsewhere('opsforge_user', JSON.stringify({ ...member, name: 'Next Person' }))
@@ -273,10 +275,14 @@ describe('app', () => {
       sessionStorage.setItem('opsforge_generator_draft', '{"requirement":"A private plan"}')
       sessionStorage.setItem('opsforge_after_github', '/app/projects/7/github/push')
       await open('/app/settings', member)
+      stored.set('opsforge_generated_projects', JSON.stringify([{ owner: member.email, requirement: 'A private plan' }]))
+      stored.set('opsforge_guest_generation_count', '2')
+      stored.set('another_site_setting', 'dark')
       await press('Log out')
       expect(sessionStorage).toHaveLength(0)
       expect(window.location.pathname).toBe('/')
-      expect(stored.size).toBe(0)
+      // The next person at this computer finds nothing of the last one.
+      expect([...stored.keys()]).toEqual(['opsforge_guest_generation_count', 'another_site_setting'])
       const [logout] = requests('/auth/logout')
       expect(JSON.parse(logout.data)).toEqual({ refresh_token: refreshToken })
       // The token for reading pages may have run out by now, so it is not needed.

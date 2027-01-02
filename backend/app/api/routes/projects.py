@@ -10,6 +10,7 @@ from app.core.permissions import (
 )
 from app.core.response import success_response
 from app.schemas.project import ProjectCreate, ProjectOut, ProjectUpdate
+from app.services.account_service import forget_healing
 from app.services.argocd_service import deployable_ids, require_unregistered
 from app.services.audit_service import record_audit
 from app.services.described_project_service import read_stack
@@ -132,6 +133,7 @@ def delete(
 ):
     project = project_for_user(project_id, db, current_user)
     require_unregistered(db, project)
+    forget_healing(db, project)
     db.delete(project)
     ip, ua = request_meta(request)
     record_audit(
