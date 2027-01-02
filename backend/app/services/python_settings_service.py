@@ -125,6 +125,7 @@ def _declared_in_classes(texts: list[str]) -> Iterable[tuple[str, bool]]:
     classes = [item for text in texts for item in _classes(text)]
     # A field with one of these types is a group of settings and no variable itself.
     groups = {item.name for item in classes if not any("Enum" in b for b in item.bases)}
+    groups.add("ClassVar")
     for item, prefix, exact in _settings_classes(classes):
         for statement in item.statements:
             found = _variable(statement, prefix, groups)
@@ -149,7 +150,9 @@ def _settings_classes(classes: list[_Class]) -> Iterable[tuple[_Class, str, bool
         own = item.setting(PREFIX)
         prefix = own[1] if own else prefix
         exact = exact or item.setting(CASE_SENSITIVE) is not None
-        waiting += [(child, prefix, exact) for child in children[item.name]]
+        # Once for each name: a file can have thousands of classes with the same one.
+        below = children.pop(item.name, [])
+        waiting += [(child, prefix, exact) for child in below]
         yield item, prefix, exact
 
 
@@ -207,7 +210,7 @@ def _variable(statement: str, prefix: str, groups: set[str]) -> tuple[str, bool]
         return None
     annotation, value = _split_value(match[2])
     words = set(re.findall(r"\w+", annotation))
-    if not words or words & (groups | {"ClassVar"}):
+    if not words or words & groups:
         return None
     alias = ALIAS.search(f"{annotation}={value}")
     name = alias[1] if alias else f"{prefix}{match[1]}"

@@ -23,15 +23,28 @@ _MAX_ZIP_COMMENT_BYTES = (1 << 16) - 1
 _MAX_CENTRAL_DIRECTORY_BYTES = 32 * 1024 * 1024
 # macOS adds these to a ZIP.
 MAC_ENTRIES = {"__MACOSX", ".DS_Store"}
+INVALID_ZIP = "Invalid ZIP file"
 ZIP_ENCRYPTED = "ZIP is protected with a password"
 _ENCRYPTED_FLAG = 0x1
+# Python unpacks the other methods without a limit, whatever size the ZIP names.
+_SAFE_METHODS = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
+# Damaged, packed in a way that Python cannot unpack, or with names that are no text.
+_DAMAGED = (
+    zipfile.BadZipFile,
+    zlib.error,
+    EOFError,
+    NotImplementedError,
+    UnicodeError,
+)
+# Two entries that cannot both exist, such as a file "a" and a file "a/b".
+_NAME_CONFLICTS = (FileExistsError, IsADirectoryError, NotADirectoryError)
 
 
 def ensure_upload_allowed(file: UploadFile, size: int | None) -> None:
     if not settings.ALLOW_ZIP_UPLOAD:
         raise HTTPException(status_code=403, detail="ZIP upload is disabled")
     if not file.filename or not file.filename.lower().endswith(".zip"):
-        raise HTTPException(status_code=400, detail="Invalid ZIP file")
+        raise HTTPException(status_code=400, detail=INVALID_ZIP)
     if size and size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File too large")
 
@@ -64,62 +77,55 @@ def _project_folder(extract_dir: Path) -> Path:
     return found[0] if len(found) == 1 and found[0].is_dir() else extract_dir
 
 
+def _checked_members(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+    """What to unpack, after all checks that need nothing but the list of contents."""
+    entries = archive.infolist()
+    if not entries:
+        raise HTTPException(status_code=400, detail=INVALID_ZIP)
+    if len(entries) > settings.MAX_UPLOAD_FILE_COUNT:
+        raise HTTPException(status_code=413, detail="ZIP contains too many entries")
+    # A link could lead out of the folder, and the analysis does without them.
+    members = [entry for entry in entries if not _is_link(entry)]
+    if any(member.flag_bits & _ENCRYPTED_FLAG for member in members):
+        raise HTTPException(status_code=400, detail=ZIP_ENCRYPTED)
+    if any(member.compress_type not in _SAFE_METHODS for member in members):
+        raise HTTPException(status_code=400, detail=INVALID_ZIP)
+    for member in members:
+        _validate_zip_member(member)
+    unpacked = sum(member.file_size for member in members)
+    if unpacked > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+        raise HTTPException(
+            status_code=413, detail="Uncompressed ZIP payload is too large"
+        )
+    return members
+
+
+def _place_inside(folder: Path, name: str) -> Path:
+    target = (folder / name).resolve()
+    if not target.is_relative_to(folder.resolve()) or target.is_symlink():
+        raise HTTPException(status_code=400, detail="ZIP path traversal is not allowed")
+    return target
+
+
 def extract_zip_archive(zip_path: Path, temp_dir: Path) -> tuple[Path, dict]:
     """Safely extract a ZIP already stored inside an isolated temporary directory."""
     try:
         _preflight_zip_archive(zip_path)
         with zipfile.ZipFile(zip_path) as archive:
-            entries = archive.infolist()
-            if not entries:
-                raise HTTPException(status_code=400, detail="Invalid ZIP file")
-            if len(entries) > settings.MAX_UPLOAD_FILE_COUNT:
-                raise HTTPException(
-                    status_code=413, detail="ZIP contains too many entries"
-                )
-            # A link could lead out of the folder, and the analysis does without them.
-            members = [entry for entry in entries if not _is_link(entry)]
-            if any(member.flag_bits & _ENCRYPTED_FLAG for member in members):
-                raise HTTPException(status_code=400, detail=ZIP_ENCRYPTED)
-            total_uncompressed = 0
-            for member in members:
-                _validate_zip_member(member)
-                total_uncompressed += member.file_size
-                if total_uncompressed > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
-                    raise HTTPException(
-                        status_code=413, detail="Uncompressed ZIP payload is too large"
-                    )
+            files = [item for item in _checked_members(archive) if not item.is_dir()]
             extract_dir = temp_dir / "extracted"
             extract_dir.mkdir()
-            extract_root = extract_dir.resolve()
-            for member in members:
-                if member.is_dir():
-                    continue
-                target = (extract_dir / member.filename).resolve()
-                try:
-                    target.relative_to(extract_root)
-                except ValueError as exc:
-                    raise HTTPException(
-                        status_code=400, detail="ZIP path traversal is not allowed"
-                    ) from exc
-                if target.exists() and target.is_symlink():
-                    raise HTTPException(
-                        status_code=400, detail="ZIP path traversal is not allowed"
-                    )
+            for member in files:
+                target = _place_inside(extract_dir, member.filename)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as source, target.open("wb") as destination:
                     shutil.copyfileobj(source, destination)
-            total_size = zip_path.stat().st_size
-            # Everything in it is unpacked now, and the disk is small.
-            zip_path.unlink()
-            return extract_dir, {
-                "file_count": len(
-                    [member for member in members if not member.is_dir()]
-                ),
-                "total_size": total_size,
-            }
-    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as exc:
-        # Damaged, or packed in a way that Python cannot unpack.
-        raise HTTPException(status_code=400, detail="Invalid ZIP file") from exc
+        total_size = zip_path.stat().st_size
+        # Everything in it is unpacked now, and the disk is small.
+        zip_path.unlink()
+        return extract_dir, {"file_count": len(files), "total_size": total_size}
+    except (*_DAMAGED, *_NAME_CONFLICTS) as exc:
+        raise HTTPException(status_code=400, detail=INVALID_ZIP) from exc
 
 
 def _preflight_zip_archive(zip_path: Path) -> None:

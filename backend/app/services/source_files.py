@@ -2,10 +2,20 @@
 
 import json
 import re
+import tomllib
 from pathlib import Path
 
 LONGEST_LINE = 400
 FOLDER = re.compile(r"[\w@.-]+(?:/[\w@.-]+)*", re.ASCII)
+# Python reads JSON with one call inside the other, and the stack of a thread is small.
+DEEPEST_JSON = 100
+JSON_PIECE = re.compile(r'"(?:[^"\\]|\\.)*+(?:"|\\?\Z)|[\[\]{}]', re.DOTALL)
+SURROGATE = re.compile(r"\\u[dD][89a-fA-F]")
+# Python keeps every beginning of such a key, so one long key fills the memory.
+TOML_NAME = r"""(?:[\w-]++|"(?:[^"\\\n]|\\.)*+"|'[^'\n]*+')"""
+LONG_TOML_KEY = re.compile(
+    rf"(?<![\w\\-]){TOML_NAME}(?:[ \t]*+\.[ \t]*+{TOML_NAME}){{20}}", re.ASCII
+)
 
 
 def safe_read_text(path: Path, limit: int = 300_000) -> str:
@@ -22,12 +32,45 @@ def short_lines(text: str) -> str:
     return "\n".join(line[:LONGEST_LINE] for line in text.splitlines())
 
 
+def _is_too_deep(text: str) -> bool:
+    depth = 0
+    for piece in JSON_PIECE.finditer(text):
+        if piece[0] in ("[", "{"):
+            depth += 1
+        elif piece[0] in ("]", "}"):
+            depth -= 1
+        if depth > DEEPEST_JSON:
+            return True
+    return False
+
+
+def parse_json(text: str) -> object:
+    """What is in a JSON file of a repository. ValueError when it cannot be used."""
+    if _is_too_deep(text):
+        raise ValueError("JSON is nested too deeply")
+    data = json.loads(text)
+    if SURROGATE.search(text):
+        # Half of a character cannot be saved. This fails for one, and not for an emoji.
+        json.dumps(data, ensure_ascii=False).encode()
+    return data
+
+
 def read_json(path: Path) -> dict:
     try:
-        data = json.loads(safe_read_text(path))
-    except (json.JSONDecodeError, OSError):
+        data = parse_json(safe_read_text(path))
+    except (ValueError, OSError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def read_toml(path: Path) -> dict:
+    text = safe_read_text(path)
+    if LONG_TOML_KEY.search(text):
+        return {}
+    try:
+        return tomllib.loads(text)
+    except (ValueError, RecursionError):
+        return {}
 
 
 def child(data: object, *names: str) -> object:
