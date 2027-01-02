@@ -57,8 +57,8 @@ function CodeField({ autoFocus = true }) {
 function NewPasswordFields({ label = 'Password', autoFocus = false }) {
   return (
     <>
-      <TextField label={label} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} autoFocus={autoFocus} hint="At least 8 characters." />
-      <TextField label="Confirm password" name="confirm_password" type="password" autoComplete="new-password" minLength={8} maxLength={128} />
+      <TextField label={label} name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} autoFocus={autoFocus} hint="At least 8 characters." />
+      <TextField label="Confirm password" name="confirm_password" type="password" autoComplete="new-password" minLength={8} maxLength={72} />
     </>
   )
 }
@@ -69,8 +69,8 @@ function AuthLink({ to, email, className = '', children }) {
   return <Link to={to} state={{ from: state?.from, email }} className={`auth-link ${className}`.trim()}>{children}</Link>
 }
 
-/** Another email with a code. The first one may take a moment, so the button waits. */
-function ResendCode({ send, justSent }) {
+/** Another email. The first one may take a moment, so the button waits. */
+function Resend({ what = 'code', send, justSent }) {
   const [wait, setWait] = useState(justSent ? RESEND_AFTER_SECONDS : 0)
   const [sending, setSending] = useState(false)
   const [answer, setAnswer] = useState('')
@@ -85,7 +85,7 @@ function ResendCode({ send, justSent }) {
     setSending(true)
     try {
       await send()
-      setAnswer('A new code is on its way.')
+      setAnswer(`A new ${what} is on its way.`)
       setWait(RESEND_AFTER_SECONDS)
     } catch (error) {
       setAnswer(problemText(error))
@@ -98,9 +98,18 @@ function ResendCode({ send, justSent }) {
     <p>
       <output>{answer || 'No email yet? Look in your spam folder.'}</output>{' '}
       <button type="button" className="auth-link tabular" onClick={resend} disabled={sending || wait > 0}>
-        {wait > 0 ? `Resend code in ${wait}s` : 'Resend code'}
+        {wait > 0 ? `Resend ${what} in ${wait}s` : `Resend ${what}`}
       </button>
     </p>
+  )
+}
+
+function Heading({ title, intro }) {
+  return (
+    <header className="mb-6">
+      <h1 className="page-title">{title}</h1>
+      <p className="page-description wrap-anywhere">{intro}</p>
+    </header>
   )
 }
 
@@ -125,10 +134,7 @@ function Step({ title, intro, notice, label, problems, send, links, children }) 
 
   return (
     <>
-      <header className="mb-6">
-        <h1 className="page-title">{title}</h1>
-        <p className="page-description wrap-anywhere">{intro}</p>
-      </header>
+      <Heading title={title} intro={intro} />
       {notice && !problem && <Notice tone="success" className="mb-4">{notice}</Notice>}
       {problem && <Notice tone="error" className="mb-4">{problem}</Notice>}
       <form className="grid gap-4" onSubmit={submit}>
@@ -161,12 +167,25 @@ function AuthLayout({ children }) {
   )
 }
 
+/** The link in the email opens the last step. Without it, somebody has to ask for one first. */
+function firstStep(mode, linkToken, email) {
+  if (mode !== 'reset') return mode
+  if (linkToken) return 'password'
+  return email ? 'sent' : 'forgot'
+}
+
 export default function AuthPage({ mode = 'login', onAuthenticated }) {
   const navigate = useNavigateFromHere()
-  const { state } = useLocation()
-  const [step, setStep] = useState(mode)
+  const { state, hash } = useLocation()
+  const [linkToken] = useState(hash.slice(1))
+  const [step, setStep] = useState(firstStep(mode, linkToken, state?.email))
   const [account, setAccount] = useState({ email: state?.email || '' })
   const { email } = account
+
+  // Nobody should copy the address with the token in it, or find it in the history.
+  useEffect(() => {
+    if (linkToken) window.history.replaceState(window.history.state, '', window.location.pathname)
+  }, [linkToken])
 
   async function enter(credentials) {
     const session = unwrap(await api.post('/auth/login', credentials))
@@ -185,7 +204,7 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
     try {
       await enter(credentials)
     } catch {
-      void navigate('/login', { replace: true, state: { ...state, email, notice } })
+      void navigate('/login', { replace: true, state: { ...state, email: credentials.email, notice } })
     }
   }
 
@@ -218,22 +237,16 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
     void navigate('/reset-password', { state: { ...state, email: entered.email, notice: undefined } })
   }
 
-  async function checkResetCode({ email: typed = email, code }) {
-    await api.post('/auth/verify-reset-code', { email: typed, code })
-    setAccount({ email: typed, code })
-    setStep('password')
-  }
-
   async function savePassword(entered) {
     const password = chosenPassword(entered)
-    await api.post('/auth/reset-password', { email, code: account.code, new_password: password })
-    await enterDirectly({ email, password }, 'Password updated. Log in with your new password.')
+    const { email: owner } = unwrap(await api.post('/auth/reset-password', { token: linkToken, new_password: password }))
+    await enterDirectly({ email: owner, password }, 'Password updated. Log in with your new password.')
   }
 
   const emailField = (
     <TextField
       label="Email" name="email" type="email" autoComplete="username" spellCheck={false}
-      autoFocus={mode === 'forgot' || (mode !== 'signup' && !state?.email)} value={email}
+      autoFocus={step === 'forgot' || (mode !== 'signup' && !state?.email)} value={email}
       onChange={(event) => setAccount({ ...account, email: event.target.value })}
     />
   )
@@ -271,7 +284,7 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
           : `${email} is not verified yet. Enter the code from your email, or ask for a new one.`}
         links={(
           <>
-            <ResendCode justSent={mode === 'signup'} send={() => api.post('/auth/resend-verification-code', { email })} />
+            <Resend justSent={mode === 'signup'} send={() => api.post('/auth/resend-verification-code', { email })} />
             <p>Wrong address? <button type="button" className="auth-link" onClick={() => setStep(mode)}>Change it</button></p>
             {mode === 'signup' && <p>Already have an account? <AuthLink to="/login" email={email}>Log in</AuthLink></p>}
           </>
@@ -282,34 +295,32 @@ export default function AuthPage({ mode = 'login', onAuthenticated }) {
     ),
     forgot: (
       <Step
-        title="Reset your password" intro="Enter the email address of your account. We send a 6-digit code to it."
-        label="Send reset code" send={requestReset}
+        title="Reset your password" intro="Enter the email address of your account. We send a link to it."
+        label="Send reset link" send={requestReset}
         links={<p>Remembered it? <AuthLink to="/login" email={email}>Log in</AuthLink></p>}
       >
         {emailField}
       </Step>
     ),
-    reset: (
-      <Step
-        title="Enter your reset code" label="Continue" problems={codeProblems} send={checkResetCode}
-        intro={state?.email ? `If ${state.email} has an account, a 6-digit code is on its way to it. It works for 15 minutes.` : 'Enter your address and the 6-digit code from your email.'}
-        links={(
-          <>
-            {email && <ResendCode justSent={Boolean(state?.email)} send={() => api.post('/auth/forgot-password', { email })} />}
-            <p>Remembered it? <AuthLink to="/login" email={email}>Log in</AuthLink></p>
-          </>
-        )}
-      >
-        {!state?.email && emailField}
-        <CodeField autoFocus={Boolean(state?.email)} />
-      </Step>
+    sent: (
+      <>
+        <Heading title="Check your email" intro={`If ${email} has an account, a link is on its way to it. It works for one hour.`} />
+        <div className="auth-links">
+          <Resend what="link" justSent send={() => api.post('/auth/forgot-password', { email })} />
+          <p>Remembered it? <AuthLink to="/login" email={email}>Log in</AuthLink></p>
+        </div>
+      </>
     ),
     password: (
       <Step
-        title="Choose a new password" intro={`For ${email}.`} label="Save password" problems={codeProblems} send={savePassword}
-        links={<p>Remembered it? <AuthLink to="/login" email={email}>Log in</AuthLink></p>}
+        title="Choose a new password" intro="It replaces the old one and logs out your other devices." label="Save password" send={savePassword}
+        links={(
+          <>
+            <p>The link does not work any more? <AuthLink to="/forgot-password">Ask for a new one</AuthLink></p>
+            <p>Remembered it? <AuthLink to="/login">Log in</AuthLink></p>
+          </>
+        )}
       >
-        <input hidden readOnly name="email" autoComplete="username" value={email} />
         <NewPasswordFields label="New password" autoFocus />
       </Step>
     ),

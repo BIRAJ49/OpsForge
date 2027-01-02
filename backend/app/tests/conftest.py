@@ -4,7 +4,9 @@ import os
 import tempfile
 
 _test_database_directory = tempfile.TemporaryDirectory(prefix="opsforge-test-")
-os.environ.setdefault("DATABASE_URL", f"sqlite:///{_test_database_directory.name}/opsforge.db")
+os.environ.setdefault(
+    "DATABASE_URL", f"sqlite:///{_test_database_directory.name}/opsforge.db"
+)
 os.environ["APP_ENV"] = "test"
 os.environ["JWT_SECRET_KEY"] = "opsforge-test-secret-at-least-32-bytes"
 os.environ["ADMIN_PASSWORD"] = "admin-password-123"
@@ -20,8 +22,10 @@ from app import models  # noqa: F401
 @pytest.fixture(autouse=True)
 def reset_db():
     from app.core.permissions import _rate_store
+    from app.core.wrong_passwords import _tries
 
     _rate_store.clear()
+    _tries.clear()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     yield
@@ -36,5 +40,8 @@ def client():
 
 @pytest.fixture
 def admin_token(client):
-    response = client.post("/api/auth/login", json={"email": "birajadhikari49@gmail.com", "password": "admin-password-123"})
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "birajadhikari49@gmail.com", "password": "admin-password-123"},
+    )
     return response.json()["data"]["access_token"]

@@ -40,7 +40,13 @@ def users(db: Session = Depends(get_db), admin=Depends(require_admin)):
     )
 
 
-@router.patch("/users/{user_id}/role", responses=NOT_FOUND)
+@router.patch(
+    "/users/{user_id}/role",
+    responses={
+        **NOT_FOUND,
+        400: {"description": "Admins cannot change their own role"},
+    },
+)
 def update_role(
     user_id: int,
     payload: UserRoleUpdate,
@@ -48,15 +54,21 @@ def update_role(
     db: Session = Depends(get_db),
     admin=Depends(require_admin),
 ):
+    # So there is always one left.
+    if user_id == admin.id:
+        raise HTTPException(
+            status_code=400, detail="Admin cannot change their own role"
+        )
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
+    before = user.role.value
     change_role(user, payload.role)
     ip, ua = request_meta(request)
     record_audit(
         db,
         user_id=admin.id,
-        action="Admin role update",
+        action=f"Role change from {before} to {user.role.value}",
         resource_type="user",
         resource_id=user.id,
         ip_address=ip,
@@ -88,7 +100,7 @@ def disable(
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail=USER_NOT_FOUND)
-    disable_user(user)
+    disable_user(db, user)
     ip, ua = request_meta(request)
     record_audit(
         db,

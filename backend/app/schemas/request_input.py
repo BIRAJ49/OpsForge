@@ -2,9 +2,10 @@
 
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 NUL = "\0"
+LONGEST_PASSWORD = 72
 # For single values of a form or an address, which have no model.
 NO_NUL = r"^[^\x00]*$"
 
@@ -23,6 +24,20 @@ ResourceName = Annotated[str, Field(max_length=253, pattern=NO_NUL)]
 SearchText = Annotated[str, Field(max_length=500, pattern=NO_NUL)]
 # Tokens of GitHub, Kubernetes and this server are far shorter.
 Secret = Annotated[str, Field(max_length=8_000)]
+
+
+def _counts_completely(password: str) -> str:
+    """Everything after 72 bytes would not count, and its owner would not know."""
+    if len(password.encode()) > LONGEST_PASSWORD:
+        raise ValueError("The password is too long")
+    return password
+
+
+NewPassword = Annotated[
+    str,
+    Field(min_length=8, max_length=LONGEST_PASSWORD),
+    AfterValidator(_counts_completely),
+]
 
 
 def _has_nul(value: object) -> bool:

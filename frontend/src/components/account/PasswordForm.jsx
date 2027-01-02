@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader } from '../ui/Card'
 import { Field } from '../ui/Field'
 import { Notice } from '../ui/Notice'
 
-const NEW_PASSWORD = { type: 'password', className: 'forge-field', autoComplete: 'new-password', required: true, minLength: 8, maxLength: 128 }
+const NEW_PASSWORD = { type: 'password', className: 'forge-field', autoComplete: 'new-password', required: true, minLength: 8, maxLength: 72 }
 
 export function PasswordForm({ email }) {
   const id = useId()

@@ -11,10 +11,10 @@ from app.models.project_telemetry import ProjectTelemetryConnection
 from app.schemas.external_project_logs import ExternalLogReport
 from app.services.chatbot.redaction import redact_log_messages
 from app.services.project_telemetry_connection_service import (
-    as_utc,
     authorize_reporter,
     lock_project,
 )
+from app.utils.clock import as_utc
 
 MIN_LOG_INTERVAL = timedelta(seconds=30)
 LOG_STALE_AFTER = timedelta(minutes=5)

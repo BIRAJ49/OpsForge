@@ -15,12 +15,11 @@ from app.core import permissions
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
 from app.models.audit_log import AuditLog
-from app.models.password_reset_token import PasswordResetToken
+from app.models.email_token import EmailToken
 from app.models.user import User
 from app.services.email_service import CODES_PER_HOUR, TRIES_PER_CODE
-from app.tests.test_chatbot_foundation import token_for
 
-EMAIL = "reset-owner@example.com"
+EMAIL = "new-person@example.com"
 HEADER = "CF-Connecting-IP"
 MIGRATION = Path(__file__).parents[2] / "alembic/versions/0015_code_attempts.py"
 WRONG_CODE = "000000"
@@ -91,10 +90,16 @@ def test_visitors_who_left_are_forgotten(monkeypatch):
     assert set(store) == {"here", "new"}
 
 
+ACCOUNT = {
+    "name": "New Person",
+    "email": EMAIL,
+    "password": "-".join(["a", "good", "password", "1"]),
+}
+
+
 @pytest.fixture
 def codes(client, monkeypatch):
-    """The codes that were sent, for an account that can ask for as many as it likes."""
-    token_for(client, EMAIL)
+    """The codes that were sent, for somebody who just registered."""
     sent = []
     numbers = count(100_001)
     monkeypatch.setattr(
@@ -102,25 +107,25 @@ def codes(client, monkeypatch):
     )
     monkeypatch.setattr(
         "app.services.email_service.emit_email_code",
-        lambda email, purpose, code: sent.append(code),
+        lambda email, code: sent.append(code),
     )
+    client.post("/api/auth/register", json=ACCOUNT)
     return sent
 
 
 def ask(client):
     permissions._rate_store.clear()
-    return client.post("/api/auth/forgot-password", json={"email": EMAIL})
+    return client.post("/api/auth/resend-verification-code", json={"email": EMAIL})
 
 
 def check(client, code):
     permissions._rate_store.clear()
     return client.post(
-        "/api/auth/verify-reset-code", json={"email": EMAIL, "code": code}
+        "/api/auth/verify-email", json={**ACCOUNT, "code": code}
     ).status_code
 
 
 def test_a_code_stops_working_after_too_many_tries(client, codes):
-    ask(client)
     tries = [check(client, WRONG_CODE) for _ in range(TRIES_PER_CODE)]
     assert set(tries) == {400}
     assert check(client, codes[-1]) == 400
@@ -130,72 +135,38 @@ def test_a_code_stops_working_after_too_many_tries(client, codes):
 
 
 def test_some_mistakes_are_fine(client, codes):
-    ask(client)
-    for _ in range(TRIES_PER_CODE - 2):
+    for _ in range(TRIES_PER_CODE - 1):
         check(client, WRONG_CODE)
     assert check(client, codes[-1]) == 200
-    changed = client.post(
-        "/api/auth/reset-password",
-        json={
-            "email": EMAIL,
-            "code": codes[-1],
-            "new_password": "-".join(["a", "new", "password", "1"]),
-        },
-    )
-    assert changed.status_code == 200
+    with SessionLocal() as db:
+        assert db.scalar(select(User).where(User.email == EMAIL)).is_verified is True
     assert check(client, codes[-1]) == 400
 
 
 def test_a_new_code_replaces_the_one_before(client, codes):
-    ask(client)
     ask(client)
     assert check(client, codes[0]) == 400
     assert check(client, codes[1]) == 200
 
 
 def test_an_expired_code_does_not_work(client, codes):
-    ask(client)
     with SessionLocal() as db:
-        db.scalar(select(PasswordResetToken)).expires_at = datetime.now(UTC)
+        db.scalar(select(EmailToken)).expires_at = datetime.now(UTC)
         db.commit()
     assert check(client, codes[-1]) == 400
 
 
 def test_an_account_gets_only_some_codes_in_an_hour(client, codes):
-    answers = [ask(client).json() for _ in range(CODES_PER_HOUR + 1)]
+    answers = [ask(client).json() for _ in range(CODES_PER_HOUR)]
     assert len(codes) == CODES_PER_HOUR
     assert answers[-1] == answers[0]
-    assert check(client, codes[-1]) == 200
 
     with SessionLocal() as db:
-        for token in db.scalars(select(PasswordResetToken)):
+        for token in db.scalars(select(EmailToken)):
             token.created_at -= timedelta(minutes=61)
         db.commit()
     ask(client)
     assert len(codes) == CODES_PER_HOUR + 1
-
-
-def test_verifying_an_address_has_the_same_limit(client, codes):
-    account = {
-        "name": "New Person",
-        "email": "new-person@example.com",
-        "password": "-".join(["a", "good", "password", "1"]),
-    }
-    client.post("/api/auth/register", json=account)
-
-    def verify(code):
-        permissions._rate_store.clear()
-        return client.post(
-            "/api/auth/verify-email", json={**account, "code": code}
-        ).status_code
-
-    assert {verify(WRONG_CODE) for _ in range(TRIES_PER_CODE)} == {400}
-    assert verify(codes[-1]) == 400
-    client.post("/api/auth/resend-verification-code", json={"email": account["email"]})
-    assert verify(codes[-1]) == 200
-    with SessionLocal() as db:
-        user = db.scalar(select(User).where(User.email == account["email"]))
-        assert user.is_verified is True
 
 
 def test_the_migration_can_run_again_and_back(client):

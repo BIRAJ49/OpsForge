@@ -9,6 +9,7 @@ import httpx
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+NOT_YOU = "If you did not ask for it, you can ignore this email."
 
 
 @dataclass(frozen=True)
@@ -25,24 +26,27 @@ def email_available() -> bool:
     return settings.EMAIL_PROVIDER == "smtp" and bool(settings.SMTP_HOST)
 
 
-def _subject_for(purpose: str) -> str:
-    if purpose == "verification":
-        return "Verify your OpsForge email"
-    if purpose == "password-reset":
-        return "Reset your OpsForge password"
-    return "Your OpsForge code"
-
-
-def _html_for(purpose: str, code: str) -> str:
-    action = "verify your email" if purpose == "verification" else "reset your password"
+def _page(title: str, *paragraphs: str) -> str:
+    """Nothing here comes from a visitor, so nothing has to be escaped."""
+    rows = "\n".join(f"      {paragraph}" for paragraph in paragraphs)
     return f"""
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0f172a">
-      <h2 style="margin:0 0 12px">OpsForge security code</h2>
-      <p style="font-size:15px;line-height:1.6">Use this 6-digit code to {action}.</p>
-      <div style="font-size:32px;letter-spacing:8px;font-weight:700;margin:24px 0;padding:16px;background:#f1f5f9;border-radius:8px;text-align:center">{code}</div>
-      <p style="font-size:13px;color:#64748b">This code expires in 15 minutes. If you did not request it, you can ignore this email.</p>
+      <h2 style="margin:0 0 12px">{title}</h2>
+{rows}
     </div>
     """
+
+
+def _paragraph(text: str) -> str:
+    return f'<p style="font-size:15px;line-height:1.6">{text}</p>'
+
+
+def _small(text: str) -> str:
+    return f'<p style="font-size:13px;color:#64748b">{text}</p>'
+
+
+def _site() -> str:
+    return settings.FRONTEND_URL.rstrip("/")
 
 
 def _send_resend_email(email: str, purpose: str, content: EmailContent) -> bool:
@@ -116,10 +120,48 @@ def send_email(email: str, purpose: str, content: EmailContent) -> bool:
     return False
 
 
-def emit_email_code(email: str, purpose: str, code: str) -> None:
+def emit_email_code(email: str, code: str) -> None:
     content = EmailContent(
-        subject=_subject_for(purpose),
+        subject="Verify your OpsForge email",
         text=f"Your OpsForge code is {code}. It expires in 15 minutes.",
-        html=_html_for(purpose, code),
+        html=_page(
+            "OpsForge security code",
+            _paragraph("Use this 6-digit code to verify your email."),
+            f'<div style="font-size:32px;letter-spacing:8px;font-weight:700;margin:24px 0;padding:16px;background:#f1f5f9;border-radius:8px;text-align:center">{code}</div>',
+            _small(f"This code expires in 15 minutes. {NOT_YOU}"),
+        ),
     )
-    send_email(email, purpose, content)
+    send_email(email, "verification", content)
+
+
+def emit_reset_link(email: str, token: str) -> None:
+    # What follows the # stays in the browser, so it is in no log of a server.
+    link = f"{_site()}/reset-password#{token}"
+    once = "The link works for one hour and only once."
+    content = EmailContent(
+        subject="Reset your OpsForge password",
+        text=f"Choose a new password for OpsForge:\n\n{link}\n\n{once} {NOT_YOU}\n",
+        html=_page(
+            "Reset your OpsForge password",
+            _paragraph("Open this link to choose a new password."),
+            f'<p style="font-size:15px;margin:24px 0"><a href="{link}">Choose a new password</a></p>',
+            _small(f"{once} {NOT_YOU}"),
+        ),
+    )
+    send_email(email, "password-reset", content)
+
+
+def emit_password_changed(email: str) -> None:
+    link = f"{_site()}/forgot-password"
+    done = "The password of your OpsForge account was changed. All other logins ended."
+    yours = "If this was you, there is nothing to do."
+    content = EmailContent(
+        subject="Your OpsForge password was changed",
+        text=f"{done}\n\n{yours} If not, reset it now: {link}\n",
+        html=_page(
+            "Your OpsForge password was changed",
+            _paragraph(done),
+            _paragraph(f'{yours} If not, <a href="{link}">reset it now</a>.'),
+        ),
+    )
+    send_email(email, "password-changed", content)

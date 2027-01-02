@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -65,9 +65,15 @@ def _count_generation(db: Session, request: Request, x_guest_id: str | None) -> 
         row = GuestUsage(guest_key=key, ip_address=address, generation_count=0)
         db.add(row)
         db.flush()
-    if row.generation_count >= GUEST_LIMIT:
+    # In one step, so that requests at the same moment cannot all be the third.
+    counted = db.execute(
+        update(GuestUsage)
+        .where(GuestUsage.id == row.id, GuestUsage.generation_count < GUEST_LIMIT)
+        .values(generation_count=GuestUsage.generation_count + 1)
+    )
+    if not counted.rowcount:
         raise HTTPException(status_code=429, detail=LIMIT_REACHED)
-    row.generation_count += 1
+    db.refresh(row)
     return _usage(row.generation_count)
 
 

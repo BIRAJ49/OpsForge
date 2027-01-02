@@ -29,7 +29,8 @@ from app.models.user import User
 from app.services.audit_service import record_audit
 from app.services.monitoring_service import _prometheus_get
 from app.services.namespace_service import PROJECT_NAMESPACE_PATTERN
-from app.services.project_telemetry_connection_service import STALE_AFTER, as_utc
+from app.services.project_telemetry_connection_service import STALE_AFTER
+from app.utils.clock import as_utc
 
 UP, DOWN, SILENT = "up", "down", "silent"
 

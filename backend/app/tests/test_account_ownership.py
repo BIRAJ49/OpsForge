@@ -22,7 +22,7 @@ WRONG_CODE = "000000"
 def codes(monkeypatch):
     sent = []
     monkeypatch.setattr(
-        email_service, "emit_email_code", lambda email, purpose, code: sent.append(code)
+        email_service, "emit_email_code", lambda email, code: sent.append(code)
     )
     return sent
 
@@ -95,18 +95,14 @@ def slow_steps(monkeypatch):
     [
         ("login", {"password": STRANGE}),
         ("register", {"password": STRANGE, "name": "Somebody"}),
-        ("forgot-password", {}),
         ("resend-verification-code", {}),
         ("verify-email", {"code": WRONG_CODE, "password": STRANGE}),
-        ("verify-reset-code", {"code": WRONG_CODE}),
-        ("reset-password", {"code": WRONG_CODE, "new_password": STRANGE}),
     ],
 )
 def test_the_work_does_not_tell_who_has_an_account(
     client, codes, slow_steps, action, payload
 ):
     token_for(client, EMAIL)
-    _post(client, "forgot-password")
 
     known = slow_steps(client, action, **payload)
     unknown = slow_steps(client, action, **payload, email=NOBODY)
@@ -123,7 +119,7 @@ def test_emails_are_sent_after_the_answer(client, codes):
         auth_service.forgot_password(db, EMAIL, later)
         auth_service.forgot_password(db, NOBODY, later)
     assert len(codes) == 1
-    assert [call.args[1:3] for call in later.call_args_list] == [
-        (EMAIL, "verification"),
-        (EMAIL, "password-reset"),
+    assert [call.args[:2] for call in later.call_args_list] == [
+        (email_service.emit_email_code, EMAIL),
+        (email_service.emit_reset_link, EMAIL),
     ]

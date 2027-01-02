@@ -3,7 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field
 
 from app.models.user import UserRole
-from app.schemas.request_input import RequestInput
+from app.schemas.request_input import NewPassword, RequestInput
 
 
 class UserOut(BaseModel):
@@ -25,7 +25,7 @@ class UserRoleUpdate(RequestInput):
 
 class PasswordChange(RequestInput):
     current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=8, max_length=128)
+    new_password: NewPassword
 
 
 class AccountDeletion(RequestInput):
