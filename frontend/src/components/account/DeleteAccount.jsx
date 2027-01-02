@@ -16,7 +16,7 @@ export function DeleteAccount({ email, onDeleted }) {
     if (busy) return
     const password = new FormData(event.currentTarget).get('password')
     const agreed = await confirmAction({
-      title: 'Delete your account?', text: 'Your projects, files, chats and connections are removed for good. This cannot be undone.', action: 'Delete account', danger: true,
+      title: 'Delete your account?', text: 'Your projects, files, chats and connections are removed for good. This cannot be undone. Copies in the backups of this server go within 90 days.', action: 'Delete account', danger: true,
     })
     if (!agreed) return
     setBusy(true)

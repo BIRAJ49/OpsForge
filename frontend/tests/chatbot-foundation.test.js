@@ -221,12 +221,15 @@ describe('independent OpsMind', () => {
     const remove = vi.spyOn(api, 'delete').mockResolvedValue(response)
     expect(await chatbotApi.capabilities()).toEqual(data)
     expect(await chatbotApi.list()).toEqual(data)
+    expect(await chatbotApi.list(50)).toEqual(data)
+    expect(await chatbotApi.messages('abc', 50)).toEqual(data)
     expect(await chatbotApi.messages('abc')).toEqual(data)
     expect(await chatbotApi.create({ project_id: 12 })).toEqual(data)
     expect(await chatbotApi.send('abc', { message: 'Explain this' })).toEqual(data)
     expect(await chatbotApi.remove('abc')).toEqual(data)
     expect(get.mock.calls).toEqual([
-      ['/opsmind/capabilities'], ['/opsmind/conversations'], ['/opsmind/conversations/abc/messages'],
+      ['/opsmind/capabilities'], ['/opsmind/conversations'], ['/opsmind/conversations?offset=50'],
+      ['/opsmind/conversations/abc/messages?offset=50'], ['/opsmind/conversations/abc/messages'],
     ])
     expect(post.mock.calls).toEqual([
       ['/opsmind/conversations', { project_id: 12 }],

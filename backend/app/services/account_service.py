@@ -1,9 +1,9 @@
 """What people can do with their own account."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from fastapi import HTTPException
-from sqlalchemy import delete, update
+from sqlalchemy import delete, func, update
 from sqlalchemy.orm import Session
 
 from app.core.security import new_password_hash, verify_password
@@ -16,6 +16,7 @@ from app.models.healing_action import HealingAction
 from app.models.incident import Incident
 from app.models.integration import Integration
 from app.models.password_reset_token import PasswordResetToken
+from app.models.project import Project
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
 from app.services.argocd_service import require_unregistered
@@ -60,20 +61,29 @@ def delete_account(db: Session, user: User, password: str) -> None:
     _check_password(user, password)
     for project in user.projects:
         require_unregistered(db, project)
+        forget_healing(db, project)
+    remove_users(db, [user])
+
+
+def forget_healing(db: Session, project: Project) -> None:
+    """Healing actions hold texts of the owner, so they go together with the project."""
+    db.execute(delete(HealingAction).where(HealingAction.project_id == project.id))
+
+
+def remove_users(db: Session, users: Sequence[User]) -> None:
+    """Delete accounts with everything that is theirs, and take them out of the audit log."""
+    ids = [user.id for user in users]
     for column in MENTIONS:
-        db.execute(
-            update(column.class_).where(column == user.id).values({column: None})
-        )
+        db.execute(update(column.class_).where(column.in_(ids)).values({column: None}))
+    # Somebody may have typed the address with capital letters.
+    named = func.lower(AuditLog.resource_id).in_([user.email.lower() for user in users])
     db.execute(
         update(AuditLog)
-        .where((AuditLog.user_id == user.id) | (AuditLog.resource_id == user.email))
+        .where(AuditLog.user_id.in_(ids) | named)
         .values(user_id=None, ip_address=None, user_agent=None)
     )
-    db.execute(
-        update(AuditLog)
-        .where(AuditLog.resource_id == user.email)
-        .values(resource_id=None)
-    )
+    db.execute(update(AuditLog).where(named).values(resource_id=None))
     for column in OWN_RECORDS:
-        db.execute(delete(column.class_).where(column == user.id))
-    db.delete(user)
+        db.execute(delete(column.class_).where(column.in_(ids)))
+    for user in users:
+        db.delete(user)

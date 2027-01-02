@@ -145,7 +145,7 @@ def forgot_password(
         user_id=None,
         action="Password reset request",
         resource_type="user",
-        resource_id=payload.email,
+        resource_id=payload.email.lower(),
         ip_address=ip,
         user_agent=ua,
     )

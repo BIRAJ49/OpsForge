@@ -43,6 +43,8 @@ export function stubStorage(items = {}) {
     getItem: (key) => stored.get(key) ?? null,
     setItem: (key, value) => stored.set(key, String(value)),
     removeItem: (key) => stored.delete(key),
+    key: (place) => [...stored.keys()][place] ?? null,
+    get length() { return stored.size },
   })
   return stored
 }

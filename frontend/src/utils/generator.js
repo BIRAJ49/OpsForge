@@ -1,7 +1,7 @@
 import { api, unwrap } from '../services/api'
 import { downloadBlob } from './download'
 import { buildPdf } from './pdf'
-import { DRAFT } from './tabStorage'
+import { DRAFT, GUEST_COUNT, GUEST_ID } from './tabStorage'
 import { zipFiles } from './zip'
 
 export const PROJECT_TYPES = [
@@ -27,8 +27,6 @@ const TOOLS_BY_TYPE = {
 }
 
 const PROJECTS_KEY = 'opsforge_generated_projects'
-const GUEST_COUNT_KEY = 'opsforge_guest_generation_count'
-const GUEST_ID_KEY = 'opsforge_guest_id'
 
 let fallbackIdCounter = 0
 
@@ -52,21 +50,21 @@ export function slugify(value, fallback = 'generated-project') {
 }
 
 export function getGuestId() {
-  let guestId = localStorage.getItem(GUEST_ID_KEY)
+  let guestId = localStorage.getItem(GUEST_ID)
   if (!guestId) {
     guestId = createLocalId()
-    localStorage.setItem(GUEST_ID_KEY, guestId)
+    localStorage.setItem(GUEST_ID, guestId)
   }
   return guestId
 }
 
 export function getGuestCount() {
-  return Number(localStorage.getItem(GUEST_COUNT_KEY) || 0)
+  return Number(localStorage.getItem(GUEST_COUNT) || 0)
 }
 
 export function incrementGuestCount() {
   const next = getGuestCount() + 1
-  localStorage.setItem(GUEST_COUNT_KEY, String(next))
+  localStorage.setItem(GUEST_COUNT, String(next))
   return next
 }
 
@@ -298,6 +296,7 @@ export async function downloadProject(project, format) {
   const file = await requestDownload(project, format) ?? make(project)
   downloadBlob(file, `${slugify(project.title)}.${format}`)
   const updated = { ...project, downloads: { ...project.downloads, [format]: (project.downloads?.[format] || 0) + 1 } }
-  saveProject(updated)
+  // A project of an account stays on the server alone.
+  if (!serverIdOf(project)) saveProject(updated)
   return updated
 }

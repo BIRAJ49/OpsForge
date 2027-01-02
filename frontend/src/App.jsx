@@ -14,7 +14,7 @@ import * as pages from './config/pages'
 import { usePageStart } from './hooks/usePageStart'
 import { api, unwrap } from './services/api'
 import { clearSession, endSession, followOtherTabs, startPage, storedUser } from './utils/session'
-import { forgetTab } from './utils/tabStorage'
+import { forgetBrowser, forgetTab } from './utils/tabStorage'
 
 /* The shape of a workspace page, for the moment before its code has arrived. */
 function PageLoading() {
@@ -268,11 +268,14 @@ function AppShell() {
   }, [])
 
   // At once, so that nothing of one account is still open when the next one logs in.
-  useEffect(() => followOtherTabs((current) => flushSync(() => setUser(current))), [])
+  useEffect(() => followOtherTabs((current) => {
+    if (!current) forgetTab()
+    flushSync(() => setUser(current))
+  }), [])
 
   function logout() {
     void endSession()
-    forgetTab()
+    forgetBrowser()
     startTransition(() => {
       setUser(null)
       void navigate('/')

@@ -17,7 +17,9 @@ A new password needs the current one and ends the login on every other device ri
 away. Without the current password, the reset by email still works; it ends the logins
 on every device in the same way. Deleting an account needs the password too.
 It removes the account with its projects, files, chats and connections for good. Log
-entries stay without the person's name, address or browser. Repositories are not
+entries stay without the person's name, address or browser. Copies in backups go within
+90 days. The [runbook](production-runbook.md#how-long-data-is-kept) lists how long each
+kind of data is kept, and how to answer a request for personal data. Repositories are not
 touched. Admin accounts cannot be deleted this way.
 
 A project whose application is registered with Argo CD cannot be deleted, and neither

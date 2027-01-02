@@ -93,7 +93,7 @@ admin passwords. Keep `.env` owner-readable only and never commit it.
 | Registry | `GHCR_REGISTRY`, `GHCR_USERNAME`, `GHCR_TOKEN`, `GHCR_IMAGE_FORMAT` |
 | Kubernetes | `KUBERNETES_MODE=kubeconfig\|incluster`, `KUBECONFIG_PATH`, `KUBERNETES_CONTEXT`, namespace/type settings |
 | Argo CD | `ARGOCD_SERVER`, `ARGOCD_TOKEN`, `ARGOCD_NAMESPACE`, `ARGOCD_APP_FORMAT`, `ARGOCD_TENANT_PROJECT`, sync/prune/self-heal flags |
-| Analysis | `MAX_UPLOAD_SIZE_MB`, file/count/depth/path limits, `UPLOAD_TEMP_DIR`, `ALLOW_GITHUB_IMPORT`, `ALLOW_ZIP_UPLOAD`, cleanup toggle |
+| Analysis | `MAX_UPLOAD_SIZE_MB`, file/count/depth/path limits, `UPLOAD_TEMP_DIR`, `ALLOW_GITHUB_IMPORT`, `ALLOW_ZIP_UPLOAD` |
 | AI | `AI_ENABLED`, `AI_PROVIDER`, `AI_REQUEST_TIMEOUT_SECONDS`, `AI_GENERATION_BUDGET_SECONDS`, `AI_GENERATION_CONCURRENCY`, provider settings |
 | Telemetry | `MONITORING_MODE=mock\|prometheus`, `PROMETHEUS_URL`, query timeout; `LOGS_MODE=off\|loki`, `LOKI_URL`, namespace/timeout |
 | On-demand scan | `TRIVY_ENABLED=false` by default; `TRIVY_PATH` only for a separately installed local scanner |

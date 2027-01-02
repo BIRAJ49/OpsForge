@@ -136,8 +136,61 @@ have compared both.
    Argo CD starts the API again. If the rename says that the database is in use,
    wait until the last API pod and a running backup are gone, then repeat it.
 
-6. Check `/api/health/ready`, sign in and open a project. Keep `damaged` until
+6. Accounts that were deleted after the dump are back now. Find their numbers in
+   the old database, and delete them again:
+
+   ```bash
+   db "psql -d damaged -Atc \"select resource_id from audit_logs where action = 'Account deletion' and created_at > '<time of the dump>'\""
+   sudo k3s kubectl -n opsforge-production exec -i deployment/opsforge-backend -- python - <<'END'
+   from app.core.database import SessionLocal
+   from app.models.user import User
+   from app.services.account_service import remove_users
+
+   NUMBERS = [<numbers, separated by commas>]
+   with SessionLocal() as db:
+       remove_users(db, [user for number in NUMBERS if (user := db.get(User, number))])
+       db.commit()
+   END
+   ```
+
+7. Check `/api/health/ready`, sign in and open a project. Keep `damaged` until
    you are sure that nothing else is needed from it.
+
+## Somebody asks for their data
+
+Every user can download the files of a project on the pages. For everything else
+that is saved about an account, write one file. Make sure first that the request
+comes from the address of the account. `db` is the function from step 3 above.
+
+```bash
+db 'psql -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1 -v email=<address>' > personal-data.json <<'END'
+with person as (select * from users where email = lower(:'email'))
+select jsonb_pretty(jsonb_build_object(
+  'account', (select to_jsonb(p) - 'password_hash' from person p),
+  'projects', (select jsonb_agg(to_jsonb(t)) from projects t where owner_id = (select id from person)),
+  'incidents', (select jsonb_agg(to_jsonb(t)) from incidents t join projects p on p.id = t.project_id where p.owner_id = (select id from person)),
+  'connections', (select jsonb_agg(to_jsonb(t) - 'secret_value') from integrations t where owner_id = (select id from person)),
+  'conversations', (select jsonb_agg(to_jsonb(t)) from chatbot_conversations t where owner_id = (select id from person)),
+  'questions', (select jsonb_agg(to_jsonb(t)) from chatbot_turns t join chatbot_conversations c on c.id = t.conversation_id where c.owner_id = (select id from person)),
+  'downloads', (select jsonb_agg(to_jsonb(t)) from downloads t where user_id = (select id from person)),
+  'log entries', (select jsonb_agg(to_jsonb(t)) from audit_logs t where user_id = (select id from person))
+));
+END
+```
+
+## How long data is kept
+
+The server cleans up once a day. These times are in
+[cleanup_service.py](../backend/app/services/cleanup_service.py).
+
+| Data | Kept |
+| --- | --- |
+| OpsMind conversations with their files | 90 days after the last question |
+| Accounts whose address was never confirmed | 30 days |
+| Visitors without an account | 30 days |
+| Audit log, and the address and browser of a download | 365 days |
+| Everything else of an account | Until the user deletes the project or the account |
+| Copies in backups | At most 90 days |
 
 ## Build the server again
 

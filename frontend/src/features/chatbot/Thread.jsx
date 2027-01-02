@@ -106,16 +106,18 @@ function Pending({ attempt, disabled, onRetry }) {
   )
 }
 
-export function Thread({ turns, pending, disabled, onAskAgain, onRefresh, onRetry }) {
+export function Thread({ turns, pending, disabled, onOlder, onAskAgain, onRefresh, onRetry }) {
   const log = useRef(null)
+  const newest = turns.at(-1)
 
   // Show the newest question at the top, so its answer is read from the start.
   useEffect(() => {
     log.current.lastElementChild?.scrollIntoView({ block: 'start' })
-  }, [turns, pending])
+  }, [newest, pending])
 
   return (
     <div className="opsmind-thread" role="log" aria-label="Conversation" ref={log}>
+      {onOlder && <Button variant="secondary" size="sm" className="justify-self-center" disabled={disabled} onClick={() => { void onOlder() }}>Show older messages</Button>}
       {turns.map(turn => (
         <article key={turn.id} data-status={turn.status}>
           <Question file={turn.attachment}>{turn.question}</Question>
