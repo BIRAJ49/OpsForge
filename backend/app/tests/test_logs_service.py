@@ -101,3 +101,10 @@ def test_logs_of_one_service_and_severity(log_store, severity, line):
 
 def test_services_are_named_after_their_labels(log_store):
     assert logs_service.services("shop") == ["api", "shop", "worker-1"]
+
+
+@pytest.mark.parametrize("limit", [-1, 0, 2001])
+def test_the_number_of_lines_has_limits(client, admin_token, limit):
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    response = client.get("/api/logs", headers=headers, params={"limit": limit})
+    assert response.status_code == 422

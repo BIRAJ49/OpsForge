@@ -30,6 +30,8 @@ from app.services.namespace_service import (
 ARGO_GROUP = "argoproj.io"
 APPLICATION_NOT_FOUND = "Application not found"
 GITOPS_UNAVAILABLE = "GitOps unavailable"
+# Argo CD refused it, did not answer, or has not answered yet.
+UNREGISTERED = ("rejected", "not_confirmed", "requested")
 GITOPS_FAILURE = "GitOps operation failed"
 LOCAL_CLUSTER = "https://kubernetes.default.svc"
 SHA_PATTERN = re.compile(r"[a-f0-9]{40}")
@@ -432,11 +434,15 @@ def _get_application_from_kubernetes(name: str) -> dict | None:
         raise HTTPException(502, GITOPS_FAILURE) from exc
 
 
-def _registered_ids(db: Session, project_ids: list[int] | Select) -> set[int]:
+def _registered_ids(
+    db: Session,
+    project_ids: list[int] | Select,
+    refused: tuple[str, ...] = UNREGISTERED,
+) -> set[int]:
     registrations = select(GitOpsOperation.project_id).where(
         GitOpsOperation.project_id.in_(project_ids),
         GitOpsOperation.kind == "registration",
-        GitOpsOperation.status != "rejected",
+        GitOpsOperation.status.not_in(refused),
     )
     return set(db.scalars(registrations.distinct()))
 
@@ -466,7 +472,8 @@ def runs_here(db: Session, project: Project) -> bool:
 
 def require_unregistered(db: Session, project: Project) -> None:
     """Without its project, nobody could manage or stop a running application."""
-    if not _registered_ids(db, [project.id]):
+    # A registration that was not confirmed may have arrived all the same.
+    if not _registered_ids(db, [project.id], refused=("rejected",)):
         return
     release_connection(db)
     try:

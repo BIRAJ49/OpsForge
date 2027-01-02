@@ -92,7 +92,8 @@ def test_qwen_auth_budget_and_citations(monkeypatch):
     assert (
         inference.get_answer("Diagnose", [long_reference, operational], history) is None
     )
-    assert inference.get_answer("x" * 1025, [], []) is None
+    with pytest.raises(inference.QuestionTooLong):
+        inference.get_answer("x" * 1025, [], [])
     assert len(requests) == 2
 
 

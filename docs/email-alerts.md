@@ -20,12 +20,12 @@ OpsForge looks at the apps every minute.
 | Email | When |
 | --- | --- |
 | `shop is down` | No pod has been ready for 3 minutes, or the app has no pods at all. |
-| `Part of shop is down` | Only for apps that this server deploys: a Deployment or StatefulSet has had no available pod for 3 minutes, and another one still has. |
+| `Part of shop is down` | A Deployment, StatefulSet or DaemonSet has had no ready pod for 3 minutes, and another one still has. So a database that runs does not hide that the app is down. |
 | `No reports from shop` | Reports came regularly for at least 10 minutes, and then none for about 7 minutes. The app, its server or only the reporter may have stopped. |
 | `shop works again` | Pods have been ready again for 3 minutes. Only sent after one of the other emails. |
 
-A restart or a new version usually takes less than 3 minutes, so it causes no email. An
-app with some ready pods still works and causes none either.
+A restart or a new version usually takes less than 3 minutes, so it causes no email. A
+part that has at least one ready pod still works and causes none either.
 
 To keep an app that keeps crashing from filling the inbox:
 
@@ -50,6 +50,12 @@ that this server cannot send email. The links in the emails use `FRONTEND_URL`.
 
 - OpsForge cannot send an email while its own server is off. Use an uptime check outside
   of that server for OpsForge itself.
+- A reporter counts the parts of an app but sends no names, so its email does not say
+  which part is down. It only knows parts that have pods: a Deployment whose pods cannot
+  be created at all is missing in the count.
+- A reporter that was installed before it counted parts sends only numbers of pods. Then
+  one ready pod is enough for the app to count as working. Run the command from the
+  Monitoring page again to replace the reporter.
 - Reports are self-reported numbers. The emails record no incident and restart nothing.
 - An app with ready pods can still answer with errors. These emails do not notice that.
 

@@ -54,11 +54,9 @@ def logs(
     project_id: int | None = None,
     service: ResourceName | None = None,
     severity: ResourceName | None = None,
-    start_time: ResourceName | None = None,
-    end_time: ResourceName | None = None,
     search: SearchText | None = None,
     namespace: ResourceName | None = None,
-    limit: int = 500,
+    limit: int = Query(default=500, ge=1, le=logs_service.MOST_ROWS),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):

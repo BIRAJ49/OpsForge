@@ -6,7 +6,7 @@ import ExternalProjectHistory from '../src/components/monitoring/ExternalProject
 import ExternalProjectTelemetry from '../src/components/monitoring/ExternalProjectTelemetry'
 import { api } from '../src/services/api'
 import { trendSeries } from '../src/utils/externalMetricHistory'
-import { response, setUpPage, unreachable } from './page'
+import { response, setUpPage, stubStorage, unreachable } from './page'
 
 const base = '/monitoring/projects/7'
 const receivedAt = '2026-12-25T09:00:00Z'
@@ -26,6 +26,7 @@ describe('a reporter outside OpsForge', () => {
       return response(state)
     })
     vi.stubGlobal('confirm', vi.fn(() => true))
+    stubStorage()
   })
   const values = (label) => page.texts(`[aria-label="${label}"] .dashboard-metric-value`)
 
@@ -67,7 +68,7 @@ describe('a reporter outside OpsForge', () => {
 
     it('gives the command that installs the reporter, and the one that removes it', async () => {
       vi.spyOn(api.defaults, 'baseURL', 'get').mockReturnValue('https://opsforge.example/api')
-      vi.spyOn(api, 'post').mockImplementation(async () => { states.connection = { mode: 'awaiting_data', namespace: 'shop-dev' }; return response({ token: 'example' }) })
+      vi.spyOn(api, 'post').mockImplementation(async () => { states.connection = { mode: 'awaiting_data', namespace: 'shop-dev' }; return response({ token: 'example-token' }) })
       vi.spyOn(api, 'delete').mockImplementation(async () => { states.connection = { mode: 'not_connected', namespace: 'shop-dev' }; return response({}) })
       states.connection = { mode: 'not_connected', namespace: 'shop-dev' }
       await open()
@@ -75,19 +76,42 @@ describe('a reporter outside OpsForge', () => {
       const namespace = () => page.find('input')
       expect(namespace().value).toBe('shop-dev')
       await page.type(namespace(), 'my-shop ')
-      expect(page.find('pre').textContent.split('\n')).toEqual([
-        'kubectl -n my-shop create secret generic opsforge-reporter --from-literal=token=example --from-literal=url=https://opsforge.example/api/monitoring/external/7/snapshots --dry-run=client -o yaml | kubectl apply -f -',
-        'kubectl apply -f https://opsforge.example/api/monitoring/reporter/my-shop.yaml',
+      const command = page.find('pre').textContent
+      expect(command.split('\n').slice(0, 2)).toEqual([
+        "(printf 'Token: '; read -rs token; echo",
+        'kubectl apply -f - <<YAML && kubectl apply -f https://opsforge.example/api/monitoring/reporter/my-shop.yaml',
       ])
+      expect(command).toContain('  namespace: my-shop\nstringData:\n  token: "$token"\n  url: https://opsforge.example/api/monitoring/external/7/snapshots\n')
+      // The command asks for it, so that it does not stay in the history of the terminal.
+      expect(command).not.toContain('example-token')
+      expect(page.find('[aria-label="Reporter token"]').textContent).toBe('example-token')
       expect(page.control('Read what it installs').getAttribute('href')).toBe('https://opsforge.example/api/monitoring/reporter/my-shop.yaml')
       await page.type(namespace(), 'My shop; ls')
       expect(page.find('pre')).toBeNull()
       expect(page.text()).toContain('Small letters, digits and hyphens')
       await page.press('Disconnect reporter')
-      expect(page.find('pre').textContent).toBe('kubectl -n shop-dev delete deployment,configmap,secret,rolebinding,role,serviceaccount opsforge-reporter')
+      expect(page.find('pre').textContent).toBe('kubectl -n my-shop delete deployment,configmap,secret,rolebinding,role,serviceaccount opsforge-reporter')
       await page.press('Done')
       expect(page.find('pre')).toBeNull()
       expect(page.control('Connect your cluster')).toBeDefined()
+    })
+
+    it('suggests the namespace of the project when the one in the cluster is not known', async () => {
+      vi.spyOn(api, 'delete').mockResolvedValue(response({}))
+      states.connection = { mode: 'awaiting_data', namespace: 'shop-dev' }
+      await open()
+      await page.press('Disconnect reporter')
+      expect(page.find('input').value).toBe('shop-dev')
+    })
+
+    it.each([
+      [{ workload_count: 3, ready_workloads: 1 }, ['2 of 3 parts without a ready pod']],
+      [{ workload_count: 2, ready_workloads: 2 }, []],
+      [{}, []],
+    ])('says how many parts of the app do not run (%o)', async (parts, texts) => {
+      states.connection = { mode: 'live', snapshot: { ...report, ...parts } }
+      await open()
+      expect(page.texts('[aria-label="Reported workload"] .dashboard-metric-detail')).toEqual(texts)
     })
 
     it('shows the reported numbers, with a dash where one is missing', async () => {

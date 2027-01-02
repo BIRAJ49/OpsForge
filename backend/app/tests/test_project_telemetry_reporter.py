@@ -57,6 +57,8 @@ def test_collect_real_counts_and_quantities(monkeypatch):
     assert reporter.collect("cluster", "checkout") == {
         "pod_count": 2,
         "ready_pods": 1,
+        "workload_count": 2,
+        "ready_workloads": 1,
         "container_restarts": 4,
         "cpu_cores": 0.35,
         "memory_mib": 178.0,

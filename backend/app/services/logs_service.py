@@ -9,6 +9,7 @@ from app.core.logging import log_failure
 from app.core.telemetry import public_telemetry
 
 
+MOST_ROWS = 2000
 UNAVAILABLE = {"mode": "unavailable", "rows": [], "error": "LOGS_UNAVAILABLE"}
 # A line has the first severity that one of its words stands for.
 SEVERITY_WORDS = {
@@ -115,7 +116,7 @@ def _loki_query(
             "query": _build_query(namespace, search, service, severity),
             "start": int((now - timedelta(hours=1)).timestamp() * 1_000_000_000),
             "end": int(now.timestamp() * 1_000_000_000),
-            "limit": min(max(limit, 1), 2000),
+            "limit": limit,
             "direction": "BACKWARD",
         },
         timeout=settings.LOKI_QUERY_TIMEOUT_SECONDS,

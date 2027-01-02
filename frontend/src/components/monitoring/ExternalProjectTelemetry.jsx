@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
+import { counted } from '../../utils/format'
 import { Button, ButtonLink } from '../ui/Button'
 import { Card, CardContent, CardHeader } from '../ui/Card'
 import { confirmAction } from '../ui/confirm'
@@ -32,11 +33,17 @@ const revocation = {
   danger: true,
 }
 
+/** A part is a Deployment or the like. An older reporter does not count them. */
+function brokenParts({ workload_count: parts, ready_workloads: ready }) {
+  const broken = parts - ready
+  return broken > 0 ? `${broken} of ${counted(parts, 'part')} without a ready pod` : undefined
+}
+
 function ReportMetrics({ snapshot }) {
   return (
     <>
       <StatStrip label="Reported workload">
-        <DashboardMetric label="Ready pods" value={`${snapshot.ready_pods}/${snapshot.pod_count}`} />
+        <DashboardMetric label="Ready pods" value={`${snapshot.ready_pods}/${snapshot.pod_count}`} detail={brokenParts(snapshot)} />
         <DashboardMetric label="Container restarts" value={snapshot.container_restarts} />
         <DashboardMetric label="CPU usage" value={snapshot.cpu_cores} unit=" cores" />
         <DashboardMetric label="Memory usage" value={snapshot.memory_mib} unit=" MiB" />
@@ -106,7 +113,7 @@ export default function ExternalProjectTelemetry({ projectId, reload = 0, linked
           <p className="text-sm text-slate-400">OpsForge shows what the reporter sends. It does not verify the numbers, and it never restarts anything because of them.</p>
           {problem && <Notice tone="error">{problem}</Notice>}
           {command?.token && <InstallReporter {...command} projectId={projectId} onDismiss={() => setCommand(null)} />}
-          {command && !command.token && <RemoveReporter {...command} onDismiss={() => setCommand(null)} />}
+          {command && !command.token && <RemoveReporter {...command} projectId={projectId} onDismiss={() => setCommand(null)} />}
           {mode === 'not_connected' && (
             <div className="grid justify-items-start gap-3">
               <p className="text-sm text-slate-400">One command installs the reporter in your cluster. OpsForge itself gets no access to the cluster.</p>

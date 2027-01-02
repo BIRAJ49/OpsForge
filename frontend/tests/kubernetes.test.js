@@ -89,7 +89,7 @@ describe('Kubernetes page', () => {
   })
 
   it('shows an error instead of made-up pods and loads them on Retry', async () => {
-    serve({ '/kubernetes/hpa': unreachable() })
+    serve({ '/kubernetes/pods': unreachable() })
     await open()
     expect(page.find('[role="alert"]').textContent).toBe('The cluster could not be read. Check your connection, then try again.')
     expect(page.find('.workload-map')).toBeNull()
@@ -97,6 +97,13 @@ describe('Kubernetes page', () => {
     serve()
     await page.press('Retry')
     expect(page.find('[role="alert"]')).toBeNull()
+    expect(page.texts('.workload-tile')).toHaveLength(3)
+  })
+
+  it('shows the pods also when another list cannot be read', async () => {
+    serve({ '/kubernetes/hpa': unreachable() })
+    await open()
+    expect(numbers()).toEqual(['3', '0', '0', '0', '0', '—'])
     expect(page.texts('.workload-tile')).toHaveLength(3)
   })
 

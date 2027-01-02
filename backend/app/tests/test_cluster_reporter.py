@@ -5,6 +5,7 @@ import json
 import ssl
 import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import MagicMock, Mock
 from urllib.error import HTTPError, URLError
 
@@ -96,6 +97,8 @@ def test_it_counts_the_pods_of_the_app_but_not_itself(places, monkeypatch):
     assert reporter.observe("checkout") == {
         "pod_count": 1,
         "ready_pods": 1,
+        "workload_count": 1,
+        "ready_workloads": 1,
         "container_restarts": 3,
         "cpu_cores": 0.25,
         "memory_mib": 128.0,
@@ -114,6 +117,51 @@ def test_a_cluster_without_metrics_still_reports_its_pods(monkeypatch, failure):
     assert report["pod_count"] == 1
     assert report["cpu_cores"] is None
     assert report["memory_mib"] is None
+
+
+def owned(name, ready, kind, owner, **labels):
+    reference = {"kind": kind, "name": owner, "controller": True}
+    return pod(name, ready, 0, ownerReferences=[reference], labels=labels)
+
+
+def test_it_counts_the_parts_of_the_app_without_their_names(monkeypatch):
+    old, new = {"pod-template-hash": "5d8"}, {"pod-template-hash": "7f9"}
+    pods = [
+        owned("api-5d8-a", True, "ReplicaSet", "api-5d8", **old),
+        owned("api-7f9-b", False, "ReplicaSet", "api-7f9", **new),
+        owned(
+            "web-6c4-c", False, "ReplicaSet", "web-6c4", **{"pod-template-hash": "6c4"}
+        ),
+        owned("postgres-0", True, "StatefulSet", "postgres"),
+        owned("migrate-x", False, "Job", "migrate"),
+        pod("debug", False, 0),
+    ]
+    monkeypatch.setattr(reporter, "read_cluster", Mock(side_effect=[pods, []]))
+    report = reporter.observe("checkout")
+    assert (report["workload_count"], report["ready_workloads"]) == (4, 2)
+    assert "postgres" not in json.dumps(report)
+
+
+def test_a_pod_that_has_ended_changes_nothing(monkeypatch):
+    evicted = pod("api-old", False, 7)
+    evicted["status"]["phase"] = "Failed"
+    found = [[pod("api", True, 0), evicted], [metric("api", "250m", "128Mi")]]
+    monkeypatch.setattr(reporter, "read_cluster", Mock(side_effect=found))
+    report = reporter.observe("checkout")
+    assert (report["pod_count"], report["ready_pods"]) == (1, 1)
+    assert (report["cpu_cores"], report["memory_mib"]) == (0.25, 128.0)
+
+
+@pytest.mark.parametrize(("ready", "cpu"), [(False, 0.25), (True, None)])
+def test_only_a_ready_pod_has_to_be_measured(ready, cpu):
+    pods = [pod("api", True, 0), pod("worker", ready, 0)]
+    measured = reporter.usage(pods, [metric("api", "250m", "128Mi")], "checkout")
+    assert measured[0] == cpu
+
+
+def test_it_runs_the_same_python_as_the_server():
+    dockerfile = Path(__file__).parents[2] / "Dockerfile"
+    assert f"FROM {IMAGE}\n" in dockerfile.read_text()
 
 
 def test_the_cluster_is_asked_with_its_own_token_and_certificate(places, monkeypatch):

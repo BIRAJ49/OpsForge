@@ -40,6 +40,10 @@ SCALES = {
 }
 
 
+# Kubernetes keeps such pods for a while, for example evicted ones. Nothing runs in them.
+ENDED = ("Succeeded", "Failed")
+
+
 class NoRedirect(HTTPRedirectHandler):
     """A redirect must not carry a token to another place."""
 
@@ -61,7 +65,7 @@ def active_pods(pods, namespace):
         pod
         for pod in pods
         if not pod["metadata"].get("deletionTimestamp")
-        and pod.get("status", {}).get("phase") != "Succeeded"
+        and pod.get("status", {}).get("phase") not in ENDED
     ]
 
 
@@ -81,33 +85,56 @@ def restart_count(pod):
     )
 
 
+def workload(pod):
+    """What keeps a pod running, such as a Deployment. A job is no part of the running app."""
+    meta = pod["metadata"]
+    owner = next(
+        (item for item in meta.get("ownerReferences", []) if item.get("controller")),
+        {"kind": "Pod", "name": meta["name"]},
+    )
+    if owner["kind"] == "Job":
+        return None
+    # A new version of a Deployment has another ReplicaSet, named after its pods.
+    version = meta.get("labels", {}).get("pod-template-hash", "")
+    return owner["kind"], owner["name"].removesuffix(f"-{version}")
+
+
+def pod_usage(pod, metric):
+    """CPU and memory of one pod, or None while a container is not measured."""
+    containers = metric["containers"] if metric else []
+    expected = {container["name"] for container in pod["spec"]["containers"]}
+    if not expected or expected - {container["name"] for container in containers}:
+        return None
+    return [
+        sum(quantity(container["usage"][resource]) for container in containers)
+        for resource in ("cpu", "memory")
+    ]
+
+
 def usage(pods, metrics, namespace):
-    """Never represent incomplete usage observations as measured zero."""
-    names = {pod["metadata"]["name"]: pod for pod in pods}
-    if not names:
+    """Add up the measured pods. Without a ready one the sum would look like a drop."""
+    if not pods:
         return None, None
     if any(item["metadata"].get("namespace") != namespace for item in metrics):
         raise ValueError("Unexpected metrics namespace")
     by_name = {item["metadata"]["name"]: item for item in metrics}
-    if names.keys() - by_name.keys():
+    found = [
+        (pod, pod_usage(pod, by_name.get(pod["metadata"]["name"]))) for pod in pods
+    ]
+    measured = [used for _, used in found if used]
+    if not measured or any(is_ready(pod) for pod, used in found if not used):
         return None, None
-    cpu, memory = Decimal(0), Decimal(0)
-    for name, pod in names.items():
-        containers = by_name[name]["containers"]
-        expected = {container["name"] for container in pod["spec"]["containers"]}
-        reported = {container["name"] for container in containers}
-        if not expected or expected - reported:
-            return None, None
-        for container in containers:
-            cpu += quantity(container["usage"]["cpu"])
-            memory += quantity(container["usage"]["memory"])
+    cpu, memory = (sum(values) for values in zip(*measured))
     return float(round(cpu, 6)), float(round(memory / SCALES["Mi"], 3))
 
 
 def observation(pods, cpu, memory):
+    ready = [pod for pod in pods if is_ready(pod)]
     return {
         "pod_count": len(pods),
-        "ready_pods": sum(is_ready(pod) for pod in pods),
+        "ready_pods": len(ready),
+        "workload_count": len({workload(pod) for pod in pods} - {None}),
+        "ready_workloads": len({workload(pod) for pod in ready} - {None}),
         "container_restarts": sum(restart_count(pod) for pod in pods),
         "cpu_cores": cpu,
         "memory_mib": memory,
