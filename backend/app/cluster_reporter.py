@@ -89,14 +89,14 @@ def usage(pods, metrics, namespace):
     if any(item["metadata"].get("namespace") != namespace for item in metrics):
         raise ValueError("Unexpected metrics namespace")
     by_name = {item["metadata"]["name"]: item for item in metrics}
-    if not names.keys() <= by_name.keys():
+    if names.keys() - by_name.keys():
         return None, None
     cpu, memory = Decimal(0), Decimal(0)
     for name, pod in names.items():
         containers = by_name[name]["containers"]
         expected = {container["name"] for container in pod["spec"]["containers"]}
         reported = {container["name"] for container in containers}
-        if not expected or not expected <= reported:
+        if not expected or expected - reported:
             return None, None
         for container in containers:
             cpu += quantity(container["usage"]["cpu"])

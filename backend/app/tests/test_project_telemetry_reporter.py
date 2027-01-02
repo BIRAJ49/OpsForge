@@ -68,6 +68,7 @@ def test_collect_real_counts_and_quantities(monkeypatch):
     "metrics",
     [
         {"items": []},
+        {"items": [metric("other", "250m", "128Mi")]},
         {"items": [metric("api", "unrecognized", "128Mi")]},
         subprocess.TimeoutExpired("kubectl", 15),
     ],
