@@ -17,7 +17,7 @@ _BEARER = re.compile(r"(?i)\b(?:Bearer|Basic)\s+[^\s,;\"']+")
 _JWT = re.compile(r"(?<![\w-])(?>[\w-]*?\beyJ[\w-]+)\.[\w-]+\.[\w-]+\b", re.ASCII)
 _PEM_START = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 _PEM_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
-# The password in `mysql -psecret` and in `curl -u name:secret`.
+# A password right behind the option -p, and one behind the user name of curl.
 _MYSQL_PASSWORD = re.compile(
     r"(\b(?:mysql|mysqldump|mariadb)\b[^\n|;&]{0,200}?\s-p)(?!\d+:\d)\S+"
 )
