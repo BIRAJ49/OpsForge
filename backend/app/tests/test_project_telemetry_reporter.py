@@ -7,6 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from app import cluster_reporter
+
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts/report-project-telemetry.py"
 SPEC = importlib.util.spec_from_file_location("telemetry_reporter", SCRIPT)
 assert SPEC and SPEC.loader
@@ -66,6 +68,7 @@ def test_collect_real_counts_and_quantities(monkeypatch):
     "metrics",
     [
         {"items": []},
+        {"items": [metric("other", "250m", "128Mi")]},
         {"items": [metric("api", "unrecognized", "128Mi")]},
         subprocess.TimeoutExpired("kubectl", 15),
     ],
@@ -137,7 +140,7 @@ def test_send_posts_only_numeric_snapshot_with_bearer(monkeypatch):
 
     opener = MagicMock()
     opener.open.return_value.__enter__.return_value.status = 200
-    monkeypatch.setattr(reporter, "build_opener", Mock(return_value=opener))
+    monkeypatch.setattr(cluster_reporter, "build_opener", Mock(return_value=opener))
     url = reporter.endpoint("https://example.com/api", 1)
     body = {
         "pod_count": 1,
@@ -151,6 +154,8 @@ def test_send_posts_only_numeric_snapshot_with_bearer(monkeypatch):
     assert request.full_url == url
     assert request.method == "POST"
     assert request.get_header("Authorization") == "Bearer example-token"
+    # Cloudflare answers the name that Python gives itself with 403.
+    assert request.get_header("User-agent") == "opsforge-reporter"
     assert loads(request.data) == body
     assert opener.open.call_args.kwargs["timeout"] == 10
 

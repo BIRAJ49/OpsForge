@@ -3,12 +3,12 @@ import { api, apiErrorMessage, unwrap } from '../../services/api'
 import { Button, ButtonLink } from '../ui/Button'
 import { Card, CardContent, CardHeader } from '../ui/Card'
 import { confirmAction } from '../ui/confirm'
-import { CopyButton } from '../ui/CopyButton'
 import { DashboardMetric, StatStrip } from '../ui/DashboardPanels'
 import { Notice } from '../ui/Notice'
 import { Time } from '../ui/Time'
 import ExternalProjectAlerts from './ExternalProjectAlerts'
 import ExternalProjectHistory from './ExternalProjectHistory'
+import { InstallReporter, RemoveReporter } from './ReporterCommand'
 import { usePollingSnapshot } from './usePollingSnapshot'
 
 const stateLabels = {
@@ -51,37 +51,23 @@ function ReportMetrics({ snapshot }) {
   )
 }
 
-function Credential({ token, projectId, onDismiss }) {
-  const [problem, setProblem] = useState('')
-  return (
-    <div className="grid gap-3 rounded-md border border-slate-700 p-4">
-      <p className="text-sm text-amber-200">Copy this token now and keep it safe. It is not shown again.</p>
-      <code aria-label="Reporter token" className="block break-all text-sm">{token}</code>
-      <p className="text-sm text-slate-400">The reporter sends its JSON to <code>/api/monitoring/external/{projectId}/<wbr />snapshots</code> with this token as the bearer token.</p>
-      {problem && <Notice tone="warning">{problem}</Notice>}
-      <div className="flex flex-wrap gap-2">
-        <CopyButton text={token} done="Token copied" onProblem={setProblem}>Copy token</CopyButton>
-        <Button variant="secondary" onClick={onDismiss}>Hide token</Button>
-      </div>
-    </div>
-  )
-}
-
 /** Numbers from a cluster outside OpsForge. `linked` adds the link to its logs, which admins cannot open. */
 export default function ExternalProjectTelemetry({ projectId, reload = 0, linked = true }) {
   const path = `/monitoring/projects/${projectId}/external-connection`
   const [revision, setRevision] = useState(0)
   const [connection, setConnection] = usePollingSnapshot(path, `${revision}:${reload}`)
-  const [token, setToken] = useState('')
+  // The command for the cluster: with a new token to install, or without one to remove.
+  const [command, setCommand] = useState(null)
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const mode = connection?.mode || 'loading'
   const connected = ['awaiting_data', 'live', 'stale'].includes(mode)
+  const namespace = connection?.namespace || ''
 
   async function change(run, question) {
     if (question && !await confirmAction(question)) return
     setBusy(true)
-    setToken('')
+    setCommand(null)
     setProblem('')
     try {
       await run()
@@ -94,13 +80,15 @@ export default function ExternalProjectTelemetry({ projectId, reload = 0, linked
   }
 
   async function connect() {
-    setToken(unwrap(await api.post(path)).token)
-    setConnection({ mode: 'awaiting_data' })
+    const { token } = unwrap(await api.post(path))
+    setCommand({ token, namespace })
+    setConnection({ mode: 'awaiting_data', namespace })
   }
 
   async function disconnect() {
     await api.delete(path)
-    setConnection({ mode: 'not_connected' })
+    setCommand({ namespace })
+    setConnection({ mode: 'not_connected', namespace })
   }
 
   return (
@@ -117,8 +105,14 @@ export default function ExternalProjectTelemetry({ projectId, reload = 0, linked
           {connection?.received_at && <p className="text-sm text-slate-400">Last report <Time value={connection.received_at} />.</p>}
           <p className="text-sm text-slate-400">OpsForge shows what the reporter sends. It does not verify the numbers, and it never restarts anything because of them.</p>
           {problem && <Notice tone="error">{problem}</Notice>}
-          {token && <Credential token={token} projectId={projectId} onDismiss={() => setToken('')} />}
-          {mode === 'not_connected' && <div><Button variant="secondary" loading={busy} onClick={() => change(connect)}>Connect external reporter</Button></div>}
+          {command?.token && <InstallReporter {...command} projectId={projectId} onDismiss={() => setCommand(null)} />}
+          {command && !command.token && <RemoveReporter {...command} onDismiss={() => setCommand(null)} />}
+          {mode === 'not_connected' && (
+            <div className="grid justify-items-start gap-3">
+              <p className="text-sm text-slate-400">One command installs the reporter in your cluster. OpsForge itself gets no access to the cluster.</p>
+              <Button loading={busy} onClick={() => change(connect)}>Connect your cluster</Button>
+            </div>
+          )}
           {connected && (
             <div className="flex flex-wrap gap-2">
               {linked && <ButtonLink variant="secondary" to={`/app/logs/external/${projectId}`}>External logs</ButtonLink>}

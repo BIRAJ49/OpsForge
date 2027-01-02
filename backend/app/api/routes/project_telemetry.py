@@ -1,6 +1,8 @@
 """Owner-managed, write-only external telemetry connection credentials."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -14,6 +16,7 @@ from app.schemas.project_telemetry import ExternalTelemetry
 from app.services import external_project_logs_service as logs_service
 from app.services import project_telemetry_connection_service as service
 from app.services.audit_service import record_audit
+from app.services.reporter_manifest_service import reporter_manifest
 
 router = APIRouter(prefix="/monitoring", tags=["project telemetry"])
 CONNECTION_PATH = "/projects/{project_id}/external-connection"
@@ -49,6 +52,16 @@ def _no_store(message, data=None):
     response = success_response(message, data)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@router.get("/reporter/{namespace}.yaml")
+def cluster_reporter(
+    namespace: Annotated[
+        str, Path(max_length=63, pattern=r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+    ],
+) -> Response:
+    """What `kubectl apply` installs. It holds no secret, so everybody can read it first."""
+    return Response(reporter_manifest(namespace), media_type="text/plain")
 
 
 @router.get(CONNECTION_PATH, responses=OWNER_ERRORS)
