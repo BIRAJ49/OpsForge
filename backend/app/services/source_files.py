@@ -9,7 +9,7 @@ LONGEST_LINE = 400
 FOLDER = re.compile(r"[\w@.-]+(?:/[\w@.-]+)*", re.ASCII)
 # Python reads JSON with one call inside the other, and the stack of a thread is small.
 DEEPEST_JSON = 100
-JSON_PIECE = re.compile(r'"(?:[^"\\]|\\.)*+(?:"|\\?\Z)|[\[\]{}]', re.DOTALL)
+JSON_PIECE = re.compile(r'"(?:[^"\\]|\\.)*+(?:"|(?:\\?\Z))|[\[\]{}]', re.DOTALL)
 SURROGATE = re.compile(r"\\u[dD][89a-fA-F]")
 # Python keeps every beginning of such a key, so one long key fills the memory.
 TOML_NAME = r"""(?:[\w-]++|"(?:[^"\\\n]|\\.)*+"|'[^'\n]*+')"""
