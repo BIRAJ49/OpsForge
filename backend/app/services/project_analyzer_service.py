@@ -6,12 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.models.project_analysis import AnalysisFileSummary, ProjectAnalysis
 from app.services.ai_service import suggest_project_profile
+from app.services.backend_choice_service import Detection, detect_apps
 from app.services.devops_recommendation_service import build_recommendations
 from app.services.secret_scanner_service import masked_env_vars, scan_text_for_secrets
 from app.services.stack_detector_service import (
     is_ignored_path,
     safe_read_text,
-    detect_project,
 )
 
 
@@ -56,6 +56,8 @@ PLATFORM_ENV_VARS = {"PORT", "NODE_ENV"}
 FRONTEND_RUNTIME_KEYS = (
     "server_env",
     "install_with_source",
+    "workspace",
+    "workspace_builds",
     "system_packages",
     "port_default",
     "build_env_given",
@@ -73,9 +75,21 @@ BACKEND_RUNTIME_KEYS = (
     "go_version",
     "build_command",
     "install_with_source",
+    "workspace",
+    "workspace_builds",
     "system_packages",
     "port_default",
     "asset_folders",
+)
+
+
+# What changes in the setup when somebody uses another backend of the repository.
+BACKEND_SETUP_KEYS = (
+    "backend",
+    "databases",
+    "cache",
+    "environment_variables",
+    "notes",
 )
 
 
@@ -89,28 +103,50 @@ class Findings:
 
 def read_code(root: Path) -> Findings:
     """Takes a while and may ask the AI, so it does without the database."""
-    detection = detect_project(root)
-    env_vars: dict[str, str] = {}
+    detections = detect_apps(root)
+    detection = detections[0].found
+    env_files: dict[Path, dict[str, str]] = {}
     warnings: list[str] = []
     summaries: list[AnalysisFileSummary] = []
     for path in root.rglob("*"):
-        _scan_file(root, path, env_vars, warnings, summaries)
+        _scan_file(root, path, env_files, warnings, summaries)
 
-    detection["detected_env_vars"] = env_vars
+    detection["detected_env_vars"] = {
+        name: value for env in env_files.values() for name, value in env.items()
+    }
     detection["security_warnings"] = sorted(set(warnings))
     detection["important_files"] = [
         {"path": item.file_path, "type": item.file_type, "language": item.language}
         for item in summaries[:30]
     ]
-    profile = build_project_profile(detection)
+    profiles = [_profile_of(item, env_files) for item in detections]
+    profile = profiles[0]
     ai_diagnostics: dict = {}
     ai_profile = suggest_project_profile(detection, profile, ai_diagnostics)
     detection["project_profile"] = _only_with_template(
         ai_profile or {**profile, "ai_assisted": False}, detection["without_template"]
     )
     detection["project_profile_ai"] = ai_diagnostics
+    if len(profiles) > 1:
+        detection["backends"] = [
+            {key: item[key] for key in BACKEND_SETUP_KEYS}
+            for item in (detection["project_profile"], *profiles[1:])
+        ]
+        stacks = [name for item in detections for name in item.found["detected_stack"]]
+        detection["detected_stack"] = list(dict.fromkeys(stacks))
     recs = build_recommendations(detection)
     return Findings({**detection, **recs}, summaries)
+
+
+def _profile_of(detection: Detection, env_files: dict[Path, dict[str, str]]) -> dict:
+    """The setup with one backend, without the variables in the files of another one."""
+    names = {
+        name: value
+        for path, values in env_files.items()
+        if path not in detection.left_out
+        for name, value in values.items()
+    }
+    return build_project_profile({**detection.found, "detected_env_vars": names})
 
 
 def save_analysis(
@@ -142,7 +178,7 @@ def _only_with_template(profile: dict, without_template: dict[str, str]) -> dict
 def _scan_file(
     root: Path,
     path: Path,
-    env_vars: dict[str, str],
+    env_files: dict[Path, dict[str, str]],
     warnings: list[str],
     summaries: list[AnalysisFileSummary],
 ) -> None:
@@ -159,8 +195,7 @@ def _scan_file(
     warnings.extend(found)
     name = path.name.lower()
     if name.startswith(".env") or name.endswith(".env"):
-        env, env_warnings = masked_env_vars(text, rel)
-        env_vars.update(env)
+        env_files[path], env_warnings = masked_env_vars(text, rel)
         warnings.extend(env_warnings)
     if path.name in IMPORTANT_NAMES or rel.startswith(IMPORTANT_PREFIXES):
         summaries.append(

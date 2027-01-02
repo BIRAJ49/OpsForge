@@ -109,31 +109,31 @@ def generate_from_analysis(
 ) -> list[GeneratedFile]:
     options = {"generate_github_actions": False, **(options or {})}
     require_template(analysis, options)
-    staying = _staying_files(project, analysis, options, github_username)
+    others = _other_paths(project, analysis, options, github_username)
+    staying = [file for file in project.generated_files if file.file_path in others]
     name_owner(project, staying, project.github_repo_url, github_username)
     options["stored_files"] = _content_to_match(project, staying)
     specs = build_analysis_files(project, analysis, options, github_username)
     release_connection(db)
     specs = _ai_refine_specs(project, analysis, specs)
-    return replace_files(db, project, specs, [file.file_path for file in staying])
+    return replace_files(db, project, specs, others)
 
 
-def _staying_files(
+def _other_paths(
     project: Project,
     analysis: ProjectAnalysis,
     options: dict,
     github_username: str | None,
-) -> list[GeneratedFile]:
-    """The files from before that nobody chose now, unless the setup has no place for them."""
+) -> set[str]:
+    """Where files stay that nobody chose now. The setup has no place for any others."""
     if not options.get("keep_other_files"):
-        return []
+        return set()
     setup = {"project_profile": options.get("project_profile")}
-    others = {
+    return {
         spec["file_path"]
         for spec in build_analysis_files(project, analysis, setup, github_username)
         if not _selected(spec, options)
     }
-    return [file for file in project.generated_files if file.file_path in others]
 
 
 def _content_to_match(project: Project, staying: list[GeneratedFile]) -> dict[str, str]:
@@ -215,11 +215,35 @@ class _Component:
         return FRONTEND_SERVICE_PORT if self.role == "frontend" else self.port
 
     @property
+    def workspace(self) -> str | None:
+        """The folder from which several packages are installed together, this one included."""
+        folder = self.profile.get("workspace")
+        if not folder or not (self.is_static or self.is_node_server):
+            return None
+        return folder if _is_inside(self.root, folder) else None
+
+    @property
+    def context(self) -> str:
+        """The folder whose files are available while the image is built."""
+        return self.workspace or self.root
+
+    @property
+    def work_folder(self) -> str:
+        """Where the app is in the image."""
+        if self.workspace is None:
+            return "/app"
+        return f"/app/{PurePosixPath(self.root).relative_to(self.workspace)}"
+
+    @property
     def compose_context(self) -> str:
-        return "." if self.root == "." else f"./{self.root}"
+        return "." if self.context == "." else f"./{self.context}"
 
     def running_as(self, user_id: int, port: int) -> "_Component":
         return replace(self, user_id=user_id, port=port)
+
+
+def _is_inside(folder: str, outer: str) -> bool:
+    return folder != outer and PurePosixPath(folder).is_relative_to(outer)
 
 
 @dataclass
@@ -375,8 +399,8 @@ def _plan(
     profile = _profile(analysis, options)
     backend_profile = profile.get("backend") or {}
     owner = _registry_owner(project, github_username)
-    databases = set(profile.get("databases") or analysis.detected_databases or [])
-    cache = set(profile.get("cache") or analysis.detected_cache or [])
+    databases = _services(profile.get("databases"), analysis.detected_databases)
+    cache = _services(profile.get("cache"), analysis.detected_cache)
     postgres = POSTGRES in databases
     redis = "Redis" in cache
     backend, frontend = _components(analysis, profile, options, owner, app)
@@ -423,6 +447,11 @@ def _plan(
     )
 
 
+def _services(chosen: list[str] | None, detected: list[str] | None) -> set[str]:
+    """An empty list in the setup means none. Only a setup without a list knows nothing."""
+    return set((detected or []) if chosen is None else chosen)
+
+
 def _components(
     analysis: ProjectAnalysis, profile: dict, options: dict, owner: str, app: str
 ) -> tuple[_Component | None, _Component | None]:
@@ -441,7 +470,7 @@ def _components(
         backend = _backend_component(
             analysis, backend_profile, backend_root, owner, app
         )
-        guessed = backend.port == _detected_port(analysis)
+        guessed = backend.port in _detected_ports(analysis, backend_root)
         backend = _fit_image(backend, options, known, keep_port=not guessed)
     if not enabled["frontend"]:
         return backend, None
@@ -491,6 +520,17 @@ def _is_in_compose(name: str, options: dict) -> bool:
 
 def _detected_port(analysis: ProjectAnalysis) -> int:
     return int((analysis.detected_ports or {}).get("backend") or 8000)
+
+
+def _detected_ports(analysis: ProjectAnalysis, folder: str) -> set[int]:
+    """With several backends, each of them was found with a port of its own."""
+    choices = (analysis.analysis_json or {}).get("backends") or []
+    found = {
+        choice["backend"]["port"]
+        for choice in choices
+        if choice["backend"]["root"] == folder
+    }
+    return found or {_detected_port(analysis)}
 
 
 def _next_start_command(profile: dict) -> str:
@@ -934,7 +974,9 @@ def _node_dockerfile(component: _Component) -> str:
         lines += ["RUN chown node:node /app", "USER node"]
         copy = "COPY --chown=node:node"
     package_files = _node_package_files(manager, profile.get("lockfile"))
-    if profile.get("install_with_source"):
+    if component.workspace:
+        lines += [f"{copy} . .", install, *_workspace_lines(component)]
+    elif profile.get("install_with_source"):
         lines += [f"{copy} . .", install]
     else:
         lines += [f"{copy} {package_files} ./", install, f"{copy} . ."]
@@ -947,6 +989,13 @@ def _node_dockerfile(component: _Component) -> str:
         f"CMD {_shell_command(component.start_command)}",
     ]
     return "\n".join(lines) + "\n"
+
+
+def _workspace_lines(component: _Component) -> list[str]:
+    """Build the packages that the app needs, and go on in the folder of the app."""
+    folders = component.profile.get("workspace_builds") or []
+    builds = [f"RUN cd {folder} && {NPM_BUILD}" for folder in folders]
+    return [*builds, f"WORKDIR {component.work_folder}"]
 
 
 def _shell_command(command: str) -> str:
@@ -989,17 +1038,20 @@ def _frontend_dockerfile(component: _Component) -> str:
     lines = ["FROM node:22-alpine AS build", WORK_FOLDER]
     if manager in {"pnpm", "yarn"}:
         lines.append(ENABLE_COREPACK)
-    lines += [
-        f"COPY {_node_package_files(manager, lockfile)} ./",
-        f"RUN {install}",
-        "COPY . .",
-    ]
+    if component.workspace:
+        lines += ["COPY . .", f"RUN {install}", *_workspace_lines(component)]
+    else:
+        lines += [
+            f"COPY {_node_package_files(manager, lockfile)} ./",
+            f"RUN {install}",
+            "COPY . .",
+        ]
     lines += [f"ARG {name}" for name in component.build_args]
     lines += [
         f"RUN {profile.get('build_command') or NPM_BUILD}",
         "",
         f"FROM {server}:1.27-alpine",
-        f"COPY --from=build /app/{profile.get('output_dir') or 'dist'} /usr/share/nginx/html",
+        f"COPY --from=build {component.work_folder}/{profile.get('output_dir') or 'dist'} /usr/share/nginx/html",
         *_nginx_rules(component),
         *user,
         f"EXPOSE {component.port}",
@@ -1156,7 +1208,10 @@ def _python_dockerfile(component: _Component, manager: str) -> str:
 
 def _dockerignores(plan: _Plan) -> dict[str, str]:
     ignores: dict[str, list[str]] = {}
-    if plan.backend:
+    backend, frontend = plan.backend, plan.frontend
+    if backend:
+        # In a workspace, every package has such files in a folder of its own.
+        every = "**/" if backend.workspace else ""
         backend_ignore = [
             ".git",
             ".github",
@@ -1165,9 +1220,9 @@ def _dockerignores(plan: _Plan) -> dict[str, str]:
             ".venv",
             "venv",
             "**/node_modules",
-            ".env",
-            ".env.*",
-            "!.env.example",
+            f"{every}.env",
+            f"{every}.env.*",
+            f"!{every}.env.example",
             "**/*.sqlite3",
             "**/*.db",
             "k8s",
@@ -1175,38 +1230,45 @@ def _dockerignores(plan: _Plan) -> dict[str, str]:
             "terraform",
             "argocd",
         ]
-        frontend = plan.frontend
-        if frontend and frontend.root != plan.backend.root:
-            nested = PurePosixPath(frontend.root)
-            if plan.backend.root == "." or nested.is_relative_to(plan.backend.root):
-                relative = (
-                    nested
-                    if plan.backend.root == "."
-                    else nested.relative_to(plan.backend.root)
-                )
-                backend_ignore.append(relative.as_posix())
-        ignores[plan.backend.root] = backend_ignore
-    if plan.frontend and plan.frontend.root not in ignores:
-        ignores[plan.frontend.root] = [
-            ".git",
-            "node_modules",
-            "dist",
-            "build",
-            ".env.local",
-            ".env.*.local",
-        ]
+        if frontend and frontend.workspace == backend.context:
+            backend_ignore += _page_settings(frontend)
+        elif frontend and _is_inside(frontend.root, backend.context):
+            nested = PurePosixPath(frontend.root).relative_to(backend.context)
+            backend_ignore.append(nested.as_posix())
+        ignores[backend.context] = backend_ignore
+    if frontend and frontend.context not in ignores:
+        ignores[frontend.context] = _frontend_ignore(frontend)
     return {root: "\n".join(lines) + "\n" for root, lines in ignores.items()}
+
+
+def _frontend_ignore(frontend: _Component) -> list[str]:
+    if frontend.workspace:
+        folders = [".git", "**/node_modules", "dist", "build"]
+        return [*folders, "**/.env", "**/.env.*", *_page_settings(frontend)]
+    return [".git", "node_modules", "dist", "build", ".env.local", ".env.*.local"]
+
+
+def _page_settings(frontend: _Component) -> list[str]:
+    """Of all settings in a workspace, the build of the page only reads its own."""
+    folder = PurePosixPath(frontend.root).relative_to(frontend.context)
+    return [
+        f"!{folder}/.env",
+        f"!{folder}/.env.*",
+        f"{folder}/.env.local",
+        f"{folder}/.env.*.local",
+    ]
 
 
 # --- Compose and environment ------------------------------------------------
 
 
 def _compose_build(component: _Component) -> str | dict:
-    if component.dockerfile_name == "Dockerfile" and not component.build_args:
+    path = PurePosixPath(component.dockerfile_path).relative_to(component.context)
+    if str(path) == "Dockerfile" and not component.build_args:
         return component.compose_context
     build: dict = {"context": component.compose_context}
-    if component.dockerfile_name != "Dockerfile":
-        build["dockerfile"] = component.dockerfile_name
+    if str(path) != "Dockerfile":
+        build["dockerfile"] = str(path)
     if component.build_args:
         build["args"] = dict(component.build_args)
     return build
@@ -1404,7 +1466,7 @@ def _workflow(plan: _Plan) -> str:
             f"      - name: Build and push {component.role} image",
             "        uses: docker/build-push-action@v6",
             STEP_WITH,
-            f"          context: {component.root}",
+            f"          context: {component.context}",
             f"          file: {component.dockerfile_path}",
             "          push: ${{ github.event_name != 'pull_request' }}",
             "          tags: |",

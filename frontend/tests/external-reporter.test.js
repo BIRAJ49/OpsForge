@@ -38,17 +38,20 @@ describe('a reporter outside OpsForge', () => {
       const post = vi.spyOn(api, 'post').mockImplementation(async () => { states.connection = { mode: 'awaiting_data' }; return response({ token }) })
       const remove = vi.spyOn(api, 'delete').mockImplementation(async () => { states.connection = { mode: 'not_connected' }; return response({}) })
       await open()
-      await page.press('Connect external reporter')
+      await page.press('Connect your cluster')
       expect(confirm).not.toHaveBeenCalled()
       expect(post).toHaveBeenCalledWith(`${base}/external-connection`)
       expect(page.text()).toContain('Waiting for the first report')
       expect(page.find('[aria-label="Reporter token"]').textContent).toBe(token)
+      // This test runs at an address that no cluster can report to.
+      expect(page.text()).toContain('A cluster can only report to an address that starts with https.')
+      expect(page.find('pre')).toBeNull()
       await page.press('Copy token')
       expect(page.text()).toContain('did not allow copying')
       await page.press('Copy token')
       expect(writeText).toHaveBeenLastCalledWith(token)
       expect(page.control('Token copied')).toBeDefined()
-      await page.press('Hide token')
+      await page.press('Hide command')
       expect(page.text()).not.toContain(token)
       vi.mocked(confirm).mockReturnValueOnce(false)
       await page.press('Create new token')
@@ -60,6 +63,31 @@ describe('a reporter outside OpsForge', () => {
       expect(remove).toHaveBeenCalledWith(`${base}/external-connection`)
       expect(page.text()).toContain('Not connected')
       expect(page.text()).not.toContain(token)
+    })
+
+    it('gives the command that installs the reporter, and the one that removes it', async () => {
+      vi.spyOn(api.defaults, 'baseURL', 'get').mockReturnValue('https://opsforge.example/api')
+      vi.spyOn(api, 'post').mockImplementation(async () => { states.connection = { mode: 'awaiting_data', namespace: 'shop-dev' }; return response({ token: 'example' }) })
+      vi.spyOn(api, 'delete').mockImplementation(async () => { states.connection = { mode: 'not_connected', namespace: 'shop-dev' }; return response({}) })
+      states.connection = { mode: 'not_connected', namespace: 'shop-dev' }
+      await open()
+      await page.press('Connect your cluster')
+      const namespace = () => page.find('input')
+      expect(namespace().value).toBe('shop-dev')
+      await page.type(namespace(), 'my-shop ')
+      expect(page.find('pre').textContent.split('\n')).toEqual([
+        'kubectl -n my-shop create secret generic opsforge-reporter --from-literal=token=example --from-literal=url=https://opsforge.example/api/monitoring/external/7/snapshots --dry-run=client -o yaml | kubectl apply -f -',
+        'kubectl apply -f https://opsforge.example/api/monitoring/reporter/my-shop.yaml',
+      ])
+      expect(page.control('Read what it installs').getAttribute('href')).toBe('https://opsforge.example/api/monitoring/reporter/my-shop.yaml')
+      await page.type(namespace(), 'My shop; ls')
+      expect(page.find('pre')).toBeNull()
+      expect(page.text()).toContain('Small letters, digits and hyphens')
+      await page.press('Disconnect reporter')
+      expect(page.find('pre').textContent).toBe('kubectl -n shop-dev delete deployment,configmap,secret,rolebinding,role,serviceaccount opsforge-reporter')
+      await page.press('Done')
+      expect(page.find('pre')).toBeNull()
+      expect(page.control('Connect your cluster')).toBeDefined()
     })
 
     it('shows the reported numbers, with a dash where one is missing', async () => {
@@ -92,7 +120,7 @@ describe('a reporter outside OpsForge', () => {
       states.connection = { mode: 'not_connected' }
       vi.spyOn(api, 'post').mockRejectedValue(unreachable())
       await page.show(createElement(ExternalProjectTelemetry, { projectId: 7 }), '/again')
-      await page.press('Connect external reporter')
+      await page.press('Connect your cluster')
       expect(page.find('[role="alert"]').textContent).toBe('The connection could not be changed. Try again in a moment.')
       expect(page.text()).not.toContain('private diagnostic')
     })

@@ -1,3 +1,5 @@
+import { groupBy } from './groupBy'
+
 const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const steps = [
   ['year', 31536000],
@@ -99,7 +101,7 @@ export function fileTypeLabel(value = 'other') {
 /** Files or file options by type, as a list of [type, members]. */
 export function groupByFileType(files) {
   const place = (type) => (fileTypes.includes(type) ? fileTypes.indexOf(type) : fileTypes.length)
-  return Array.from(Map.groupBy(files, (file) => file.file_type || 'other')).sort(([a], [b]) => place(a) - place(b))
+  return groupBy(files, (file) => file.file_type || 'other').sort(([a], [b]) => place(a) - place(b))
 }
 
 export function projectTypeLabel(value) {

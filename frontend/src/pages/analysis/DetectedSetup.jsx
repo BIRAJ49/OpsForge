@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader } from '../../components/ui/Card'
 import { Field } from '../../components/ui/Field'
 import { Notice } from '../../components/ui/Notice'
 import { apiErrorMessage } from '../../services/api'
+import { BackendChoice } from './BackendChoice'
 import { lists, parts, readSetup } from './setup'
 
 function Names({ values }) {
@@ -112,7 +113,7 @@ function SetupForm({ profile, onSave, onCancel }) {
 }
 
 /** What OpsForge found in the repository, and the form to correct it. */
-export function DetectedSetup({ profile, strategy, editing, onEdit, onSave }) {
+export function DetectedSetup({ profile, backends, strategy, editing, onEdit, onSave }) {
   return (
     <Card>
       <CardHeader
@@ -122,7 +123,7 @@ export function DetectedSetup({ profile, strategy, editing, onEdit, onSave }) {
       <CardContent>
         {editing
           ? <SetupForm profile={profile} onSave={onSave} onCancel={() => onEdit(false)} />
-          : <Facts profile={profile} strategy={strategy} />}
+          : <><BackendChoice profile={profile} backends={backends} onSave={onSave} /><Facts profile={profile} strategy={strategy} /></>}
       </CardContent>
     </Card>
   )

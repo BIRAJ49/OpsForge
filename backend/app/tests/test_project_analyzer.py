@@ -7,13 +7,18 @@ from fastapi import UploadFile
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.exceptions import PUBLIC_ERRORS
 from app.models.user import User
 from app.core.security import create_access_token, hash_password
 from app.models.user import UserRole
 from app.services.devops_recommendation_service import build_recommendations
 from app.services.secret_scanner_service import masked_env_vars, scan_text_for_secrets
 from app.services.stack_detector_service import detect_project
-from app.services.upload_service import cleanup_upload_path, extract_zip_upload
+from app.services.upload_service import (
+    ZIP_ENCRYPTED,
+    cleanup_upload_path,
+    extract_zip_upload,
+)
 
 
 def _zip_bytes(files: dict[str, str]) -> bytes:
@@ -221,6 +226,49 @@ def test_invalid_zip_rejection(client):
     # Nothing is left of it: a project without code would show files that nobody asked for.
     projects = client.get("/api/projects", headers={"Authorization": f"Bearer {token}"})
     assert projects.json()["data"] == []
+
+
+def _with_flag(archive: bytes, place: int, value: int) -> bytes:
+    """Change one number in the two headers that a ZIP has for its only file."""
+    changed = bytearray(archive)
+    changed[archive.index(b"PK\x03\x04") + place] = value
+    changed[archive.index(b"PK\x01\x02") + place + 2] = value
+    return bytes(changed)
+
+
+def _damaged(archive: bytes) -> bytes:
+    start = archive.index(b"main.py") + len("main.py")
+    return archive[:start] + b"\xff" * 8 + archive[start + 8 :]
+
+
+@pytest.mark.parametrize(
+    ("spoil", "code"),
+    [
+        (lambda archive: _with_flag(archive, 6, 1), "ZIP_ENCRYPTED"),
+        # Packed with a method that Python does not know.
+        (lambda archive: _with_flag(archive, 8, 9), "INVALID_UPLOAD"),
+        (_damaged, "INVALID_UPLOAD"),
+    ],
+)
+def test_a_zip_that_cannot_be_unpacked_says_why(client, spoil, code):
+    token = _verified_user_token(client, "spoiled@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as content:
+        content.writestr("main.py", "print(1)\n" * 50)
+    response = client.post(
+        "/api/projects/upload",
+        headers=headers,
+        data={"project_name": "Shop"},
+        files={"file": ("shop.zip", spoil(archive.getvalue()), "application/zip")},
+    )
+    assert response.status_code == 400
+    assert response.json()["error_code"] == code
+    assert list(Path(settings.UPLOAD_TEMP_DIR).glob("analysis-*")) == []
+
+
+def test_a_scan_names_a_protected_zip_in_the_same_way():
+    assert PUBLIC_ERRORS[(400, ZIP_ENCRYPTED)][0] == "ZIP_ENCRYPTED"
 
 
 def test_path_traversal_zip_rejection(client):

@@ -237,6 +237,15 @@ describe('healing actions', () => {
     expect(container.querySelectorAll('li')).toHaveLength(1)
   })
 
+  it('keeps the requests when they cannot be loaded again', async () => {
+    rows = [restart]
+    await open()
+    api.get.mockRejectedValue(new Error('private diagnostic'))
+    await click('Refresh')
+    expect(container.querySelector('[role="alert"]').textContent).toBe('The requests could not be loaded. Check your connection, then try again.')
+    expect(container.querySelectorAll('li')).toHaveLength(1)
+  })
+
   it('tells everyone what an empty list means', async () => {
     await open()
     expect(container.textContent).toContain('Nothing requested yet. A request appears here first')
