@@ -1,15 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { api } from '../src/services/api'
 import {
+  StorageFull,
+  downloadProject,
   planProject,
   getGuestCount,
   forgetProject,
   getProjects,
   guestLimitReached,
-  incrementGuestCount,
+  generateForVisitor,
   projectsForUser,
   saveProject,
 } from '../src/utils/generator'
+import { recordDownloads, refused } from './page'
 
 function createStorage() {
   const values = new Map()
@@ -24,6 +29,11 @@ function createStorage() {
 describe('project generation and local persistence', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createStorage())
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('infers a production Kubernetes blueprint from a detailed request', () => {
@@ -64,14 +74,35 @@ describe('project generation and local persistence', () => {
     expect(project.tools).toEqual(tools)
   })
 
-  it('tracks guest usage and enforces the guest limit', () => {
-    expect(getGuestCount()).toBe(0)
-    expect(guestLimitReached()).toBe(false)
+  describe('of visitors', () => {
+    const shop = { projectType: 'Docker', difficulty: 'Beginner', requirement: 'A shop' }
+    const made = (count) => ({ data: { data: { files: {}, tools: [], features: [], usage: { count, limit: 3, remaining: 3 - count } } } })
 
-    incrementGuestCount()
-    incrementGuestCount()
-    expect(incrementGuestCount()).toBe(3)
-    expect(guestLimitReached()).toBe(true)
+    it('counts as the server does', async () => {
+      const post = vi.spyOn(api, 'post').mockResolvedValue(made(2))
+      expect([getGuestCount(), guestLimitReached()]).toEqual([0, false])
+      await generateForVisitor(shop)
+      expect([getGuestCount(), guestLimitReached()]).toEqual([2, false])
+      post.mockResolvedValue(made(3))
+      await generateForVisitor(shop)
+      expect([getGuestCount(), guestLimitReached()]).toEqual([3, true])
+    })
+
+    it.each([['GUEST_LIMIT', true], ['RATE_LIMITED', false]])('learns from the answer %s whether all tries are used', async (code, used) => {
+      vi.spyOn(api, 'post').mockRejectedValue(refused(code, 429))
+      await expect(generateForVisitor(shop)).rejects.toThrow('private diagnostic')
+      expect(guestLimitReached()).toBe(used)
+    })
+  })
+
+  it('says when the browser has no room left, and downloads all the same', async () => {
+    const names = recordDownloads()
+    const project = { id: 'guest-project', owner: 'guest', title: 'Guest', files: {} }
+    localStorage.setItem.mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    expect(() => saveProject(project)).toThrow(StorageFull)
+    expect(() => saveProject(project)).toThrow('This browser has no room left for the files.')
+    expect((await downloadProject(project, 'zip')).downloads.zip).toBe(1)
+    expect(names).toEqual(['guest.zip'])
   })
 
   it('saves projects in this browser and forgets those that were deleted in the account', () => {

@@ -2,15 +2,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.database import get_db, release_connection
 from app.core.permissions import get_current_user, rate_limit, request_meta
 from app.core.response import success_response
 from app.models.download import Download
 from app.models.project import Project
-from app.schemas.user import AccountDeletion, PasswordChange, UserOut
+from app.schemas.user import AccountDeletion, PasswordChange
 from app.services import account_service
-from app.services.argocd_service import deployable_ids
+from app.services.argocd_service import can_deploy
 from app.services.audit_service import record_audit
 from app.services.github_grant import end_github_token
 from app.services.integration_service import get_user_secret
@@ -24,9 +23,9 @@ ERRORS = {
 
 
 @router.get("/me")
-def me(current_user=Depends(get_current_user)):
+def me(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     return success_response(
-        "User profile loaded", UserOut.model_validate(current_user).model_dump()
+        "User profile loaded", account_service.own_account(db, current_user)
     )
 
 
@@ -62,7 +61,7 @@ def change_password(
     db.commit()
     return success_response(
         "Password changed",
-        {**tokens, "user": UserOut.model_validate(current_user).model_dump()},
+        {**tokens, "user": account_service.own_account(db, current_user)},
     )
 
 
@@ -122,7 +121,6 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
         }
         for project in projects[:8]
     ]
-    deployable = deployable_ids(db, [project.id for project in projects])
     return success_response(
         "User dashboard loaded",
         {
@@ -130,8 +128,7 @@ def dashboard(db: Session = Depends(get_db), current_user=Depends(get_current_us
             "saved_projects": len(projects),
             "downloads": downloads,
             "account_type": current_user.role.value,
-            "can_deploy": settings.PROJECT_NAMESPACE_PROVISIONING_ENABLED
-            or bool(deployable),
+            "can_deploy": can_deploy(db, current_user.id),
             "recent_projects": recent_projects,
         },
     )

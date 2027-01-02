@@ -152,12 +152,12 @@ function AuthLayout({ children }) {
       <aside className="auth-story" aria-label="What you can do with an account">
         <div>
           <p className="auth-story-title">From code to <em>Kubernetes.</em></p>
-          <p className="auth-story-lede">Keep your generated files, repositories and deployments in one DevOps workspace.</p>
+          <p className="auth-story-lede">Keep your projects, their generated files and your repositories in one DevOps workspace.</p>
         </div>
         <ol className="auth-story-steps">
           <li><p>Upload or import a repository<span>OpsForge detects the stack and what is missing.</span></p></li>
           <li><p>Review the generated files<span>Dockerfile, CI workflow, manifests, Helm and Argo CD.</span></p></li>
-          <li><p>Push and follow the rollout<span>Argo CD syncs from Git; you watch it land.</span></p></li>
+          <li><p>Push them to GitHub<span>GitHub builds the images, and your cluster runs them.</span></p></li>
         </ol>
       </aside>
       <Card className="auth-form rounded-none border-0 shadow-none">

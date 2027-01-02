@@ -19,7 +19,8 @@ from app.models.password_reset_token import PasswordResetToken
 from app.models.project import Project
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
-from app.services.argocd_service import require_unregistered
+from app.schemas.user import OwnAccount, UserOut
+from app.services.argocd_service import can_deploy, require_unregistered
 from app.services.auth_service import create_token_pair, set_password
 
 OWN_RECORDS = (
@@ -37,6 +38,12 @@ MENTIONS = (
     HealingAction.approved_by,
     Incident.resolved_by,
 )
+
+
+def own_account(db: Session, user: User) -> dict:
+    """The account with what this server can do for it."""
+    account = UserOut.model_validate(user).model_dump()
+    return OwnAccount(**account, can_deploy=can_deploy(db, user.id)).model_dump()
 
 
 def _check_password(user: User, password: str) -> None:

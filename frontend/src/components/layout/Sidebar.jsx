@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, CircleUserRound, GitFork, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, UploadCloud, X } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
-import { adminNavItems, canAccess, isInSection, navigationPath, userNavGroups } from '../../config/navigation'
+import { adminNavItems, entriesFor, isInSection, navigationPath, userNavGroups } from '../../config/navigation'
 import { initials } from '../../utils/people'
 import { Button, ButtonLink } from '../ui/Button'
 import { closeOutside } from '../ui/closeOutside'
@@ -10,7 +10,7 @@ import { WorkspaceCommandMenu } from './WorkspaceCommandMenu'
 
 const adminGroups = [['Platform', adminNavItems]]
 
-function NavGroups({ admin, role, onNavigate }) {
+function NavGroups({ admin, user, onNavigate }) {
   const pathname = navigationPath(useLocation().pathname)
   const nav = useRef(null)
 
@@ -20,7 +20,7 @@ function NavGroups({ admin, role, onNavigate }) {
   }, [pathname])
 
   const groups = (admin ? adminGroups : userNavGroups)
-    .map(([label, items]) => [label, items.filter(({ minRole }) => canAccess(role, minRole))])
+    .map(([label, items]) => [label, entriesFor(user, items)])
     .filter(([, items]) => items.length)
   return (
     <nav ref={nav} className="workspace-navigation choice-group custom-scrollbar" aria-label={admin ? 'Admin navigation' : 'Workspace navigation'}>
@@ -75,14 +75,14 @@ function SidebarContent({ admin, user, onNavigate }) {
           <small>Platform management</small>
         </div>
       )}
-      <NavGroups admin={admin} role={user.role} onNavigate={onNavigate} />
+      <NavGroups admin={admin} user={user} onNavigate={onNavigate} />
       <div className="workspace-sidebar-footer">{profileLink}</div>
     </>
   )
 }
 
-function getCommandItems(role) {
-  const admin = role === 'ADMIN'
+function getCommandItems(user) {
+  const admin = user?.role === 'ADMIN'
   const entries = admin
     ? adminNavItems.map((item) => ({ ...item, group: 'Platform' }))
     : userNavGroups.flatMap(([group, items]) => items.map((item) => ({ ...item, group })))
@@ -91,7 +91,7 @@ function getCommandItems(role) {
     { name: 'Connect GitHub', path: '/app/connect-github', icon: GitFork, group: 'Account' },
     { name: 'Profile', path: '/profile', icon: CircleUserRound, group: 'Account' },
   )
-  return entries.filter(({ minRole }) => canAccess(role, minRole))
+  return entriesFor(user, entries)
 }
 
 const standalonePages = {
@@ -138,7 +138,7 @@ export function WorkspaceLayout({ user, onLogout, children }) {
   const drawer = useRef(null)
   const [compact, setCompact] = useState(false)
   const account = useRef(null)
-  const commandItems = getCommandItems(user.role)
+  const commandItems = getCommandItems(user)
   const page = getWorkspacePage(admin, pathname)
   useMenuDismissal(account)
 

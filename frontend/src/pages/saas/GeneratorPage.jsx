@@ -9,13 +9,16 @@ import { environments } from '../../utils/workspacePreferences'
 import { api, apiErrorMessage, unwrap } from '../../services/api'
 import {
   DIFFICULTIES,
+  MAX_GUEST_PROJECTS,
   PROJECT_TYPES,
+  StorageFull,
   clearDraft,
   draftText,
   fileChoice,
   generateForVisitor,
   getGuestCount,
   guestLimitReached,
+  isGuestLimit,
   planProject,
   readDraft,
   saveDraft,
@@ -45,7 +48,6 @@ const templateDetails = {
   [SELF_HEALING]: 'Health checks, and Argo CD that restores the state in Git',
 }
 
-const MAX_GUEST_PROJECTS = 3
 const emptyForm = { requirement: '', projectType: 'Kubernetes', difficulty: 'Intermediate', generationMode: 'ai' }
 
 function startForm() {
@@ -59,9 +61,9 @@ const modes = [
 ]
 
 const examples = [
-  'Build a React and FastAPI SaaS dashboard with login, PostgreSQL, Redis queues, Docker, GitHub Actions, and Kubernetes deployment.',
-  'Create an AWS deployment project for a backend API using Terraform, EC2, security groups, CI/CD, monitoring, and rollback steps.',
-  'Generate a self-healing Kubernetes project with Prometheus alerts, health checks, HPA, incident notes, and GitOps deployment files.',
+  'A React and FastAPI dashboard with PostgreSQL and Redis. GitHub Actions builds the images, and Kubernetes runs them.',
+  'An Express API with MySQL on AWS. Terraform creates the server, and GitHub Actions builds the images.',
+  'A Django shop with PostgreSQL on Kubernetes, with health checks, autoscaling and Argo CD.',
 ]
 
 function GuestLimit() {
@@ -131,7 +133,7 @@ export default function GeneratorPage({ user }) {
       auto_healing_enabled: project.projectType === SELF_HEALING,
       ...fileChoice(project),
     })
-    return { ...project, backendProjectId: unwrap(created).id }
+    return `backend-${unwrap(created).id}`
   }
 
   async function submit(event) {
@@ -148,12 +150,13 @@ export default function GeneratorPage({ user }) {
     try {
       const draft = draftText()
       const input = { projectType, difficulty, requirement, user, generationMode }
-      const project = await (user ? generateForAccount(input) : generateForVisitor(input))
-      saveProject(project)
+      // Only the files of a visitor have no other place than this browser.
+      const id = await (user ? generateForAccount(input) : generateForVisitor(input).then((project) => saveProject(project).id))
       clearDraft(draft)
-      void navigate(`/result/${project.id}`)
+      void navigate(`/result/${id}`)
     } catch (error) {
-      setNotice(apiErrorMessage(error, 'The project could not be generated. Try again.'))
+      // The notice about the limit is already on the page.
+      if (!isGuestLimit(error)) setNotice(error instanceof StorageFull ? error.message : apiErrorMessage(error, 'The project could not be generated. Try again.'))
     } finally {
       setLoading(false)
     }
@@ -167,7 +170,7 @@ export default function GeneratorPage({ user }) {
       <header className="page-intro mb-0">
         <div>
           <h1 className="page-title">Generate a project</h1>
-          <p className="page-description">Describe what you are building, or start from a template. You get a deployment plan and starter files you can preview, download or push.</p>
+          <p className="page-description">Describe what you are building, or start from a template. You get a deployment plan and the files that build and run it, to preview, download or push. They do not contain the app itself, or monitoring and alerts.</p>
         </div>
       </header>
 

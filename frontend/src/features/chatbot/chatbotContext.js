@@ -15,9 +15,15 @@ export const PERIOD_SOURCES = new Set(['diagnosis', 'monitoring', 'logs'])
 export const MESSAGE_LIMIT = 2000
 export const NO_CONTEXT = { projectId: '', fileId: '', source: 'configuration', recordId: '', lookback: 30 }
 
-const LIVE_SOURCES = new Set(['ci', 'gitops', 'kubernetes', 'monitoring', 'logs'])
+/* They come from the cluster of this server. */
+const LIVE_SOURCES = new Set(['gitops', 'kubernetes', 'monitoring', 'logs'])
 const RECORD_SOURCES = new Set(['ci', 'deployments', 'incidents', 'security', 'diagnosis'])
 const TITLE_LENGTH = 80
+
+/** What can be chosen. A source without data stays while an older conversation uses it. */
+export function sourcesFor(liveData, chosen) {
+  return Object.entries(SOURCES).filter(([key]) => liveData || key === chosen || !LIVE_SOURCES.has(key))
+}
 
 /** The project, file, source and record that another page linked to. */
 export function contextFromLink(params) {
@@ -65,7 +71,7 @@ export function contextHint(context, liveData) {
   if (!LIVE_SOURCES.has(context.source)) return ''
   return liveData
     ? 'Live data only works for projects whose ownership OpsForge has verified.'
-    : 'Live data is switched off, so there may be nothing to look at here.'
+    : 'This server does not run your app, so there is nothing to look at here.'
 }
 
 export function examplesFor({ projectId, source }) {

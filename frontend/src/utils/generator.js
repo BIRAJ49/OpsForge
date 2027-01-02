@@ -26,6 +26,7 @@ const TOOLS_BY_TYPE = {
   'Self-Healing DevOps': ['Kubernetes', 'Argo CD'],
 }
 
+export const MAX_GUEST_PROJECTS = 3
 const PROJECTS_KEY = 'opsforge_generated_projects'
 
 let fallbackIdCounter = 0
@@ -62,14 +63,13 @@ export function getGuestCount() {
   return Number(localStorage.getItem(GUEST_COUNT) || 0)
 }
 
-export function incrementGuestCount() {
-  const next = getGuestCount() + 1
-  localStorage.setItem(GUEST_COUNT, String(next))
-  return next
+/** The server counts. This copy only tells the page before the next try. */
+function saveGuestCount(count) {
+  localStorage.setItem(GUEST_COUNT, String(count))
 }
 
 export function guestLimitReached() {
-  return getGuestCount() >= 3
+  return getGuestCount() >= MAX_GUEST_PROJECTS
 }
 
 export function getProjects() {
@@ -80,6 +80,11 @@ export function getProjects() {
   }
 }
 
+/** The browser refuses to keep more for this site. */
+export class StorageFull extends Error {
+  message = 'This browser has no room left for the files. Delete the data that it keeps for this site, or log in to save projects in your account.'
+}
+
 export function saveProject(project) {
   const projects = getProjects()
   const existingIndex = projects.findIndex((item) => item.id === project.id)
@@ -88,7 +93,11 @@ export function saveProject(project) {
   } else {
     projects.unshift(project)
   }
-  localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects))
+  try {
+    localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects))
+  } catch (error) {
+    throw new StorageFull('', { cause: error })
+  }
   return project
 }
 
@@ -242,15 +251,29 @@ export function fileChoice({ generationMode, projectType, difficulty }) {
   return { template: generationMode === 'template' ? projectType : null, depth: difficulty }
 }
 
+export function isGuestLimit(error) {
+  return error.response?.data?.error_code === 'GUEST_LIMIT'
+}
+
+/** An earlier answer may have been lost, and then the server knows better that nothing is left. */
+async function countedByServer(answer) {
+  try {
+    return await answer
+  } catch (error) {
+    if (isGuestLimit(error)) saveGuestCount(MAX_GUEST_PROJECTS)
+    throw error
+  }
+}
+
 /** The project of a visitor, with the files that the server made for it. */
 export async function generateForVisitor(input) {
   const project = planProject(input)
-  const made = unwrap(await api.post('/guest/generate', {
+  const made = unwrap(await countedByServer(api.post('/guest/generate', {
     name: project.title,
     description: input.requirement,
     ...fileChoice(project),
-  }, { headers: { 'X-Guest-Id': getGuestId() } }))
-  incrementGuestCount()
+  }, { headers: { 'X-Guest-Id': getGuestId() } })))
+  saveGuestCount(made.usage.count)
   return { ...project, files: made.files, features: made.features, tools: made.tools }
 }
 
@@ -297,6 +320,12 @@ export async function downloadProject(project, format) {
   downloadBlob(file, `${slugify(project.title)}.${format}`)
   const updated = { ...project, downloads: { ...project.downloads, [format]: (project.downloads?.[format] || 0) + 1 } }
   // A project of an account stays on the server alone.
-  if (!serverIdOf(project)) saveProject(updated)
+  if (!serverIdOf(project)) {
+    try {
+      saveProject(updated)
+    } catch {
+      // The file was downloaded. Only the count could not be kept.
+    }
+  }
   return updated
 }

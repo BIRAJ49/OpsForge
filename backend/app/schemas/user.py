@@ -19,6 +19,12 @@ class UserOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class OwnAccount(UserOut):
+    """What people see of themselves. The pages hide what this server cannot do for them."""
+
+    can_deploy: bool
+
+
 class UserRoleUpdate(RequestInput):
     role: UserRole
 

@@ -108,7 +108,7 @@ function Chat({ chat }) {
             attachment={chat.file} problem={chat.fileProblem} onAttach={attach} onDetach={removeFile}
             canSend={canSend} queues={chat.waiting} queue={chat.queue} onDequeue={chat.dequeue} hint={composerHint(chat)} fieldRef={field}
             placeholder={placeholderFor(started, chat.file)}
-            context={chat.context} started={Boolean(chat.active)} projects={chat.projects} files={chat.files} disabled={chat.busy}
+            context={chat.context} liveData={chat.caps?.live_telemetry} started={Boolean(chat.active)} projects={chat.projects} files={chat.files} disabled={chat.busy}
             onChange={change => chat.setContext(current => ({ ...current, ...change }))} />
           {!started && <Examples context={chat.context} onPick={pick} />}
         </section>

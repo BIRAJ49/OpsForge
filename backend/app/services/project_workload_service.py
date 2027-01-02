@@ -125,7 +125,7 @@ def _list_workloads(namespace: str) -> dict:
     }
 
 
-def project_workloads(project: Project) -> dict:
+def project_workloads(project: Project, here: bool = True) -> dict:
     """Never fall back to cluster-wide or synthetic workload data."""
     result = {
         "project_id": project.id,
@@ -137,6 +137,8 @@ def project_workloads(project: Project) -> dict:
     }
     if not project.monitoring_enabled:
         return result
+    if not here:
+        return {**result, "mode": "not_connected"}
     try:
         namespace = verify_project_namespace(project)
         workloads = _list_workloads(namespace)

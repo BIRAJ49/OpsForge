@@ -65,6 +65,16 @@ def _describe_attachment(entry):
     )
 
 
+def _from_cluster(project, request: ContextRequest, here: bool) -> list:
+    minutes = request.lookback_minutes
+    if request.source in LIVE_SOURCES:
+        return [collect_runtime(project, request.source, minutes, here)]
+    # Otherwise the reports from the cluster of its owner are all there is.
+    if request.source == "diagnosis" and here:
+        return collect_runtime_diagnosis(project, minutes)
+    return []
+
+
 def answer_question(
     question: str,
     project,
@@ -74,7 +84,9 @@ def answer_question(
     records: list[tuple[dict, dict]] | None = None,
     ci_access=None,
     attachment: dict | None = None,
+    here: bool = True,
 ) -> dict:
+    """`here` says whether the project can run in the cluster of this server."""
     request = request or ContextRequest()
     # Do not retrieve raw file content for operational evidence turns.
     evidence, context = collect_context(
@@ -92,10 +104,7 @@ def answer_question(
     extra = list(records or [])
     if request.source == "ci":
         extra.append(collect_ci(project, ci_access, request.record_id))
-    if request.source in LIVE_SOURCES:
-        extra.append(collect_runtime(project, request.source, request.lookback_minutes))
-    if request.source == "diagnosis":
-        extra.extend(collect_runtime_diagnosis(project, request.lookback_minutes))
+    extra.extend(_from_cluster(project, request, here))
     for metadata, details in extra:
         evidence.append(metadata)
         context.append(details)

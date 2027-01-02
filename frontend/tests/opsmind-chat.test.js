@@ -436,6 +436,20 @@ describe('OpsMind chat', () => {
     expect(button('Could not copy')).toBeTruthy()
   })
 
+  it.each([[true, true], [false, false]])('offers live data only where the server has it (%s)', async (live, offered) => {
+    chatbotApi.capabilities.mockResolvedValue({ enabled: true, model_configured: true, live_telemetry: live })
+    await render('/app/opsmind?project=12')
+    const sources = () => [...container.querySelectorAll('option')].map(({ value }) => value)
+    expect(['gitops', 'kubernetes', 'monitoring', 'logs'].map((source) => sources().includes(source))).toEqual(Array(4).fill(offered))
+    expect(sources()).toEqual(expect.arrayContaining(['configuration', 'ci', 'incidents', 'diagnosis']))
+  })
+
+  it('keeps the source that a link names, and says that there is nothing to look at', async () => {
+    await render('/app/opsmind?project=12&source=logs')
+    expect([...container.querySelectorAll('option')].map(({ value }) => value)).toContain('logs')
+    expect(text()).toContain('This server does not run your app, so there is nothing to look at here.')
+  })
+
   it('leaves out placeholder suggestions and lists what each source covers', async () => {
     send.mockResolvedValue(answered('turn', 'hello', 'Hello!', { response: {
       answer: 'Hello!', missing_evidence: ['...'], repair_suggestions: [{ title: '...', guidance: '...', evidence_ids: ['project'] }],

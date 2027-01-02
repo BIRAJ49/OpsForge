@@ -34,6 +34,7 @@ describe('homepage', () => {
     expect(links('.landing-hero')).toEqual([['Get started', '/signup'], ['Try without an account', '/generate']])
     expect(links('.landing-cta')).toEqual([['Create an account', '/signup'], ['Log in', '/login']])
     expect(page.texts('.capability-card h3')).toHaveLength(5)
+    expect(page.text()).not.toMatch(/follows? the rollout|request a restart/)
     expect(page.texts('.landing-integrations li')).toEqual(['GitHub', 'Docker', 'Kubernetes', 'Argo CD', 'Prometheus', 'Trivy'])
     expect(page.all('.landing-integrations svg')).toHaveLength(6)
     expect(links('.landing-footer nav').map(([, address]) => address)).toEqual(['#capabilities', '#workflow', '/generate'])

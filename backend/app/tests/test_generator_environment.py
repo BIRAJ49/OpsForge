@@ -4,6 +4,7 @@ import re
 import pytest
 import yaml
 
+from app.api.routes import guest
 from app.models.project import Environment, Project
 from app.services.described_project_service import (
     TEMPLATES,
@@ -201,9 +202,18 @@ def test_visitor_route_returns_files_and_counts(client):
         assert data["usage"]["remaining"] == remaining
     assert data["tools"] == ["Django", "Redis"]
     assert "manage.py" in data["files"]["backend/Dockerfile"]
-    assert client.post(GENERATE, headers=visitor, json=request).status_code == 429
+    refused = client.post(GENERATE, headers=visitor, json=request)
+    assert refused.status_code == 429
+    assert refused.json()["error_code"] == "GUEST_LIMIT"
     usage = client.get("/api/guest/usage", headers=visitor).json()["data"]
     assert usage == {"count": 3, "limit": 3, "remaining": 0}
+
+
+def test_a_full_address_is_not_the_limit_of_the_visitor(client, monkeypatch):
+    monkeypatch.setattr(guest, "BROWSERS_OF_ONE_ADDRESS", 0)
+    refused = client.post(GENERATE, json={"name": "Shop"})
+    assert refused.status_code == 429
+    assert refused.json()["error_code"] == "RATE_LIMITED"
 
 
 def test_open_pages_of_the_previous_version_can_still_count(client):

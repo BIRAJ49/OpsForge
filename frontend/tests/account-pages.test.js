@@ -161,7 +161,7 @@ describe('account pages', () => {
       await open()
       expect(connection('GitHub').textContent).toContain('Accounts cannot be connected on this server.')
       expect(connection('GitHub').querySelector('a')).toBeNull()
-      expect(connection('Kubernetes and Argo CD').textContent).toContain('This server has no cluster.')
+      expect(connection('Kubernetes and Argo CD').textContent).toContain('This server does not run apps.')
       expect(connection('OpsMind').querySelector('a').getAttribute('href')).toBe('/app/opsmind')
       expect(connection('AI in the generator').textContent).toContain('Turned off on this server.')
     })

@@ -21,9 +21,9 @@ const tools = ['GitHub', 'Docker', 'Kubernetes', 'Argo CD', 'Prometheus', 'Trivy
 const capabilities = [
   { icon: ScanLine, title: 'Understand your codebase', text: 'Import a GitHub repository or upload a ZIP. OpsForge tells you which stack, ports and services it found, and which deployment files are missing.', layout: 'analysis', detail: [['Frontend', 'React'], ['Backend', 'FastAPI'], ['Database', 'PostgreSQL']] },
   { icon: FileCode2, title: 'Generate the deployment files', text: 'Dockerfiles, CI/CD workflows, Kubernetes manifests, Helm charts and Terraform, written for your stack. You read every file before it goes anywhere.', layout: 'generate', detail: ['Dockerfile', 'k8s/deployment.yaml', '.github/workflows/ci-cd.yml'] },
-  { icon: GitBranch, title: 'Ship with GitOps', text: 'Push the files to a branch of your repository. GitHub Actions publishes the image and Argo CD rolls it out from Git.', layout: 'ship' },
-  { icon: Activity, title: 'See what’s running', text: 'Pods, services and events of your cluster, next to request rates, latency, errors and logs.', layout: 'observe' },
-  { icon: Wrench, title: 'Investigate and recover', text: 'Scan with Trivy, work through incidents with AI help, and request a restart, more replicas or a rollback.', layout: 'recover' },
+  { icon: GitBranch, title: 'Ship with GitOps', text: 'Push the files to a branch of your repository. GitHub Actions publishes the image, and Argo CD in your cluster can roll it out from Git.', layout: 'ship' },
+  { icon: Activity, title: 'See what’s running', text: 'Connect your cluster to see whether your app is up, how much CPU and memory it uses, and what it logs. You get an email when it goes down.', layout: 'observe' },
+  { icon: Wrench, title: 'Investigate and recover', text: 'Keep incidents in one place, and ask OpsMind about a log, a file or an error. It suggests a fix, and you decide.', layout: 'recover' },
 ]
 
 const brief = 'A React and FastAPI dashboard with login, PostgreSQL and Redis, deployed to Kubernetes through GitHub Actions.'
@@ -169,7 +169,7 @@ function memberCopy(user) {
     start: dashboard,
     generate: 'New project',
     closing: 'Pick up where you left off.',
-    closingText: 'Your projects, generated files and deployments are in your workspace.',
+    closingText: 'Your projects and generated files are in your workspace.',
     finish: dashboard,
   }
 }
@@ -184,7 +184,7 @@ export default function LandingPage({ user }) {
         <div className="landing-container landing-hero-grid">
           <div className="landing-hero-copy">
             <h1>From code to <em>Kubernetes.</em></h1>
-            <p className="landing-hero-description">Connect a repository. OpsForge detects the stack, writes the Dockerfile, the CI workflow and the Kubernetes manifests, and follows the rollout with Argo CD.</p>
+            <p className="landing-hero-description">Connect a repository. OpsForge detects the stack, writes the Dockerfile, the CI workflow and the Kubernetes manifests, and pushes them to your repository.</p>
             <div className="landing-actions">
               <ButtonLink to={copy.start[0]} size="lg">{copy.start[1]}</ButtonLink>
               <ButtonLink to="/generate" size="lg" variant="secondary">{copy.generate}</ButtonLink>
@@ -203,7 +203,7 @@ export default function LandingPage({ user }) {
       <section id="capabilities" className="landing-container landing-section">
         <div className="landing-section-heading">
           <h2>One workspace,<br className="hidden sm:block" /> from commit to cluster.</h2>
-          <p>Bring a repository or just an idea. Every step after that happens in the same place.</p>
+          <p>Bring a repository or just an idea. You read and change every file before you use it.</p>
         </div>
         <div className="capability-grid">
           {capabilities.map(({ icon: Icon, title, text, layout, detail }) => (

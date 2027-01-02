@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.schemas.incident import IncidentOut
 from app.services import external_alert_incident_service, project_alert_incident_service
+from app.services.argocd_service import runs_here
 from app.services.audit_service import record_audit
 
 from app.core.database import get_db, release_connection
@@ -25,9 +26,11 @@ async def project_overview(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    here = runs_here(db, project)
     release_connection(db)
     return success_response(
-        "Project monitoring loaded", await monitoring_service.project_overview(project)
+        "Project monitoring loaded",
+        await monitoring_service.project_overview(project, here),
     )
 
 
@@ -38,9 +41,11 @@ def project_workloads(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
+    here = runs_here(db, project)
     release_connection(db)
     return success_response(
-        "Project workloads loaded", project_workload_service.project_workloads(project)
+        "Project workloads loaded",
+        project_workload_service.project_workloads(project, here),
     )
 
 

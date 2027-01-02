@@ -13,6 +13,7 @@ describe('pages for a repository', () => {
   let answers, get, post
 
   beforeEach(() => {
+    sessionStorage.clear()
     answers = { '/users/me/settings': { preferences: { default_environment: 'staging' } } }
     get = vi.spyOn(api, 'get').mockImplementation(async (path) => {
       if (answers[path] instanceof Error) throw answers[path]
@@ -106,8 +107,34 @@ describe('pages for a repository', () => {
       await page.submit()
       expect(post.mock.lastCall[1].branch_name).toBe('mian')
       expect(page.find('[role="alert"]').textContent).toBe('This repository has no branch with that name. Check the spelling, or leave the field empty for the default branch.')
+    })
+
+    it('still knows what was entered after connecting GitHub, until the import', async () => {
+      post.mockResolvedValue(response({ project: { id: 7 } }))
+      answers[base] = refused('NOT_FOUND', 404)
+      await start()
+      await page.click(starting('Import from GitHub'))
+      await page.type('[name="github_repo_url"]', 'https://github.com/me/shop')
+      await page.type('[name="branch_name"]', 'next')
+      page.find('[name="environment"]').value = 'prod'
+      page.find('[name="security_scan_enabled"]').checked = false
       await page.press('Connect GitHub')
       expect(page.address()).toBe('/app/connect-github')
+      await page.show(null, '/away')
+      await start()
+      await page.submit()
+      expect(post.mock.calls).toEqual([['/projects/import-from-github', {
+        project_name: 'shop', description: null, environment: 'prod', deployment_type: 'gitops', monitoring_enabled: true, security_scan_enabled: false,
+        github_repo_url: 'https://github.com/me/shop', branch_name: 'next',
+      }]])
+      expect(sessionStorage).toHaveLength(0)
+    })
+
+    it('starts empty when what was kept cannot be read', async () => {
+      sessionStorage.setItem('opsforge_import_form', '{')
+      await start()
+      expect(page.find('[name="project_name"]').value).toBe('')
+      expect(page.find('[name="monitoring_enabled"]').checked).toBe(true)
     })
 
     it.each([

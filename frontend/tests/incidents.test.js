@@ -87,6 +87,15 @@ describe('incidents', () => {
     expect(page.find('[role="alert"]').textContent).toBe('The rollback could not be requested. Try again in a moment.')
   })
 
+  it('offers no change of an app that this server does not run', async () => {
+    projects = projects.map((project) => ({ ...project, can_deploy: false }))
+    await open()
+    expect(page.texts('[aria-label="Incident actions"] button')).toEqual(['Suggest a cause', 'Mark as resolved'])
+    incidents = []
+    await page.show(createElement(Incidents), '/again')
+    expect(page.text()).toContain('You can record one from an alert on the Monitoring page.')
+  })
+
   it('treats a report from outside as unverified and only lets a person close it', async () => {
     incidents = [{ ...outage, source: 'external_reporter' }]
     await open()
