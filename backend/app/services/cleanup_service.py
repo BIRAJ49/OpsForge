@@ -1,11 +1,11 @@
-"""Delete what nobody needs any more: expired logins and codes, and old personal data."""
+"""Delete what nobody needs any more, and end what was interrupted."""
 
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
@@ -15,7 +15,7 @@ from app.models.chatbot import ChatConversation
 from app.models.download import Download
 from app.models.email_token import EmailToken
 from app.models.guest_usage import GuestUsage
-from app.models.healing_action import HealingAction
+from app.models.healing_action import EXECUTING, NOT_CONFIRMED, HealingAction
 from app.models.password_reset_token import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 from app.models.user import User, UserRole
@@ -34,6 +34,9 @@ UNCONFIRMED_KEPT = timedelta(days=30)
 ACCOUNTS_AT_ONCE = 500
 FIRST_AFTER_SECONDS = 10 * 60
 EVERY_SECONDS = 24 * 60 * 60
+# Longer than a healing action can take. So the first cleaning after a start ends every
+# action that was interrupted when the server stopped.
+ACTION_TIME = timedelta(seconds=FIRST_AFTER_SECONDS)
 
 
 def clean_up(now: datetime | None = None) -> None:
@@ -56,6 +59,17 @@ def clean_up(now: datetime | None = None) -> None:
         )
         # Earlier releases kept them when their project was deleted.
         db.execute(delete(HealingAction).where(HealingAction.project_id.is_(None)))
+        db.execute(
+            update(HealingAction)
+            .where(HealingAction.status == EXECUTING)
+            .where(
+                or_(
+                    HealingAction.executed_at.is_(None),
+                    HealingAction.executed_at < now - ACTION_TIME,
+                )
+            )
+            .values(status=NOT_CONFIRMED)
+        )
         db.commit()
         remove_users(db, _never_confirmed(db, now))
         db.commit()

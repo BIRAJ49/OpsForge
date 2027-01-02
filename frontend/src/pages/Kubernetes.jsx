@@ -25,16 +25,21 @@ const kinds = [
   ['hpa', 'Autoscalers'],
 ]
 
+async function loadKind(kind) {
+  return unwrap(await api.get(`/kubernetes/${kind}`)).items || []
+}
+
 /** Without the list of projects, their namespaces have to do as names. */
 async function loadCluster() {
-  const [projects, ...lists] = await Promise.all([
+  const [projects, pods, ...others] = await Promise.all([
     loadProjects().catch(() => []),
-    ...kinds.map(async ([kind]) => unwrap(await api.get(`/kubernetes/${kind}`)).items || []),
+    loadKind('pods'),
+    // The page is about the pods. Of the rest it only shows how many there are.
+    ...kinds.slice(1).map(([kind]) => loadKind(kind).catch(() => null)),
   ])
-  const [pods] = lists
   return {
     projects,
-    counts: lists.map((items) => items.length),
+    counts: [pods, ...others].map((items) => items?.length),
     pods: pods.map((pod) => ({ ...pod, id: podKey(pod) })),
   }
 }

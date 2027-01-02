@@ -101,10 +101,7 @@ def test_owner_opt_in_buckets_and_no_legacy_snapshot_leak(
     assert active["points"] == [
         {
             "timestamp": int(stamp.timestamp()),
-            **next_snapshot,
-            "requests_per_minute": None,
-            "error_rate_percent": None,
-            "p95_latency_ms": None,
+            **{field: next_snapshot[field] for field in history.METRIC_FIELDS},
         }
     ]
     assert observation(client, project_id, owner)["snapshot"] == next_snapshot

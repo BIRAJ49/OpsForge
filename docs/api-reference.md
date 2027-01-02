@@ -67,6 +67,10 @@ request instead. `refresh` follows either kind until Argo CD confirms the result
 `restart`, `rollback` and `scale` always answer 409: use Healing Actions, the
 rollback preview on the GitOps page, or `deploy`.
 
+An administrator approves healing actions in a production project, because a restart
+happens at once. A new image, another number of replicas and a rollback need no approval
+here: they only open a pull request, and the repository decides who may merge it.
+
 ## Generated Files
 
 Source: [`generated_files.py`](../backend/app/api/routes/generated_files.py)
@@ -240,13 +244,13 @@ Source: [`monitoring.py`](../backend/app/api/routes/monitoring.py)
 
 | Method | Path | Direct access |
 | --- | --- | --- |
-| GET | `/api/monitoring/overview` | Authenticated |
-| GET | `/api/monitoring/cpu` | Authenticated |
-| GET | `/api/monitoring/memory` | Authenticated |
-| GET | `/api/monitoring/request-rate` | Authenticated |
-| GET | `/api/monitoring/error-rate` | Authenticated |
-| GET | `/api/monitoring/latency` | Authenticated |
-| GET | `/api/monitoring/alerts` | Authenticated |
+| GET | `/api/monitoring/overview` | Admin |
+| GET | `/api/monitoring/cpu` | Admin |
+| GET | `/api/monitoring/memory` | Admin |
+| GET | `/api/monitoring/request-rate` | Admin |
+| GET | `/api/monitoring/error-rate` | Admin |
+| GET | `/api/monitoring/latency` | Admin |
+| GET | `/api/monitoring/alerts` | Admin |
 | GET | `/api/monitoring/projects/{project_id}` | Authenticated |
 | GET | `/api/monitoring/projects/{project_id}/workloads` | Authenticated |
 | GET | `/api/monitoring/projects/{project_id}/incidents` | Authenticated |

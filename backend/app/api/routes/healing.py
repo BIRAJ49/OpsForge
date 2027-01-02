@@ -12,7 +12,7 @@ from app.core.permissions import (
     require_admin,
 )
 from app.core.response import success_response
-from app.models.healing_action import HealingAction
+from app.models.healing_action import EXECUTING, NOT_CONFIRMED, HealingAction
 from app.models.project import Project
 from app.models.user import UserRole
 from app.schemas.healing_action import HealingActionRequest, HealingAnalyzeRequest
@@ -204,7 +204,7 @@ async def execute(
             HealingAction.id == action.id,
             HealingAction.status == action.status,
         )
-        .values(status="executing")
+        .values(status=EXECUTING, executed_at=datetime.now(UTC))
     )
     if claimed.rowcount != 1:
         raise HTTPException(409, "Action already claimed")
@@ -214,7 +214,7 @@ async def execute(
         request,
         action,
         "Healing action execution",
-        status="executing",
+        status=EXECUTING,
     )
     release_connection(db)
     try:
@@ -223,7 +223,8 @@ async def execute(
         # Drop unfinished changes, but keep the claim and what came of it.
         db.rollback()
         refused = isinstance(exc, HTTPException) and exc.status_code < 500
-        action.status = audit.status = "rejected" if refused else "not_confirmed"
+        action.status = audit.status = "rejected" if refused else NOT_CONFIRMED
+        action.executed_at = None
         db.commit()
         if isinstance(exc, HTTPException):
             raise

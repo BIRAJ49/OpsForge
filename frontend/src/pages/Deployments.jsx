@@ -62,11 +62,14 @@ function newestFirst(rows) {
 
 async function loadDeployments() {
   const projects = await loadProjects()
-  const rows = await Promise.all(projects.map(async (project) => {
+  const answers = await Promise.allSettled(projects.map(async (project) => {
     const deployments = unwrap(await api.get(`/projects/${project.id}/deployments`))
     return deployments.map((deployment) => toRow(deployment, project))
   }))
-  return { projects, rows: newestFirst(rows.flat()) }
+  const missing = projects.filter((_, index) => answers[index].status === 'rejected')
+  // One project that cannot be read does not hide the others.
+  if (missing.length && missing.length === projects.length) throw answers[0].reason
+  return { projects, missing, rows: newestFirst(answers.flatMap(({ value }) => value ?? [])) }
 }
 
 function RolloutStatus({ row }) {
@@ -121,7 +124,7 @@ function Releases({ rows, loading, onCheck }) {
 export default function Deployments() {
   const { data, loading, problem, retry, update } = useLoad(loadDeployments, 'The deployments could not be loaded. Check your connection, then try again.')
   const [notice, setNotice] = useState(null)
-  const { projects = [], rows } = data || {}
+  const { projects = [], missing = [], rows } = data || {}
   const deployable = projects.filter((project) => canDeploy(project))
   const showHistory = loading || projects.length > 0
 
@@ -157,6 +160,7 @@ export default function Deployments() {
       </header>
       {notice && <Notice tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</Notice>}
       {problem && <PanelError onRetry={retry}>{problem}</PanelError>}
+      {missing.length > 0 && <PanelError onRetry={retry}>The deployments of {missing.map(({ name }) => name).join(', ')} could not be loaded. The others are listed below.</PanelError>}
       {data && !projects.length && <div className="ruled-panel"><NoProjects /></div>}
       {showHistory && (
         <>

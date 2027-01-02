@@ -79,7 +79,8 @@ PROMETHEUS_QUERIES = {
     "cpu": '100 * sum(rate(container_cpu_usage_seconds_total{container!="",image!=""}[5m])) / sum(machine_cpu_cores)',
     "memory": '100 * sum(container_memory_working_set_bytes{container!="",image!=""}) / sum(machine_memory_bytes)',
     "request-rate": "sum(rate(apiserver_request_total[5m])) * 60",
-    "error-rate": '100 * sum(rate(apiserver_request_total{code=~"5.."}[5m])) / clamp_min(sum(rate(apiserver_request_total[5m])), 1)',
+    # Without errors there is no series to add up. Without requests there is no share.
+    "error-rate": '100 * (sum(rate(apiserver_request_total{code=~"5.."}[5m])) or vector(0)) / sum(rate(apiserver_request_total[5m]))',
     "latency": "histogram_quantile(0.95, sum(rate(apiserver_request_duration_seconds_bucket[5m])) by (le)) * 1000",
     "restarts": "sum(increase(kube_pod_container_status_restarts_total[5m]))",
 }

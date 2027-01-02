@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from prometheus_client import Counter
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -33,6 +34,12 @@ from app.services.chatbot.tools.external import collect_external
 from app.services.chatbot.tools.ci import resolve_ci_access
 
 router = APIRouter(tags=["OpsMind"])
+# The status says 201 for all of them, so that the page shows what OpsForge found itself.
+ANSWERS = Counter(
+    "opsforge_opsmind_answers_total",
+    "Answers of OpsMind: completed by the model, degraded without it, failed or ready.",
+    ("result",),
+)
 TURN_ENDED = "Turn is no longer active"
 # The model answers one question after the other, and each can take a minute.
 QUESTIONS = Places(4, wait_seconds=0, busy="OpsMind is busy")
@@ -485,9 +492,11 @@ def _run_turn(
     except HTTPException:
         _release_failed_turn(db, conversation_key, turn_key)
         raise
-    except Exception:
+    except Exception as exc:
         _release_failed_turn(db, conversation_key, turn_key)
-        raise HTTPException(503, "OpsMind unavailable") from None
+        ANSWERS.labels("failed").inc()
+        raise HTTPException(503, "OpsMind unavailable") from exc
+    ANSWERS.labels(result["status"] if result["prompt_version"] else "ready").inc()
 
     # Recheck permissions and lease after the network call. A deleted/revoked
     # conversation or superseded lease cannot accept a late answer.

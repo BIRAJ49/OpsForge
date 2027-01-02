@@ -14,6 +14,8 @@ from app.tests.test_project_operations import _create_project, _token
 SNAPSHOT = {
     "pod_count": 3,
     "ready_pods": 2,
+    "workload_count": 2,
+    "ready_workloads": 2,
     "container_restarts": 4,
     "cpu_cores": 0.25,
     "memory_mib": 128.5,
@@ -266,6 +268,8 @@ def test_malformed_and_oversize_observations_are_not_saved(client, project_acces
     assert observation(client, project_id, owner_headers)["snapshot"] == {
         "pod_count": 0,
         "ready_pods": 0,
+        "workload_count": None,
+        "ready_workloads": None,
         "container_restarts": 0,
         "cpu_cores": None,
         "memory_mib": None,

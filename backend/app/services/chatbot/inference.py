@@ -58,6 +58,10 @@ def model_configured() -> bool:
     )
 
 
+class QuestionTooLong(ValueError):
+    """The question alone fills what the model can read."""
+
+
 def _encode_context(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
@@ -228,7 +232,7 @@ def get_answer(
         return None
     bounded = _bounded_context(question, context, history)
     if bounded is None:
-        return None
+        raise QuestionTooLong(f"{len(question.encode())} bytes")
     citable = [
         entry["id"]
         for entry in bounded["evidence"]

@@ -71,6 +71,30 @@ describe('deployments', () => {
     expect(rows()).toHaveLength(3)
   })
 
+  it('lists the other projects when one cannot be loaded', async () => {
+    projects = [shop, { id: 9, name: 'Blog' }]
+    const answers = { '/projects': projects, '/projects/1/deployments': deployments }
+    api.get.mockImplementation(async (path) => {
+      if (!answers[path]) throw unreachable()
+      return response(answers[path])
+    })
+    await open()
+    expect(rows()).toHaveLength(3)
+    expect(page.find('[role="alert"]').textContent).toBe('The deployments of Blog could not be loaded. The others are listed below.')
+    answers['/projects/9/deployments'] = []
+    await page.press('Retry')
+    expect(page.find('[role="alert"]')).toBeNull()
+  })
+
+  it('shows an error when no project can be loaded', async () => {
+    api.get.mockImplementation(async (path) => {
+      if (path !== '/projects') throw unreachable()
+      return response(projects)
+    })
+    await open()
+    expect(page.find('[role="alert"]').textContent).toBe('The deployments could not be loaded. Check your connection, then try again.')
+  })
+
   it('shows an error instead of an empty history and loads again on Retry', async () => {
     api.get.mockRejectedValue(unreachable())
     await open()

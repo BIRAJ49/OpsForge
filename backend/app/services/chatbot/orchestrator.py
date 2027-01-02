@@ -1,6 +1,7 @@
 """Evidence-first chatbot orchestration. Model never invokes tools or writes."""
 
-from app.schemas.chatbot import ContextRequest
+from app.core.logging import log_failure
+from app.schemas.chatbot import ContextRequest, ModelAnswer
 from app.services.chatbot import inference
 from app.services.chatbot.attachments import collect_attachment
 from app.services.chatbot.knowledge.retrieval import retrieve
@@ -15,6 +16,15 @@ from app.services.chatbot.tools.ci import collect_ci
 WITHHELD = {
     "sensitive_file": "it may hold passwords or keys",
     "empty_file": "it is empty",
+}
+NO_ANSWER = {
+    "text": "The model is unavailable or did not return a usable answer.",
+    "missing": "A configured and responsive OpsMind model",
+}
+TOO_LONG = {
+    "text": "This question is too long for the model. Ask it in fewer words, or attach"
+    " long text as a file.",
+    "missing": "A shorter question",
 }
 LIVE_SOURCES = {"gitops", "kubernetes", "monitoring", "logs"}
 
@@ -75,6 +85,19 @@ def _from_cluster(project, request: ContextRequest, here: bool) -> list:
     return []
 
 
+def _ask_model(
+    question: str, context: list, history: list[dict]
+) -> tuple[ModelAnswer | None, dict]:
+    """The answer of the model, and what to say when there is none."""
+    try:
+        return inference.get_answer(
+            question, context, without_small_talk(history)
+        ), NO_ANSWER
+    except inference.QuestionTooLong as exc:
+        log_failure("opsmind_question_length", exc)
+        return None, TOO_LONG
+
+
 def answer_question(
     question: str,
     project,
@@ -120,7 +143,7 @@ def answer_question(
         if entry["status"] in WITHHELD
     )
     missing.extend(knowledge_missing)
-    result = inference.get_answer(question, context, without_small_talk(history))
+    result, problem = _ask_model(question, context, history)
     if result is not None:
         return {
             **result.model_dump(),
@@ -148,7 +171,7 @@ def answer_question(
     observations.extend(_describe_attachment(entry) for entry, _ in attached)
     observations.extend(_describe(details) for _, details in extra)
     observations.append(
-        "The model is unavailable or did not return a usable answer. "
+        f"{problem['text']} "
         "This is only what OpsForge found; nothing was run or changed."
     )
     return {
@@ -156,7 +179,7 @@ def answer_question(
         "evidence_ids": [
             item["id"] for item in evidence if item["status"] in {"ok", "partial"}
         ],
-        "missing_evidence": ["A configured and responsive OpsMind model", *missing],
+        "missing_evidence": [problem["missing"], *missing],
         "evidence": evidence,
         "status": "degraded",
         "model_version": None,

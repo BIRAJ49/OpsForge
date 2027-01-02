@@ -226,3 +226,32 @@ def test_it_cleans_up_as_long_as_the_server_runs(monkeypatch):
     assert stopped_at > 1
     asyncio.run(asyncio.sleep(0.05))
     assert len(runs) == stopped_at
+
+
+@pytest.mark.parametrize(
+    "started, status",
+    [
+        (None, "not_confirmed"),
+        (NOW - timedelta(minutes=11), "not_confirmed"),
+        (NOW - timedelta(minutes=5), "executing"),
+    ],
+)
+def test_an_action_does_not_run_for_ever(user_id, started, status):
+    with SessionLocal() as db:
+        project = shop(user_id)
+        db.add(project)
+        db.flush()
+        action = HealingAction(
+            project_id=project.id,
+            action_type="restart pod",
+            status="executing",
+            executed_at=started,
+        )
+        db.add(action)
+        db.commit()
+        action_id = action.id
+
+    service.clean_up(NOW)
+
+    with SessionLocal() as db:
+        assert db.get(HealingAction, action_id).status == status

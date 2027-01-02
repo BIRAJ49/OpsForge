@@ -51,7 +51,15 @@ def test_every_project_can_be_deployed_once_it_is_switched_on(
     assert _answers(client, owner, project_id) == [True] * 4
 
 
-@pytest.mark.parametrize("status, expected", [("synced", True), ("rejected", False)])
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        ("synced", True),
+        ("rejected", False),
+        ("not_confirmed", False),
+        ("requested", False),
+    ],
+)
 def test_a_project_from_before_can_still_be_deployed(client, owner, status, expected):
     project_id = _create_project(client, owner, "shop")["id"]
     _register(project_id, status)

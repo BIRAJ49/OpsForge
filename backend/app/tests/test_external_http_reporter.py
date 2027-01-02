@@ -78,6 +78,8 @@ def test_collector_combines_real_aggregates_with_workload_snapshot(monkeypatch):
     assert report == {
         "pod_count": 1,
         "ready_pods": 1,
+        "workload_count": 1,
+        "ready_workloads": 1,
         "container_restarts": 1,
         "cpu_cores": 0.25,
         "memory_mib": 128.0,

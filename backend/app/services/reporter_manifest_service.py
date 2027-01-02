@@ -9,7 +9,11 @@ import yaml
 from app.cluster_reporter import NAME, NAME_LABEL, SETTINGS
 from app.cluster_reporter import __file__ as program_path
 
-IMAGE = "python:3.12-alpine"
+# The same one as in the Dockerfile of the server. Without the digest it could change later.
+IMAGE = (
+    "python:3.12-alpine3.24"
+    "@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"
+)
 PROGRAM = "reporter.py"
 PROGRAM_FOLDER = "/app"
 NOBODY = 65534

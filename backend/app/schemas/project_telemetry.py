@@ -9,6 +9,9 @@ class ExternalTelemetry(BaseModel):
 
     pod_count: int = Field(ge=0, le=100_000)
     ready_pods: int = Field(ge=0, le=100_000)
+    # How many Deployments and the like there are, and how many have a ready pod.
+    workload_count: int | None = Field(default=None, ge=0, le=100_000)
+    ready_workloads: int | None = Field(default=None, ge=0, le=100_000)
     container_restarts: int = Field(ge=0, le=1_000_000_000)
     cpu_cores: float | None = Field(default=None, ge=0, le=100_000)
     memory_mib: float | None = Field(default=None, ge=0, le=1_000_000_000)
@@ -20,6 +23,8 @@ class ExternalTelemetry(BaseModel):
     def readiness_counts(self) -> Self:
         if self.ready_pods > self.pod_count:
             raise ValueError("Ready pods exceed the observed pod count")
+        if (self.ready_workloads or 0) > (self.workload_count or 0):
+            raise ValueError("Ready workloads exceed the observed workload count")
         return self
 
     @model_validator(mode="after")

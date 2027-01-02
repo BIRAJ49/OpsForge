@@ -56,6 +56,7 @@ SUBJECTS = {
     SILENT: "No reports from {app}",
     UP: "{app} works again",
 }
+PART_DOWN = "Part of {app} is down"
 NAMESPACES = f"{{namespace=~{dumps(PROJECT_NAMESPACE_PATTERN.pattern)}}}"
 WANTED_PODS = (
     f"kube_deployment_spec_replicas{NAMESPACES} > 0"
@@ -89,7 +90,7 @@ def _deployed_app(missing: list[str], parts: int) -> Observation:
     return Observation(
         DOWN,
         f"No pod is available for: {', '.join(missing)}.",
-        SUBJECTS[DOWN] if len(missing) == parts else "Part of {app} is down",
+        SUBJECTS[DOWN] if len(missing) == parts else PART_DOWN,
     )
 
 
@@ -120,6 +121,17 @@ def _reported_app(
             " the reporter on purpose, disconnect it on the Monitoring page.",
         )
     pods, ready = connection.snapshot["pod_count"], connection.snapshot["ready_pods"]
+    # A reporter from before this was counted does not say it.
+    parts = connection.snapshot.get("workload_count") or 0
+    broken = parts - (connection.snapshot.get("ready_workloads") or 0)
+    if ready and broken:
+        return Observation(
+            DOWN,
+            f"{broken} of its {parts} parts {'has' if broken == 1 else 'have'} no ready"
+            " pod. A part is, for example, a Deployment or a StatefulSet. To see which"
+            " one it is, run kubectl get pods in the namespace of the app.",
+            PART_DOWN,
+        )
     if ready:
         return Observation(UP, f"Ready pods: {ready} of {pods}.")
     if pods:

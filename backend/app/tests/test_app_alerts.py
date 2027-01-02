@@ -60,19 +60,25 @@ class App:
         self.now = datetime.now(UTC)
         self.deployed = {}
 
-    def run(self, minutes, ready=None, pods=2):
+    def run(self, minutes, ready=None, pods=2, parts=(None, None)):
         """Let time pass. Without `ready` no report arrives."""
         for _ in range(minutes):
             self.now += timedelta(minutes=1)
             if ready is not None:
-                self.report(ready, pods)
+                self.report(ready, pods, *parts)
             service.check_apps(self.deployed, self.now)
 
-    def report(self, ready, pods):
+    def report(self, ready, pods, ready_parts=None, parts=None):
         with SessionLocal() as db:
             connection = db.get(ProjectTelemetryConnection, self.id)
             connection.received_at = self.now
-            connection.snapshot = {**SNAPSHOT, "ready_pods": ready, "pod_count": pods}
+            connection.snapshot = {
+                **SNAPSHOT,
+                "ready_pods": ready,
+                "pod_count": pods,
+                "ready_workloads": ready_parts,
+                "workload_count": parts,
+            }
             db.commit()
 
     def alert(self):
@@ -151,6 +157,27 @@ def test_an_app_without_pods_may_have_been_stopped_on_purpose(app, inbox):
     app.run(4, ready=0, pods=0)
     assert inbox.subjects == ["shop is down"]
     assert "If you stopped it on purpose" in inbox.messages[0][1].text
+
+
+@pytest.mark.parametrize(
+    ("ready_parts", "text"),
+    [(1, "2 of its 3 parts have no ready pod."), (2, "1 of its 3 parts has no ready")],
+)
+def test_a_running_database_does_not_hide_that_the_app_is_down(
+    app, inbox, ready_parts, text
+):
+    app.run(5, ready=3, pods=3, parts=(3, 3))
+    app.run(4, ready=ready_parts, pods=3, parts=(ready_parts, 3))
+    assert inbox.subjects == ["Part of shop is down"]
+    assert text in inbox.messages[0][1].text
+    app.run(4, ready=3, pods=3, parts=(3, 3))
+    assert inbox.subjects[1:] == ["shop works again"]
+
+
+def test_an_older_reporter_still_counts_pods_only(app, inbox):
+    app.run(5, ready=2)
+    app.run(10, ready=1)
+    assert inbox.messages == []
 
 
 def test_the_owner_hears_when_regular_reports_stop(app, inbox):

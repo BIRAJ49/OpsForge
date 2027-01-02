@@ -192,6 +192,22 @@ def test_failed_restarts_are_recorded_and_not_repeated(
     workspace.apps.patch_namespaced_deployment.assert_called_once()
 
 
+def test_a_running_action_says_when_it_started(workspace, monkeypatch):
+    """The clean-up needs it, in case the server stops before there is a result."""
+    seen = []
+
+    async def perform(db, action, *_rest):
+        db.refresh(action)
+        seen.append((action.status, action.executed_at))
+        return {"status": "submitted"}
+
+    monkeypatch.setattr(routes, "perform_action", perform)
+    workspace.execute(workspace.request(RESTART))
+    [(status, started)] = seen
+    assert status == "executing"
+    assert started is not None
+
+
 def test_unexpected_failures_stay_private(workspace, monkeypatch):
     perform = AsyncMock(side_effect=RuntimeError("private diagnostics"))
     monkeypatch.setattr(routes, "perform_action", perform)
