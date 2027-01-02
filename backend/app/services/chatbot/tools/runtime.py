@@ -441,64 +441,27 @@ def _logs(namespace, pods, minutes, deadline):
     }, partial
 
 
+def _why_not_read(project, source, here):
+    """The reason why this source is not even asked, or None."""
+    if project is None:
+        return "Select a project"
+    if not settings.CHATBOT_RUNTIME_ENABLED:
+        return RUNTIME_DISABLED
+    if not here:
+        return RUNS_ELSEWHERE
+    if source in {"monitoring", "logs"} and not project.monitoring_enabled:
+        return MONITORING_DISABLED
+    return None
+
+
 def collect_runtime(project, source, minutes, here=True):
     """One requested source per turn. Never substitute mock or other project data."""
-    if project is None:
-        return _record(source, project, "unavailable", reason="Select a project")
-    if not settings.CHATBOT_RUNTIME_ENABLED:
-        return _record(source, project, "unavailable", reason=RUNTIME_DISABLED)
-    if not here:
-        return _record(source, project, "unavailable", reason=RUNS_ELSEWHERE)
-    if source in {"monitoring", "logs"} and not project.monitoring_enabled:
-        return _record(
-            source,
-            project,
-            "unavailable",
-            reason=MONITORING_DISABLED,
-        )
+    reason = _why_not_read(project, source, here)
+    if reason:
+        return _record(source, project, "unavailable", reason=reason)
     deadline = monotonic() + settings.CHATBOT_RUNTIME_BUDGET_SECONDS
     try:
-        app_name, namespace, application = _read_application(project, deadline)
-        if source == "gitops":
-            status = application.get("status") or {}
-            operation = status.get("operationState") or {}
-            return _record(
-                source,
-                project,
-                "ok",
-                details={
-                    "application": app_name,
-                    "namespace": namespace,
-                    "sync": text((status.get("sync") or {}).get("status")) or "unknown",
-                    "health": text((status.get("health") or {}).get("status"))
-                    or "unknown",
-                    "revision": text((status.get("sync") or {}).get("revision")),
-                    "operation_phase": text(operation.get("phase")),
-                    "observed_at_source": text(status.get("reconciledAt")),
-                },
-            )
-        workloads, pods, partial = _inventory(
-            app_name, namespace, application, deadline
-        )
-        if source == "kubernetes":
-            if not workloads:
-                raise ScopeUnavailable("No verified supported tracked deployments")
-            return _record(
-                source,
-                project,
-                "partial" if partial else "ok",
-                details={
-                    "namespace": namespace,
-                    "workloads": workloads,
-                    "pods": pods,
-                },
-                reason="Inventory incomplete" if partial else None,
-            )
-        if source not in {"monitoring", "logs"}:
-            raise ScopeUnavailable("Unsupported live evidence source")
-        return _scoped_source(
-            project, source, namespace, pods, minutes, partial, deadline
-        )
+        return _read_source(project, source, minutes, deadline)
     except ScopeUnavailable as exc:
         return _record(source, project, "unavailable", reason=str(exc), minutes=minutes)
     except Exception:
@@ -510,6 +473,46 @@ def collect_runtime(project, source, minutes, here=True):
             reason=RUNTIME_UNAVAILABLE,
             minutes=minutes,
         )
+
+
+def _read_source(project, source, minutes, deadline):
+    app_name, namespace, application = _read_application(project, deadline)
+    if source == "gitops":
+        return _record(
+            source,
+            project,
+            "ok",
+            details=_gitops_details(app_name, namespace, application),
+        )
+    workloads, pods, partial = _inventory(app_name, namespace, application, deadline)
+    if source == "kubernetes":
+        if not workloads:
+            raise ScopeUnavailable("No verified supported tracked deployments")
+        return _record(
+            source,
+            project,
+            "partial" if partial else "ok",
+            details={"namespace": namespace, "workloads": workloads, "pods": pods},
+            reason="Inventory incomplete" if partial else None,
+        )
+    if source not in {"monitoring", "logs"}:
+        raise ScopeUnavailable("Unsupported live evidence source")
+    return _scoped_source(project, source, namespace, pods, minutes, partial, deadline)
+
+
+def _gitops_details(app_name, namespace, application):
+    status = application.get("status") or {}
+    operation = status.get("operationState") or {}
+    sync = status.get("sync") or {}
+    return {
+        "application": app_name,
+        "namespace": namespace,
+        "sync": text(sync.get("status")) or "unknown",
+        "health": text((status.get("health") or {}).get("status")) or "unknown",
+        "revision": text(sync.get("revision")),
+        "operation_phase": text(operation.get("phase")),
+        "observed_at_source": text(status.get("reconciledAt")),
+    }
 
 
 def _scoped_source(project, source, namespace, pods, minutes, partial, deadline):

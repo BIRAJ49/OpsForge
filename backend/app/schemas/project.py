@@ -8,6 +8,7 @@ from app.schemas.request_input import (
     Address,
     BranchName,
     Description,
+    FilePaths,
     RequestInput,
     ShortText,
 )
@@ -65,6 +66,8 @@ class GitHubPushRequest(RequestInput):
     github_repo_url: Address | None = None
     branch_name: BranchName | None = None
     new_branch_name: BranchName | None = None
+    # The files of the branch that the person agreed to replace.
+    replace_files: FilePaths = []
 
 
 class ProjectSummary(BaseModel):

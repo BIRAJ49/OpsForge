@@ -154,10 +154,8 @@ def test_server_refuses_to_write_files(client, admin_token):
     answers = [
         client.post(f"{base}/generate-from-analysis", headers=headers),
         client.post(f"{base}/generate", headers=headers),
-        client.get(f"{base}/result", headers=headers),
-        client.get(f"{base}/download/zip", headers=headers),
     ]
-    assert [answer.status_code for answer in answers] == [409] * 4
+    assert [answer.status_code for answer in answers] == [409] * 2
     assert {answer.json()["error_code"] for answer in answers} == {
         "STACK_NOT_SUPPORTED"
     }

@@ -1,10 +1,11 @@
-import { ArrowLeft, Files, Rocket, UploadCloud } from 'lucide-react'
+import { ArrowLeft, Files, RefreshCw, Rocket, UploadCloud } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ProjectPicker } from '../components/ProjectPicker'
 import { Button, ButtonLink } from '../components/ui/Button'
 import { Card, CardContent, CardHeader } from '../components/ui/Card'
 import { DashboardMetric, StatStrip } from '../components/ui/DashboardPanels'
+import { confirmAction } from '../components/ui/confirm'
 import { Notice } from '../components/ui/Notice'
 import { PanelError, PanelLoading, SkeletonText } from '../components/ui/PanelState'
 import { Path } from '../components/ui/Path'
@@ -137,7 +138,32 @@ function AnalysisHeader({ title, description, children }) {
   )
 }
 
-function Analysis({ projectId, project, analysis, files, options, generated, onSaved }) {
+const readAgainQuestion = {
+  title: 'Read the repository again?',
+  text: 'OpsForge fetches the newest code from GitHub. Changes you made to the setup are replaced by what it finds. Generated files stay as they are.',
+  action: 'Read again',
+}
+
+/** For a project whose code is on GitHub, where it may have changed since. */
+function ReadAgain({ projectId, disabled, onRead, onProblem }) {
+  const [reading, setReading] = useState(false)
+
+  async function read() {
+    if (!await confirmAction(readAgainQuestion)) return
+    setReading(true)
+    try {
+      await projectAnalyzerApi.readRepositoryAgain(projectId)
+      onRead()
+    } catch (error) {
+      onProblem({ tone: 'error', text: apiErrorMessage(error, 'The repository could not be read. Try again in a moment.') })
+      setReading(false)
+    }
+  }
+
+  return <Button variant="ghost" icon={RefreshCw} loading={reading} disabled={disabled} onClick={read}>Read again</Button>
+}
+
+function Analysis({ projectId, project, analysis, files, options, generated, note, onSaved, onRead }) {
   const navigate = useNavigateFromHere()
   const details = analysis.analysis_json || {}
   const existing = filesInRepository(details)
@@ -145,7 +171,7 @@ function Analysis({ projectId, project, analysis, files, options, generated, onS
   const [keep, setKeep] = useState(true)
   const [editing, setEditing] = useState(false)
   const [generating, setGenerating] = useState(false)
-  const [message, setMessage] = useState(null)
+  const [message, setMessage] = useState(note)
   const profile = details.project_profile || null
   const count = selected.length
   const missing = missingTemplates(details, options)
@@ -186,6 +212,7 @@ function Analysis({ projectId, project, analysis, files, options, generated, onS
   return (
     <>
       <AnalysisHeader title={project.name} description={describeResult(details, missing)}>
+        {project.github_repo_url && <ReadAgain projectId={projectId} disabled={generating} onRead={onRead} onProblem={setMessage} />}
         <ButtonLink to={`/app/generated-files?project=${projectId}`} variant="secondary" icon={Files}>Generated files</ButtonLink>
         {action}
       </AnalysisHeader>
@@ -230,12 +257,19 @@ function AnalysisLoading() {
 function ProjectResult({ projectId }) {
   const request = useCallback(() => loadAnalysis(projectId), [projectId])
   const { data, loading, problem, retry, update } = useLoad(request, loadProblem)
+  const [note, setNote] = useState(null)
+
+  function showNewAnalysis() {
+    setNote({ tone: 'success', text: 'The repository was read again. This is what OpsForge found in it now.' })
+    retry()
+  }
+
   return (
     <div className="grid gap-6">
       {loading && <AnalysisLoading />}
       {problem && <><AnalysisHeader title="Project analysis" /><PanelError onRetry={retry}>{problem}</PanelError></>}
       {data && !data.analysis && <><AnalysisHeader title={data.project.name} /><NoAnalysis project={data.project} /></>}
-      {data?.analysis && <Analysis projectId={projectId} {...data} onSaved={(changed) => update((known) => ({ ...known, ...changed }))} />}
+      {data?.analysis && <Analysis projectId={projectId} {...data} note={note} onRead={showNewAnalysis} onSaved={(changed) => update((known) => ({ ...known, ...changed }))} />}
     </div>
   )
 }

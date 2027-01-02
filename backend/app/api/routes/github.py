@@ -67,35 +67,6 @@ def _upgrade_legacy_workflow(
             file.content = workflow["content"]
 
 
-@router.post("/projects/{project_id}/github/create-repo")
-async def create_repo(
-    project_id: int,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    project = project_for_user(project_id, db, current_user)
-    await _hold_project(db, project)
-    project.github_repo_url, _ = github_service.project_repository(db, project)
-    github_username = get_user_config_value(db, "github", current_user, "login")
-    result = await github_service.create_repo(
-        project, get_user_secret(db, "github", current_user), github_username
-    )
-    ip, ua = request_meta(request)
-    record_audit(
-        db,
-        user_id=current_user.id,
-        action="GitHub repo creation",
-        resource_type="project",
-        resource_id=project.id,
-        ip_address=ip,
-        user_agent=ua,
-        status=result["status"],
-    )
-    db.commit()
-    return success_response("GitHub repository creation requested", result)
-
-
 @router.get("/projects/{project_id}/github/push-target")
 def push_target(
     project_id: int,
@@ -190,13 +161,22 @@ async def push_files(
     github_username = get_user_config_value(db, "github", current_user, "login")
     _upgrade_legacy_workflow(project, files, github_username)
     name_owner(project, files, repo_url, github_username)
-    result = await github_service.push_files(
-        repo_url,
-        files,
-        token,
-        payload.branch_name,
-        new_branch_name=payload.new_branch_name,
-    )
+    try:
+        result = await github_service.push_files(
+            repo_url,
+            files,
+            token,
+            payload.branch_name,
+            new_branch_name=payload.new_branch_name,
+            may_replace=payload.replace_files,
+        )
+    except github_service.FilesInTheWay as found:
+        return error_response(
+            "The branch has other versions of some of these files.",
+            "GITHUB_FILES_EXIST",
+            409,
+            {"files": found.paths},
+        )
     project.github_repo_url = result["repo_url"]
     ip, ua = request_meta(request)
     record_audit(
@@ -211,36 +191,6 @@ async def push_files(
     )
     db.commit()
     return success_response("Project files pushed to GitHub", result)
-
-
-@router.post("/projects/{project_id}/github/create-gitops-repo")
-async def create_gitops_repo(
-    project_id: int,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    project = project_for_user(project_id, db, current_user)
-    await _hold_project(db, project)
-    github_username = get_user_config_value(db, "github", current_user, "login")
-    result = await github_service.create_gitops_repo(
-        get_user_secret(db, "github", current_user), github_username
-    )
-    if result.get("url"):
-        project.gitops_repo_url = result["url"]
-    ip, ua = request_meta(request)
-    record_audit(
-        db,
-        user_id=current_user.id,
-        action="GitOps repo creation",
-        resource_type="project",
-        resource_id=project.id,
-        ip_address=ip,
-        user_agent=ua,
-        status=result["status"],
-    )
-    db.commit()
-    return success_response("GitOps repository creation requested", result)
 
 
 @router.get("/projects/{project_id}/images")

@@ -145,6 +145,7 @@ export default function Incidents() {
   const chosen = params.get('project') || ''
   const shown = (incidents || []).filter((incident) => !chosen || String(incident.project_id) === chosen)
   const selected = shown.find((incident) => incident.id === selectedId) || shown[0]
+  const otherPlace = projects.some((project) => canDeploy(project)) ? ' or from a pod on the Kubernetes page' : ''
 
   function change(id, values) {
     update((now) => ({ ...now, incidents: now.incidents.map((incident) => (incident.id === id ? { ...incident, ...values } : incident)) }))
@@ -169,7 +170,7 @@ export default function Incidents() {
       {loading && <div className="ruled-panel"><PanelLoading label="Loading incidents…" rows={4} /></div>}
       {incidents && !selected && (
         <div className="ruled-panel ruled-panel-empty">
-          <p>{chosen && incidents.length ? 'This project has no incidents.' : `No incidents. You can record one from an alert on the Monitoring page${projects.some((project) => canDeploy(project)) ? ' or from a pod on the Kubernetes page' : ''}.`}</p>
+          <p>{chosen && incidents.length ? 'This project has no incidents.' : `No incidents. You can record one from an alert on the Monitoring page${otherPlace}.`}</p>
         </div>
       )}
       {selected && (

@@ -78,6 +78,57 @@ describe('pushing the generated files to GitHub', () => {
     expect(page.find('.notice').textContent).toBe(text)
   })
 
+  const pushTo = async (branch) => {
+    await open()
+    await page.press('Push to GitHub')
+    await page.choose('[name="target_branch"]', `branch:${branch}`)
+    await page.submit()
+  }
+
+  it('leads to a pull request when the files are not where the app is published from', async () => {
+    post.mockResolvedValue(response({ files_pushed: 2, repo_url: repository, branch: 'release/next #2', default_branch: 'main' }))
+    await pushTo('release/next')
+    expect(page.text()).toContain('The app is only published from main, so these files do nothing there yet.')
+    expect(page.control('Open a pull request on GitHub').getAttribute('href')).toBe(`${repository}/compare/main...release/next%20%232?expand=1`)
+  })
+
+  it('needs no pull request on the branch that the app is published from', async () => {
+    post.mockResolvedValue(response({ files_pushed: 2, repo_url: repository, branch: 'main', default_branch: 'main' }))
+    await pushTo('main')
+    expect(page.control('Open a pull request on GitHub')).toBeUndefined()
+  })
+
+  it('asks before it replaces files of the branch', async () => {
+    post.mockRejectedValueOnce(refused('GITHUB_FILES_EXIST', 409, '', { files: ['Dockerfile', 'README.md'] }))
+    await pushTo('main')
+    expect(page.find('.notice').textContent).toBe('Nothing was pushed yet. The branch main has another version of these 2 files:')
+    expect(page.texts('form li')).toEqual(['Dockerfile', 'README.md'])
+    expect(page.control('Push files')).toBeUndefined()
+    await page.press('Replace and push')
+    expect(post).toHaveBeenLastCalledWith(endpoint, { github_repo_url: repository, branch_name: 'main', replace_files: ['Dockerfile', 'README.md'] })
+    expect(page.text()).toContain('Pushed 2 files')
+    await page.press('Push to another branch')
+    expect(page.control('Push files')).toBeDefined()
+  })
+
+  it('offers a new branch in place of replacing a file', async () => {
+    post.mockRejectedValueOnce(refused('GITHUB_FILES_EXIST', 409, '', { files: ['README.md'] }))
+    await pushTo('release/next')
+    expect(page.text()).toContain('The branch release/next has another version of this file:')
+    await page.press('Push to a new branch')
+    expect(page.find('[name="base_branch"]').value).toBe('release/next')
+    expect(page.texts('form li')).toEqual([])
+    await page.type('[name="new_branch_name"]', 'opsforge/files')
+    await page.press('Create branch and push')
+    expect(post).toHaveBeenLastCalledWith(endpoint, { github_repo_url: repository, branch_name: 'release/next', new_branch_name: 'opsforge/files' })
+  })
+
+  it('says when GitHub allows no more requests', async () => {
+    post.mockRejectedValue(refused('GITHUB_BUSY', 429))
+    await pushTo('main')
+    expect(page.find('[role="alert"]').textContent).toContain('GitHub allows no more requests for now. Try again in an hour.')
+  })
+
   it('says when the account may not change the repository', async () => {
     post.mockRejectedValue(refused('GITHUB_WRITE_ACCESS_MISSING', 409))
     await open()

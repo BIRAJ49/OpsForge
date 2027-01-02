@@ -29,7 +29,7 @@ def _project():
 def test_project_targets_are_unique_and_immutable(client):
     token = _token(client, "scope@example.com")
     first = _create_project(client, token, "checkout")
-    second = _create_project(client, token, "checkout")
+    second = _create_project(client, token, "checkout", description="Another one")
     assert first["namespace"] != second["namespace"]
     assert namespace_service.is_project_namespace(first["namespace"], "dev")
     headers = {"Authorization": f"Bearer {token}"}

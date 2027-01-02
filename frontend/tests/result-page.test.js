@@ -47,6 +47,15 @@ describe('the generated project', () => {
     expect(page.all('.section-nav [aria-pressed="true"]').map((node) => node.textContent)).toEqual(['README'])
   })
 
+  it('leads to the analysis when the files of a repository were not chosen yet', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(response({ ...plan, files: {}, project: { name: 'Shop' } }))
+    await open()
+    expect(page.find('h1').textContent).toBe('Shop')
+    expect(page.text()).toContain('This project has no generated files yet.')
+    expect(page.control('Choose the files').getAttribute('href')).toBe('/app/projects/7/analysis')
+    expect(page.control('ZIP')).toBeUndefined()
+  })
+
   it('shows no depth when none was chosen', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(response({ ...plan, difficulty: null }))
     await open()
@@ -127,8 +136,8 @@ describe('the generated project', () => {
   })
 
   it('copes with a plan that has gaps', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue(response({ title: 'Bare', overview: 'Short.' }))
-    await open()
+    storage.set('opsforge_generated_projects', JSON.stringify([{ id: 'local-1', title: 'Bare', overview: 'Short.' }]))
+    await open('local-1')
     expect((await section('Features')).textContent).toContain('This project has no feature list.')
     expect((await section('Code files')).textContent).toContain('This project has no files.')
     expect((await section('README')).textContent).toContain('This project has no README.')

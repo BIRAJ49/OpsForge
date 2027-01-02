@@ -15,6 +15,8 @@ class GitHubRepository:
         self.blobs, self.trees, self.commits, self.pulls = {}, {}, {}, {}
         self.requests = []
         self.on_commit = lambda: None
+        # GitHub leaves out a part of the list when there are very many files.
+        self.truncated = False
         self.branches = {"main": self.commit(files, [])}
 
     @staticmethod
@@ -103,7 +105,13 @@ class GitHubRepository:
         if kind == "commits":
             return {"tree": {"sha": self.commits[value]["tree"]}}
         if kind == "trees":
-            return {"tree": self._entries(value, "recursive" in request.url.params)}
+            # The name of a commit works as well.
+            tree = self.commits.get(value, {"tree": value})["tree"]
+            entries = self._entries(tree, "recursive" in request.url.params)
+            return {
+                "tree": [] if self.truncated else entries,
+                "truncated": self.truncated,
+            }
         content = self.blobs[value].encode()
         return {
             "encoding": "base64",
@@ -136,11 +144,19 @@ class GitHubRepository:
         self.branches[data["ref"].removeprefix("refs/heads/")] = data["sha"]
         return {"ref": data["ref"]}
 
+    def _content(self, path, request):
+        files = self.trees[self.commits[request.url.params["ref"]]["tree"]]
+        if path not in files:
+            return httpx.Response(404)
+        return httpx.Response(200, json=self._file(path, files[path]))
+
     def __call__(self, request):
         self.requests.append(request)
         assert request.headers["authorization"].startswith("Bearer ")
         path = request.url.path.removeprefix(f"/repos/{OWNER}/{NAME}/")
         data = json.loads(request.content or b"null")
+        if path == request.url.path:
+            return httpx.Response(200, json={"default_branch": "main"})
         if path == "pulls":
             number = len(self.pulls) + 1
             self.pulls[number] = {**data, "state": "open", "merged": False}
@@ -155,7 +171,14 @@ class GitHubRepository:
                 "merge_base_commit": {"sha": base},
             }
             return httpx.Response(200, json=comparison)
+        if kind == "contents":
+            return self._content(value, request)
         kind, _, value = value.partition("/")
+        if request.method == "PATCH":
+            self.branches[value.removeprefix("heads/")] = data["sha"]
+            return httpx.Response(200, json={})
+        if kind == "ref" and value.removeprefix("heads/") not in self.branches:
+            return httpx.Response(404)
         if request.method == "POST":
             return httpx.Response(201, json=self._write(kind, data))
         return httpx.Response(200, json=self._read(kind, value, request))

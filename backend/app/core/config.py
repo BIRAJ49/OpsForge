@@ -44,7 +44,6 @@ class Settings(BaseSettings):
     GITHUB_USERNAME: str = "BIRAJ49"
     GITHUB_DEFAULT_BRANCH: str = "main"
     GITHUB_PROJECT_REPO_FORMAT: str = "opsforge-{project-name}"
-    GITHUB_GITOPS_REPO: str = "opsforge-gitops"
     GITHUB_OAUTH_CLIENT_ID: str | None = None
     GITHUB_OAUTH_CLIENT_SECRET: str | None = None
     GITHUB_OAUTH_REDIRECT_URI: str = (

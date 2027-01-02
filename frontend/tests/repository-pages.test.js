@@ -151,6 +151,14 @@ describe('pages for a repository', () => {
       expect(page.find('[role="alert"]').textContent).toBe(text)
     })
 
+    it('tells the limit that only the server knows', async () => {
+      post.mockRejectedValue(refused('TOO_MANY_FILES', 413, 'This code has more than 2000 files.'))
+      await start()
+      await choose(new File(['x'], 'shop.zip'))
+      await page.submit()
+      expect(page.find('[role="alert"]').textContent).toBe('This code has more than 2000 files.')
+    })
+
     it('refuses a ZIP that is too large before sending it', async () => {
       answers['/users/me/settings'] = unreachable()
       await start()
@@ -438,6 +446,41 @@ describe('pages for a repository', () => {
         await page.press('Generate 2 files')
         expect(page.find('.notice-floating').textContent).toBe('OpsForge has no template for this project, so there are no files to generate.')
       })
+    })
+
+    describe('of a project on GitHub', () => {
+      beforeEach(() => {
+        answers['/projects/7'].github_repo_url = 'https://github.com/me/shop'
+        vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValue(true))
+      })
+
+      it('reads the repository again, once somebody agrees', async () => {
+        post.mockResolvedValue(response({}))
+        await start()
+        await page.press('Read again')
+        expect(confirm.mock.calls[0][0]).toContain('Changes you made to the setup are replaced by what it finds.')
+        expect(post).not.toHaveBeenCalled()
+        answers[base] = { ...answers[base], risk_score: 12 }
+        await page.press('Read again')
+        expect(post.mock.calls).toEqual([['/projects/7/analyze-github-repo', {}]])
+        expect(page.find('.notice-floating').textContent).toBe('The repository was read again. This is what OpsForge found in it now.')
+        expect(page.texts('.stat-strip .dashboard-metric-value')).toContain('12')
+      })
+
+      it('keeps the result when the repository cannot be read', async () => {
+        confirm.mockReset().mockReturnValue(true)
+        post.mockRejectedValue(refused('GITHUB_IMPORT_FAILED', 404))
+        await start()
+        await page.press('Read again')
+        expect(page.find('.notice-floating').textContent).toContain('The repository could not be imported.')
+        expect(page.texts('.stat-strip .dashboard-metric-value')).toContain('31')
+        expect(page.control('Read again').disabled).toBe(false)
+      })
+    })
+
+    it('offers to read only what is on GitHub', async () => {
+      await start()
+      expect(page.control('Read again')).toBeUndefined()
     })
 
     it('says so when a project has none', async () => {

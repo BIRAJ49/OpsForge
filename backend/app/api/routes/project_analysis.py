@@ -1,23 +1,26 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db, release_connection
 from app.core.permissions import (
+    count_for_user,
     get_current_user,
     project_for_user,
     request_meta,
     user_rate_limit,
 )
-from app.core.exceptions import UPLOAD_ERRORS
+from app.core.exceptions import PUBLIC_ERRORS, UPLOAD_ERRORS
 from app.core.logging import log_failure
 from app.core.places import Places
 from app.core.response import error_response, success_response
-from app.models.project import AppType, DeploymentType, Environment
+from app.models.project import AppType, DeploymentType, Environment, Project
 from app.models.project_analysis import (
     AnalysisFileSummary,
+    ProjectAnalysis,
     UploadedProject,
     UploadStatus,
     UploadType,
@@ -42,15 +45,18 @@ from app.services.generate_from_analysis_service import (
 from app.services.github_repo_analyzer_service import (
     BRANCH_INVALID,
     BRANCH_NOT_FOUND,
+    GITHUB_BUSY,
     clone_github_repo,
 )
+from app.services.github_service import project_repository
 from app.services.integration_service import get_user_config_value, get_user_secret
 from app.services.project_analyzer_service import (
+    Findings,
     latest_analysis,
     read_code,
     save_analysis,
 )
-from app.services.project_service import create_project, stack_text
+from app.services.project_service import create_project, repeated_project, stack_text
 from app.services.setup_values import setup_problem
 from app.services.upload_service import (
     cleanup_upload_path,
@@ -71,6 +77,46 @@ IMPORT_ERRORS = {
     BRANCH_NOT_FOUND: "GITHUB_IMPORT_BRANCH_NOT_FOUND",
     BRANCH_INVALID: "GITHUB_BRANCH_INVALID",
 }
+
+
+def _read_repository(db: Session, user, address: str, branch: str | None) -> Findings:
+    """Fetch a repository from GitHub and read it, without waiting for the database."""
+    token = get_user_secret(db, "github", user)
+    if not token:
+        # GitHub counts those of all people together, and allows 60 in an hour.
+        count_for_user(user, "github-without-account", 10, 60 * 60, GITHUB_BUSY)
+    release_connection(db)
+    root = None
+    try:
+        with ANALYSES.one_for(user.id):
+            root = clone_github_repo(address, branch, token)
+            return read_code(root)
+    finally:
+        if root:
+            cleanup_upload_path(root)
+
+
+def _import_problem(exc: HTTPException) -> JSONResponse:
+    code, message = PUBLIC_ERRORS.get(
+        (exc.status_code, exc.detail), (IMPORT_FAILED, IMPORT_FAILED_MESSAGE)
+    )
+    # Some of them mean something else when files are pushed.
+    return error_response(message, IMPORT_ERRORS.get(exc.detail, code), exc.status_code)
+
+
+def _analyzed(project: Project, analysis: ProjectAnalysis) -> dict:
+    return {
+        "project": {"id": project.id, "name": project.name},
+        "analysis": ProjectAnalysisOut.model_validate(analysis).model_dump(),
+    }
+
+
+def _again(db: Session, project: Project) -> JSONResponse:
+    """The answer to a request that was sent twice."""
+    return success_response(
+        "Project was analyzed before",
+        _analyzed(project, latest_analysis(db, project.id)),
+    )
 
 
 @router.post("/upload", dependencies=READS_CODE)
@@ -108,16 +154,18 @@ def upload_project(
         with ANALYSES.one_for(current_user.id):
             root, meta = extract_zip_upload(file)
             findings = read_code(root)
+        source = {"original_filename": shown_name(file.filename), **meta}
+        repeated = repeated_project(db, details, current_user, **source)
+        if repeated:
+            return _again(db, repeated)
         project = create_project(db, details, current_user)
         project.stack = stack_text(findings.data["detected_stack"])
         upload = UploadedProject(
             project_id=project.id,
             owner_id=current_user.id,
             upload_type=UploadType.zip,
-            original_filename=shown_name(file.filename),
             branch_name=branch_name,
-            file_count=meta["file_count"],
-            total_size=meta["total_size"],
+            **source,
             status=UploadStatus.analyzed,
         )
         db.add(upload)
@@ -145,9 +193,8 @@ def upload_project(
         return success_response(
             "Project analyzed successfully",
             {
-                "project": {"id": project.id, "name": project.name},
+                **_analyzed(project, analysis),
                 "upload": UploadedProjectOut.model_validate(upload).model_dump(),
-                "analysis": ProjectAnalysisOut.model_validate(analysis).model_dump(),
             },
             201,
         )
@@ -197,37 +244,33 @@ def import_from_github(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    root = None
+    details = ProjectCreate(
+        name=payload.project_name,
+        description=payload.description,
+        app_type=AppType.fullstack,
+        deployment_type=payload.deployment_type,
+        environment=payload.environment,
+        monitoring_enabled=payload.monitoring_enabled,
+        security_scan_enabled=payload.security_scan_enabled,
+        auto_healing_enabled=payload.auto_healing_enabled,
+    )
+    source = {
+        "github_repo_url": payload.github_repo_url,
+        "branch_name": payload.branch_name,
+    }
+    repeated = repeated_project(db, details, current_user, **source)
+    if repeated:
+        return _again(db, repeated)
     try:
-        token = get_user_secret(db, "github", current_user)
-        release_connection(db)
-        with ANALYSES.one_for(current_user.id):
-            root = clone_github_repo(
-                payload.github_repo_url, payload.branch_name, token
-            )
-            findings = read_code(root)
-        project = create_project(
-            db,
-            ProjectCreate(
-                name=payload.project_name,
-                description=payload.description,
-                app_type=AppType.fullstack,
-                deployment_type=payload.deployment_type,
-                environment=payload.environment,
-                monitoring_enabled=payload.monitoring_enabled,
-                security_scan_enabled=payload.security_scan_enabled,
-                auto_healing_enabled=payload.auto_healing_enabled,
-            ),
-            current_user,
-        )
+        findings = _read_repository(db, current_user, *source.values())
+        project = create_project(db, details, current_user)
         project.github_repo_url = payload.github_repo_url
         project.stack = stack_text(findings.data["detected_stack"])
         upload = UploadedProject(
             project_id=project.id,
             owner_id=current_user.id,
             upload_type=UploadType.github,
-            github_repo_url=payload.github_repo_url,
-            branch_name=payload.branch_name,
+            **source,
             file_count=findings.data.get("file_count", 0),
             total_size=findings.data.get("total_size", 0),
             status=UploadStatus.analyzed,
@@ -247,26 +290,16 @@ def import_from_github(
         db.commit()
         return success_response(
             "GitHub repo analyzed successfully",
-            {
-                "project": {"id": project.id, "name": project.name},
-                "analysis": ProjectAnalysisOut.model_validate(analysis).model_dump(),
-            },
+            _analyzed(project, analysis),
             201,
         )
     except HTTPException as exc:
         db.rollback()
-        code, message = UPLOAD_ERRORS.get(
-            (exc.status_code, exc.detail),
-            (IMPORT_ERRORS.get(exc.detail, IMPORT_FAILED), IMPORT_FAILED_MESSAGE),
-        )
-        return error_response(message, code, exc.status_code)
+        return _import_problem(exc)
     except Exception as exc:
         db.rollback()
         log_failure(IMPORT_FAILED_MESSAGE, exc)
         return error_response(IMPORT_FAILED_MESSAGE, IMPORT_FAILED, 500)
-    finally:
-        if root:
-            cleanup_upload_path(root)
 
 
 @router.post("/{project_id}/analyze-github-repo", dependencies=READS_CODE)
@@ -277,19 +310,20 @@ def analyze_github_repo(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    """Read the repository of a project again, for example after its code has changed."""
     project = project_for_user(project_id, db, current_user)
-    repo_url = payload.github_repo_url or project.github_repo_url
+    known_url, known_branch = project_repository(db, project)
+    repo_url = payload.github_repo_url or known_url
     if not repo_url:
         return error_response(
             "GitHub repo URL is required", "GITHUB_REPO_REQUIRED", 400
         )
-    token = get_user_secret(db, "github", current_user)
-    release_connection(db)
-    root = None
+    branch = payload.branch_name or known_branch
     try:
-        with ANALYSES.one_for(current_user.id):
-            root = clone_github_repo(repo_url, payload.branch_name, token)
-            findings = read_code(root)
+        findings = _read_repository(db, current_user, repo_url, branch)
+        # It may have been deleted in the meantime.
+        db.expire(project)
+        project = project_for_user(project_id, db, current_user)
         project.stack = stack_text(findings.data["detected_stack"])
         analysis = save_analysis(db, project.id, current_user.id, findings)
         ip, ua = request_meta(request)
@@ -307,9 +341,9 @@ def analyze_github_repo(
             "Project analyzed successfully",
             ProjectAnalysisOut.model_validate(analysis).model_dump(),
         )
-    finally:
-        if root:
-            cleanup_upload_path(root)
+    except HTTPException as exc:
+        db.rollback()
+        return _import_problem(exc)
 
 
 @router.post("/{project_id}/analyze")

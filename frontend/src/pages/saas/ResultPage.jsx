@@ -174,6 +174,19 @@ function ResultLoading() {
   )
 }
 
+/** A project from a repository gets its files only when somebody has chosen them. */
+function NoFiles({ project }) {
+  return (
+    <Card className="mx-auto max-w-xl">
+      <CardContent className="p-6 sm:p-8">
+        <h1 className="page-title">{project.title}</h1>
+        <p className="page-description">This project has no generated files yet. Its analysis shows which ones OpsForge can write.</p>
+        <ButtonLink to={`/app/projects/${project.backendProjectId}/analysis`} className="mt-6">Choose the files</ButtonLink>
+      </CardContent>
+    </Card>
+  )
+}
+
 function NoResult() {
   return (
     <Card className="mx-auto max-w-xl">
@@ -279,5 +292,7 @@ export default function ResultPage() {
       </div>
     )
   }
-  return project ? <Result project={project} onChanged={(changed) => update(() => changed)} /> : <NoResult />
+  if (!project) return <NoResult />
+  if (project.backendProjectId && !Object.keys(project.files || {}).length) return <NoFiles project={project} />
+  return <Result project={project} onChanged={(changed) => update(() => changed)} />
 }

@@ -17,6 +17,8 @@ GITHUB_API_ROOT = "https://api.github.com"
 REPOSITORY_UNAVAILABLE = "GitHub repo not accessible. Reconnect GitHub and confirm the OAuth app has repository access."
 BRANCH_NOT_FOUND = "GitHub branch not found"
 BRANCH_INVALID = "GitHub branch name is invalid"
+ARCHIVE_TOO_LARGE = "GitHub repository archive is too large"
+GITHUB_BUSY = "GitHub allows no more requests"
 
 
 def _github_headers(token: str | None) -> dict[str, str]:
@@ -65,6 +67,14 @@ def github_repo_parts(repo_url: str) -> tuple[str, str]:
     return owner, repo
 
 
+def is_limited(response: httpx.Response) -> bool:
+    """GitHub answers 403 as well when somebody has asked too often."""
+    return response.status_code in {403, 429} and (
+        "retry-after" in response.headers
+        or response.headers.get("x-ratelimit-remaining") == "0"
+    )
+
+
 def _repository_url(owner: str, repo: str) -> str:
     return f"{GITHUB_API_ROOT}/repos/{quote(owner, safe='')}/{quote(repo, safe='')}"
 
@@ -99,6 +109,8 @@ def _download_archive(url: str, destination: Path, token: str | None) -> int:
         ) as response:
             if response.status_code == 404:
                 return response.status_code
+            if is_limited(response):
+                raise HTTPException(status_code=429, detail=GITHUB_BUSY)
             if response.status_code in {401, 403}:
                 raise HTTPException(status_code=400, detail=REPOSITORY_UNAVAILABLE)
             if response.status_code >= 400:
@@ -109,9 +121,7 @@ def _download_archive(url: str, destination: Path, token: str | None) -> int:
             content_length = response.headers.get("content-length", "")
             declared_size = int(content_length) if content_length.isdecimal() else 0
             if declared_size > max_bytes:
-                raise HTTPException(
-                    status_code=413, detail="GitHub repository archive is too large"
-                )
+                raise HTTPException(status_code=413, detail=ARCHIVE_TOO_LARGE)
             total = 0
             with destination.open("wb") as archive:
                 for chunk in response.iter_bytes(1024 * 1024):
@@ -119,7 +129,7 @@ def _download_archive(url: str, destination: Path, token: str | None) -> int:
                     if total > max_bytes:
                         raise HTTPException(
                             status_code=413,
-                            detail="GitHub repository archive is too large",
+                            detail=ARCHIVE_TOO_LARGE,
                         )
                     archive.write(chunk)
             return response.status_code
