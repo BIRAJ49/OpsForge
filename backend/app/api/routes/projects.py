@@ -20,6 +20,7 @@ from app.services.project_service import (
     analyzed_project_ids,
     create_project,
     list_projects,
+    repeated_project,
     stack_text,
     update_project,
 )
@@ -38,6 +39,12 @@ def create(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    repeated = repeated_project(db, payload, current_user)
+    if repeated:
+        return success_response(
+            "Project was created before",
+            ProjectOut.model_validate(repeated).model_dump(),
+        )
     project = create_project(db, payload, current_user)
     actions = ["Project creation"]
     if project.depth:

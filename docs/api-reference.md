@@ -88,11 +88,9 @@ Source: [`github.py`](../backend/app/api/routes/github.py)
 
 | Method | Path | Direct access |
 | --- | --- | --- |
-| POST | `/api/projects/{project_id}/github/create-repo` | Authenticated |
 | GET | `/api/projects/{project_id}/github/push-target` | Authenticated |
 | GET | `/api/projects/{project_id}/github/branches` | Authenticated |
 | POST | `/api/projects/{project_id}/github/push-generated-files` | Authenticated |
-| POST | `/api/projects/{project_id}/github/create-gitops-repo` | Authenticated |
 | GET | `/api/projects/{project_id}/images` | Authenticated |
 
 ## Gitops

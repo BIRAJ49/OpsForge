@@ -1,5 +1,6 @@
 import logging
 import re
+from collections.abc import Collection
 from urllib.parse import quote
 
 import httpx
@@ -12,7 +13,9 @@ from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.models.project_analysis import UploadedProject, UploadType
 from app.services.github_repo_analyzer_service import (
+    GITHUB_BUSY,
     github_repo_parts,
+    is_limited,
     validate_github_branch,
 )
 
@@ -26,12 +29,12 @@ IMAGE_TAG_PATTERN = re.compile(r"\w[\w.-]{0,127}")
 GITOPS_MANIFEST_PATH = re.compile(r"k8s/[^/]+\.ya?ml|helm/values\.yaml")
 
 
-def repo_name(project: Project) -> str:
-    return settings.GITHUB_PROJECT_REPO_FORMAT.replace("{project-name}", project.name)
+class FilesInTheWay(Exception):
+    """The branch has other content at these paths, and a push would replace it."""
 
-
-def repo_owner(github_username: str | None = None) -> str:
-    return github_username or settings.GITHUB_USERNAME
+    def __init__(self, paths: list[str]):
+        super().__init__("The branch has other versions of these files")
+        self.paths = paths
 
 
 def image_name(project: Project, tag: str = "latest") -> str:
@@ -57,55 +60,12 @@ def _upstream_failure(operation: str, status: int) -> HTTPException:
 
 def _write_failure(operation: str, response: httpx.Response) -> HTTPException:
     """GitHub also answers 404 when an account may read a repository but not change it."""
-    limited = (
-        "retry-after" in response.headers
-        or response.headers.get("x-ratelimit-remaining") == "0"
-    )
     failure = _upstream_failure(operation, response.status_code)
-    if response.status_code in (403, 404) and not limited:
+    if is_limited(response):
+        return HTTPException(429, GITHUB_BUSY)
+    if response.status_code in (403, 404):
         return HTTPException(409, WRITE_ACCESS_MISSING)
     return failure
-
-
-async def _check_created_repo(
-    client: httpx.AsyncClient,
-    response: httpx.Response,
-    token: str,
-    owner: str,
-    name: str,
-) -> None:
-    if response.status_code in (200, 201):
-        return
-    # GitHub also uses 422 for invalid repository names and other validation failures.
-    if response.status_code == 422:
-        existing = await client.get(
-            f"https://api.github.com/repos/{owner}/{name}",
-            headers=github_headers(token),
-        )
-        if existing.status_code == 200:
-            return
-    raise _upstream_failure("create repository", response.status_code)
-
-
-async def create_repo(
-    project: Project, token: str | None, github_username: str | None = None
-) -> dict:
-    if not token:
-        raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
-    if project.github_repo_url:
-        _, name = github_repo_parts(project.github_repo_url)
-        return {"status": "configured", "repo": name, "url": project.github_repo_url}
-    name = repo_name(project)
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(
-            "https://api.github.com/user/repos",
-            headers=github_headers(token),
-            json={"name": name, "private": False, "auto_init": True},
-        )
-        owner = repo_owner(github_username)
-        await _check_created_repo(client, resp, token, owner, name)
-    project.github_repo_url = f"https://github.com/{owner}/{name}"
-    return {"status": "configured", "repo": name, "url": project.github_repo_url}
 
 
 def project_repository(db: Session, project: Project) -> tuple[str | None, str | None]:
@@ -137,6 +97,8 @@ async def list_branches(repo_url: str, token: str | None, page: int) -> dict:
         )
     if response.status_code == 401:
         raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
+    if is_limited(response):
+        raise HTTPException(429, GITHUB_BUSY)
     if response.status_code in (403, 404):
         raise HTTPException(404, "GitHub repository branches are unavailable")
     if response.status_code != 200:
@@ -148,6 +110,37 @@ async def list_branches(repo_url: str, token: str | None, page: int) -> dict:
     }
 
 
+async def _shas_on_branch(
+    client: httpx.AsyncClient,
+    base_url: str,
+    headers: dict[str, str],
+    commit_sha: str,
+    paths: list[str],
+) -> dict[str, str]:
+    """What a commit has at these paths."""
+    response = await client.get(
+        f"{base_url}/git/trees/{commit_sha}", headers=headers, params={"recursive": "1"}
+    )
+    if response.status_code != 200:
+        raise _upstream_failure("read files", response.status_code)
+    tree = response.json()
+    if not tree.get("truncated"):
+        return {entry["path"]: entry["sha"] for entry in tree["tree"]}
+    # GitHub does not list all files of a very large repository at once.
+    found = {}
+    for path in paths:
+        response = await client.get(
+            f"{base_url}/contents/{quote(path)}",
+            headers=headers,
+            params={"ref": commit_sha},
+        )
+        if response.status_code == 200:
+            found[path] = response.json()["sha"]
+        elif response.status_code != 404:
+            raise _upstream_failure("read file", response.status_code)
+    return found
+
+
 async def _commit_generated_files(
     client: httpx.AsyncClient,
     base_url: str,
@@ -155,7 +148,9 @@ async def _commit_generated_files(
     parent_sha: str,
     files: list[GeneratedFile],
     message: str = "OpsForge: add generated DevOps files",
+    may_replace: set[str] | None = None,
 ) -> str:
+    """Without `may_replace`, nobody has to agree: a review decides about the commit."""
     commit = await client.get(f"{base_url}/git/commits/{parent_sha}", headers=headers)
     if commit.status_code != 200:
         raise _upstream_failure("commit", commit.status_code)
@@ -177,6 +172,13 @@ async def _commit_generated_files(
                 "sha": blob.json()["sha"],
             }
         )
+
+    if may_replace is not None:
+        new = {item["path"]: item["sha"] for item in tree_items}
+        known = await _shas_on_branch(client, base_url, headers, parent_sha, list(new))
+        replaced = [path for path in new if known.get(path, new[path]) != new[path]]
+        if not may_replace.issuperset(replaced):
+            raise FilesInTheWay(sorted(replaced))
 
     base_tree_sha = commit.json()["tree"]["sha"]
     tree = await client.post(
@@ -254,6 +256,7 @@ async def _push_to_existing_branch(
     headers: dict[str, str],
     branch_path: str,
     files: list[GeneratedFile],
+    may_replace: set[str],
 ) -> bool:
     for _ in range(3):
         parent_sha = await _branch_sha(
@@ -262,7 +265,7 @@ async def _push_to_existing_branch(
         if not parent_sha:
             raise HTTPException(404, "GitHub branch not found")
         commit_sha = await _commit_generated_files(
-            client, base_url, headers, parent_sha, files
+            client, base_url, headers, parent_sha, files, may_replace=may_replace
         )
         if commit_sha == parent_sha:
             return False
@@ -280,6 +283,17 @@ async def _push_to_existing_branch(
     raise HTTPException(409, "GitHub branch update rejected")
 
 
+async def _default_branch(
+    client: httpx.AsyncClient, base_url: str, headers: dict[str, str]
+) -> str | None:
+    """The branch that the generated workflow builds from. Nothing depends on it here."""
+    try:
+        response = await client.get(base_url, headers=headers)
+    except httpx.HTTPError:
+        return None
+    return response.json().get("default_branch") if response.is_success else None
+
+
 async def push_files(
     repo_url: str,
     files: list[GeneratedFile],
@@ -287,7 +301,9 @@ async def push_files(
     branch_name: str | None = None,
     *,
     new_branch_name: str | None = None,
+    may_replace: Collection[str] = (),
 ) -> dict:
+    """Raises FilesInTheWay when the branch has files that nobody agreed to replace."""
     if not token:
         raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
     owner, repo = github_repo_parts(repo_url)
@@ -320,42 +336,18 @@ async def push_files(
             changed = True
         else:
             changed = await _push_to_existing_branch(
-                client, base_url, headers, branch_path, files
+                client, base_url, headers, branch_path, files, set(may_replace)
             )
+        default_branch = await _default_branch(client, base_url, headers)
     return {
         "status": "configured",
         "repo": repo,
         "repo_url": f"https://github.com/{owner}/{repo}",
         "branch": new_branch or branch,
+        "default_branch": default_branch,
         "files_pushed": len(files) if changed else 0,
         "files_total": len(files),
         "changed": changed,
-    }
-
-
-async def create_gitops_repo(
-    token: str | None, github_username: str | None = None
-) -> dict:
-    if not token:
-        raise HTTPException(409, GITHUB_CONNECT_MESSAGE)
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(
-            "https://api.github.com/user/repos",
-            headers=github_headers(token),
-            json={
-                "name": settings.GITHUB_GITOPS_REPO,
-                "private": False,
-                "auto_init": True,
-            },
-        )
-        owner = repo_owner(github_username)
-        await _check_created_repo(
-            client, resp, token, owner, settings.GITHUB_GITOPS_REPO
-        )
-    return {
-        "status": "configured",
-        "repo": settings.GITHUB_GITOPS_REPO,
-        "url": f"https://github.com/{owner}/{settings.GITHUB_GITOPS_REPO}",
     }
 
 

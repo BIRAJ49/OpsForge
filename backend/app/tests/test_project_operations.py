@@ -24,7 +24,7 @@ def _token(client, email):
     return login.json()["data"]["access_token"]
 
 
-def _create_project(client, token, name):
+def _create_project(client, token, name, **details):
     return client.post(
         "/api/projects",
         headers={"Authorization": f"Bearer {token}"},
@@ -33,6 +33,7 @@ def _create_project(client, token, name):
             "app_type": "backend",
             "deployment_type": "gitops",
             "environment": "dev",
+            **details,
         },
     ).json()["data"]
 

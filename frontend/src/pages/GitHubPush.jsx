@@ -12,6 +12,57 @@ import { api, unwrap } from '../services/api'
 import { counted, environmentLabel, repositoryName } from '../utils/format'
 import { canDeploy } from '../utils/projects'
 
+function branchPath(branch) {
+  return branch.split('/').map((part) => encodeURIComponent(part)).join('/')
+}
+
+/** GitHub builds and publishes the app only from the default branch. */
+function OtherBranch({ repository, branch, main }) {
+  return (
+    <p className="text-sm leading-6 text-slate-400">
+      The app is only published from {main}, so these files do nothing there yet. <a className="text-link" href={`${repository}/compare/${branchPath(main)}...${branchPath(branch)}?expand=1`} target="_blank" rel="noreferrer">Open a pull request on GitHub</a> and merge it when you are happy with them.
+    </p>
+  )
+}
+
+function Pushed({ result, project, onAgain }) {
+  const { repo_url: repository, branch, default_branch: main } = result
+  const target = <a className="text-link" href={`${repository}/tree/${branchPath(branch)}`} target="_blank" rel="noreferrer">{repositoryName(repository)} on {branch}</a>
+  return (
+    <div className="grid gap-4">
+      <Notice tone="success">
+        {result.changed === false
+          ? <>No changes: {target} already has these files, so nothing was committed.</>
+          : <>Pushed {counted(result.files_pushed, 'file')} to {target}.</>}
+      </Notice>
+      {main && main !== branch && <OtherBranch repository={repository} branch={branch} main={main} />}
+      <p className="text-sm leading-6 text-slate-400">
+        If the repository has a workflow, GitHub starts it on its own. <a className="text-link" href={`${repository}/actions`} target="_blank" rel="noreferrer">See the workflow runs on GitHub</a>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {canDeploy(project) && <ButtonLink to={`/app/gitops?project=${project.project_id}`} variant="secondary">Continue in GitOps</ButtonLink>}
+        <Button variant="ghost" onClick={onAgain}>Push to another branch</Button>
+      </div>
+    </div>
+  )
+}
+
+/** Files that somebody else wrote, or changed since the last push. */
+function FilesInTheWay({ paths, branch, pushing, onReplace, onNewBranch }) {
+  const files = paths.length === 1 ? 'this file' : `these ${paths.length} files`
+  return (
+    <div className="grid gap-3">
+      <Notice tone="warning">Nothing was pushed yet. The branch {branch} has another version of {files}:</Notice>
+      <ul className="grid gap-1 font-mono text-sm wrap-anywhere">{paths.map((path) => <li key={path}>{path}</li>)}</ul>
+      <p className="text-sm leading-6 text-slate-400">A push replaces {paths.length === 1 ? 'it' : 'them'}. What was there stays in the Git history. To compare first, push to a new branch.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" icon={GitBranch} loading={pushing} onClick={onReplace}>Replace and push</Button>
+        <Button type="button" variant="secondary" disabled={pushing} onClick={onNewBranch}>Push to a new branch</Button>
+      </div>
+    </div>
+  )
+}
+
 function PushDestination({ endpoint, project }) {
   const [repoInput, setRepoInput] = useState('')
   const [branchData, setBranchData] = useState(null)
@@ -21,6 +72,7 @@ function PushDestination({ endpoint, project }) {
   const [loading, setLoading] = useState(Boolean(project.github_repo_url))
   const [pushing, setPushing] = useState(false)
   const [message, setMessage] = useState('')
+  const [inTheWay, setInTheWay] = useState([])
   const [result, setResult] = useState(null)
   const branches = branchData?.branches ?? []
   const creating = selection === 'new'
@@ -62,10 +114,17 @@ function PushDestination({ endpoint, project }) {
     setBase('')
     setNewName('')
     setMessage('')
+    setInTheWay([])
   }
 
-  async function push(event) {
-    event.preventDefault()
+  function changeBranch(next, from = base) {
+    setSelection(next)
+    setBase(from)
+    setMessage('')
+    setInTheWay([])
+  }
+
+  async function push(replaced = []) {
     if (!canPush || pushing || loading) return
     setMessage('')
     setPushing(true)
@@ -74,34 +133,19 @@ function PushDestination({ endpoint, project }) {
         github_repo_url: branchData.repo_url,
         branch_name: destination,
         ...(creating ? { new_branch_name: newName.trim() } : {}),
+        ...(replaced.length ? { replace_files: replaced } : {}),
       })))
+      setInTheWay([])
     } catch (error) {
-      setMessage(githubProblem(error, 'The files could not be pushed. Try again in a moment.'))
+      const { error_code: code, data } = error.response?.data ?? {}
+      if (code === 'GITHUB_FILES_EXIST') setInTheWay(data.files)
+      else setMessage(githubProblem(error, 'The files could not be pushed. Try again in a moment.'))
     } finally {
       setPushing(false)
     }
   }
 
-  if (result) {
-    const branchPath = result.branch.split('/').map((part) => encodeURIComponent(part)).join('/')
-    const target = <a className="text-link" href={`${result.repo_url}/tree/${branchPath}`} target="_blank" rel="noreferrer">{repositoryName(result.repo_url)} on {result.branch}</a>
-    return (
-      <div className="grid gap-4">
-        <Notice tone="success">
-          {result.changed === false
-            ? <>No changes: {target} already has these files, so nothing was committed.</>
-            : <>Pushed {counted(result.files_pushed, 'file')} to {target}.</>}
-        </Notice>
-        <p className="text-sm leading-6 text-slate-400">
-          If the repository has a workflow, GitHub starts it on its own. <a className="text-link" href={`${result.repo_url}/actions`} target="_blank" rel="noreferrer">See the workflow runs on GitHub</a>
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {canDeploy(project) && <ButtonLink to={`/app/gitops?project=${project.project_id}`} variant="secondary">Continue in GitOps</ButtonLink>}
-          <Button variant="ghost" onClick={() => setResult(null)}>Push to another branch</Button>
-        </div>
-      </div>
-    )
-  }
+  if (result) return <Pushed result={result} project={project} onAgain={() => setResult(null)} />
 
   return (
     <div className="space-y-4">
@@ -124,16 +168,16 @@ function PushDestination({ endpoint, project }) {
         <Button variant="secondary" onClick={() => requestBranches(project.github_repo_url)}>Retry loading branches</Button>
       )}
       {branchData && (
-        <form onSubmit={push}>
+        <form onSubmit={(event) => {
+          event.preventDefault()
+          void push()
+        }}>
           <fieldset disabled={pushing} className="min-w-0 space-y-4">
             {!project.github_repo_url && <p className="text-sm wrap-anywhere">Branches of {repositoryName(branchData.repo_url)}</p>}
             {branches.length ? (
               <>
                 <Field id="push-branch" label="Target branch">
-                  <select id="push-branch" name="target_branch" required value={selection} className="forge-field" onChange={(event) => {
-                    setSelection(event.target.value)
-                    setMessage('')
-                  }}>
+                  <select id="push-branch" name="target_branch" required value={selection} className="forge-field" onChange={(event) => changeBranch(event.target.value)}>
                     <option value="" disabled>Choose a branch</option>
                     {branches.map(branch => <option key={branch} value={`branch:${branch}`}>{branch}{branch === project.branch_name ? ' (project branch)' : ''}</option>)}
                     <option value="new">Create a new branch…</option>
@@ -157,7 +201,8 @@ function PushDestination({ endpoint, project }) {
             {branchData.next_page && (
               <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => requestBranches(branchData.repo_url, branchData.next_page)}>Load more branches</Button>
             )}
-            {branches.length > 0 && <div><Button icon={GitBranch} type="submit" loading={pushing} disabled={!canPush || loading}>{creating ? 'Create branch and push' : 'Push files'}</Button></div>}
+            {inTheWay.length > 0 && <FilesInTheWay paths={inTheWay} branch={destination} pushing={pushing} onReplace={() => push(inTheWay)} onNewBranch={() => changeBranch('new', destination)} />}
+            {branches.length > 0 && !inTheWay.length && <div><Button icon={GitBranch} type="submit" loading={pushing} disabled={!canPush || loading}>{creating ? 'Create branch and push' : 'Push files'}</Button></div>}
           </fieldset>
         </form>
       )}

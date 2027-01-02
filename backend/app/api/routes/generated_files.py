@@ -28,6 +28,7 @@ from app.services.generator_service import (
 )
 from app.services.integration_service import get_user_config_value
 from app.services.pdf_service import Block, build_pdf
+from app.services.project_analyzer_service import latest_analysis
 
 router = APIRouter(tags=["generated-files"])
 
@@ -44,6 +45,7 @@ TOOLS = {
     "security/": "Trivy",
 }
 CLUSTER_FOLDERS = ("k8s/", "helm/")
+NO_FILES = {409: {"description": "The files of the project were not generated yet"}}
 
 
 def _tools_for(project: Project, paths: list[str]) -> list[str]:
@@ -235,12 +237,14 @@ def _attachment(name: str, kind: str = "") -> dict[str, str]:
 
 
 def _project_files(db: Session, project_id: int, current_user=None):
+    """The saved files. Those of a described project are made when there are none."""
     files = db.scalars(
         select(GeneratedFile)
         .where(GeneratedFile.project_id == project_id)
         .order_by(GeneratedFile.file_path)
     ).all()
-    if not files:
+    # What a repository needs comes from its analysis, when somebody has chosen it.
+    if not files and not latest_analysis(db, project_id):
         project = db.get(Project, project_id)
         if project:
             github_username = (
@@ -249,6 +253,13 @@ def _project_files(db: Session, project_id: int, current_user=None):
                 else None
             )
             files = generate_files(db, project, github_username)
+    return files
+
+
+def _files_to_download(db: Session, project_id: int, current_user):
+    files = _project_files(db, project_id, current_user)
+    if not files:
+        raise HTTPException(status_code=409, detail="Project has no files yet")
     return files
 
 
@@ -267,7 +278,7 @@ def _record_download(
     )
 
 
-@router.get("/projects/{project_id}/download/zip")
+@router.get("/projects/{project_id}/download/zip", responses=NO_FILES)
 def download_project_zip(
     project_id: int,
     request: Request,
@@ -275,7 +286,7 @@ def download_project_zip(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
-    files = _project_files(db, project.id, current_user)
+    files = _files_to_download(db, project.id, current_user)
     archive = BytesIO()
     with ZipFile(archive, "w", ZIP_DEFLATED) as zip_file:
         for file in files:
@@ -329,7 +340,7 @@ def _plan_for(project: Project, result: dict) -> list[Block]:
     return blocks
 
 
-@router.get("/projects/{project_id}/download/pdf")
+@router.get("/projects/{project_id}/download/pdf", responses=NO_FILES)
 def download_project_pdf(
     project_id: int,
     request: Request,
@@ -337,7 +348,7 @@ def download_project_pdf(
     current_user=Depends(get_current_user),
 ):
     project = project_for_user(project_id, db, current_user)
-    files = _project_files(db, project.id, current_user)
+    files = _files_to_download(db, project.id, current_user)
     result = _result_for(project, files)
     ip, ua = request_meta(request)
     _record_download(db, project, current_user, request, "pdf")

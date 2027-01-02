@@ -9,10 +9,12 @@ from fastapi import HTTPException
 from app.core import config
 from app.core.exceptions import PUBLIC_ERRORS
 from app.services import github_service as github
+from app.services.github_repo_analyzer_service import GITHUB_BUSY
 from app.services.github_service import WRITE_ACCESS_MISSING
 from app.tests.test_integration_secrets import connect_github
 
 LATER = (502, "GitHub operation failed")
+LIMITED = (429, GITHUB_BUSY)
 
 
 def test_missing_write_access_has_a_message_of_its_own():
@@ -20,7 +22,7 @@ def test_missing_write_access_has_a_message_of_its_own():
     assert code == "GITHUB_WRITE_ACCESS_MISSING"
 
 
-def test_repository_creation_requires_github_connection(client, admin_token):
+def test_a_push_requires_a_github_connection(client, admin_token):
     headers = {"Authorization": f"Bearer {admin_token}"}
     response = client.post(
         "/api/projects",
@@ -33,52 +35,11 @@ def test_repository_creation_requires_github_connection(client, admin_token):
         },
     )
     project_id = response.json()["data"]["id"]
-    for action in ("create-repo", "push-generated-files"):
-        response = client.post(
-            f"/api/projects/{project_id}/github/{action}", headers=headers
-        )
-        assert response.status_code == 409
-        assert response.json()["error_code"] == "GITHUB_CONNECTION_REQUIRED"
-
-
-def test_repository_create_checks_upstream_result(monkeypatch):
-    import asyncio
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
-
-    import httpx
-    import pytest
-    from fastapi import HTTPException
-    from app.services import github_service as github
-
-    session = AsyncMock()
-    remote = session.__aenter__.return_value
-    monkeypatch.setattr(github.httpx, "AsyncClient", lambda **kwargs: session)
-    project = SimpleNamespace(name="example", github_repo_url=None)
-    remote.post.return_value = httpx.Response(201)
-    result = asyncio.run(github.create_repo(project, "test", "example"))
-    assert result["status"] == "configured"
-    remote.post.reset_mock()
-    assert asyncio.run(github.create_repo(project, "test", "example")) == result
-    remote.post.assert_not_awaited()
-    project.github_repo_url = None
-    remote.post.return_value = httpx.Response(422, text="internal diagnostic")
-    remote.get.return_value = httpx.Response(200)
-    assert (
-        asyncio.run(github.create_repo(project, "test", "example"))["status"]
-        == "configured"
+    response = client.post(
+        f"/api/projects/{project_id}/github/push-generated-files", headers=headers
     )
-    project.github_repo_url = None
-    remote.get.return_value = httpx.Response(404)
-    with pytest.raises(HTTPException) as err:
-        asyncio.run(github.create_repo(project, "test", "example"))
-    assert err.value.status_code == 502
-    assert err.value.detail == "GitHub operation failed"
-    remote.post.return_value = httpx.Response(201)
-    assert (
-        asyncio.run(github.create_gitops_repo("test", "example"))["status"]
-        == "configured"
-    )
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "GITHUB_CONNECTION_REQUIRED"
 
 
 def test_push_stops_on_failed_upstream_operation(monkeypatch):
@@ -100,10 +61,11 @@ def test_push_stops_on_failed_upstream_operation(monkeypatch):
         httpx.Response(200, json={"object": {"sha": "base"}}),
         httpx.Response(200, json={"tree": {"sha": "tree"}}),
         httpx.Response(201, json={"sha": "blob"}),
+        httpx.Response(200, json={"tree": []}),
         httpx.Response(201, json={"sha": "new-tree"}),
         httpx.Response(201, json={"sha": "new-commit"}),
     ]
-    for failing_index in range(5):
+    for failing_index in range(6):
         responses = iter(
             [*replies[:failing_index], httpx.Response(500, text="internal diagnostic")]
         )
@@ -116,14 +78,16 @@ def test_push_stops_on_failed_upstream_operation(monkeypatch):
         with pytest.raises(HTTPException) as err:
             asyncio.run(github.push_files(repo_url, files, "test", "feature/ops"))
         assert err.value.detail == "GitHub operation failed"
-    responses = iter(replies)
+    # Without the name of the default branch, the push is still done.
+    responses = iter([*replies, httpx.Response(500)])
     remote.patch.return_value = httpx.Response(200)
     result = asyncio.run(github.push_files(repo_url, files, "test", "feature/ops"))
     assert result["files_pushed"] == 1
     assert result["repo_url"] == repo_url
     assert result["branch"] == "feature/ops"
+    assert result["default_branch"] is None
     assert (
-        remote.get.call_args_list[-2]
+        remote.get.call_args_list[-4]
         .args[0]
         .endswith("/organization/existing/git/ref/heads/feature/ops")
     )
@@ -137,8 +101,8 @@ def test_push_stops_on_failed_upstream_operation(monkeypatch):
         (httpx.Response(403), (409, WRITE_ACCESS_MISSING)),
         # GitHub hides from strangers what they may not do.
         (httpx.Response(404), (409, WRITE_ACCESS_MISSING)),
-        (httpx.Response(403, headers={"Retry-After": "60"}), LATER),
-        (httpx.Response(403, headers={"X-RateLimit-Remaining": "0"}), LATER),
+        (httpx.Response(403, headers={"Retry-After": "60"}), LIMITED),
+        (httpx.Response(403, headers={"X-RateLimit-Remaining": "0"}), LIMITED),
         (httpx.Response(500), LATER),
     ],
 )
@@ -149,6 +113,7 @@ def test_push_without_write_access_says_so(monkeypatch, step, answer, expected):
     remote.get.side_effect = [
         httpx.Response(200, json={"object": {"sha": "base"}}),
         httpx.Response(200, json={"tree": {"sha": "tree"}}),
+        httpx.Response(200, json={"tree": []}),
     ]
     written = [httpx.Response(201, json={"sha": name}) for name in ("blob", "new-tree")]
     remote.post.side_effect = [*written[:step], answer]
@@ -182,6 +147,7 @@ def test_push_uses_existing_repo_default_branch_and_never_force_updates(monkeypa
             for response in (
                 httpx.Response(200, json={"object": {"sha": "base"}}),
                 httpx.Response(200, json={"tree": {"sha": "tree"}}),
+                httpx.Response(200, json={"tree": []}),
             )
         ],
     ]
@@ -218,6 +184,7 @@ def test_push_creates_new_branch_at_generated_commit(monkeypatch):
         httpx.Response(404),
         httpx.Response(200, json={"object": {"sha": "parent"}}),
         httpx.Response(200, json={"tree": {"sha": "base-tree"}}),
+        httpx.Response(200, json={"default_branch": "main"}),
     ]
     remote.post.side_effect = [
         httpx.Response(201, json={"sha": "generated-blob"}),
@@ -236,12 +203,15 @@ def test_push_creates_new_branch_at_generated_commit(monkeypatch):
     )
 
     assert result["branch"] == "opsforge/generated"
+    assert result["default_branch"] == "main"
     assert result["files_pushed"] == 1
-    api_url = "https://api.github.com/repos/organization/existing/git"
+    repository = "https://api.github.com/repos/organization/existing"
+    api_url = f"{repository}/git"
     assert [call.args[0] for call in remote.get.call_args_list] == [
         f"{api_url}/ref/heads/opsforge/generated",
         f"{api_url}/ref/heads/release/base",
         f"{api_url}/commits/parent",
+        repository,
     ]
     assert remote.post.call_args_list[1].kwargs["json"]["base_tree"] == "base-tree"
     assert remote.post.call_args_list[2].kwargs["json"]["parents"] == ["parent"]

@@ -1,10 +1,12 @@
+from datetime import UTC, datetime, timedelta
+
 from fastapi import HTTPException
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, defer
 
 from app.core.config import settings
 from app.models.project import Project
-from app.models.project_analysis import ProjectAnalysis
+from app.models.project_analysis import ProjectAnalysis, UploadedProject
 from app.models.user import User, UserRole
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.utils.file_builder import normalize_project_name
@@ -13,12 +15,40 @@ from app.services.namespace_service import is_isolated_project, new_project_name
 
 # Far more than anybody has, and few enough for the disk of the server.
 MOST_PROJECTS = 200
+REPEATED_WITHIN = timedelta(minutes=2)
 
 
 def _check_room(db: Session, user: User) -> None:
     count = select(func.count(Project.id)).where(Project.owner_id == user.id)
     if db.scalar(count) >= MOST_PROJECTS:
         raise HTTPException(409, "Project limit reached")
+
+
+def repeated_project(
+    db: Session, payload: ProjectCreate, user: User, **source
+) -> Project | None:
+    """The project that the same request made a moment ago.
+
+    An answer can get lost on its way, and then people send everything again. `source`
+    says what the upload of that project has to look like.
+    """
+    # The stack was replaced by the one that was found.
+    wanted = payload.model_dump(exclude={"name", "stack"})
+    same = (
+        select(Project)
+        .where(
+            Project.owner_id == user.id,
+            Project.name == normalize_project_name(payload.name),
+            Project.created_at > datetime.now(UTC) - REPEATED_WITHIN,
+            *(getattr(Project, key) == value for key, value in wanted.items()),
+        )
+        .order_by(Project.id.desc())
+    )
+    if source:
+        same = same.join(Project.uploaded_projects).where(
+            *(getattr(UploadedProject, key) == value for key, value in source.items())
+        )
+    return db.scalar(same.limit(1))
 
 
 def create_project(db: Session, payload: ProjectCreate, user: User) -> Project:

@@ -97,7 +97,9 @@ const publicErrors = new Map([
   ['GATEWAY_ERROR', 'The server is busy or took too long to respond. Try again in a moment.'],
   ['INTERNAL_SERVER_ERROR', 'Something went wrong on the server. Try again in a moment.'],
   ['GITHUB_CONNECTION_REQUIRED', 'Connect your GitHub account to continue.'],
+  ['GITHUB_BUSY', 'GitHub allows no more requests for now. Try again in an hour. With your own GitHub account connected, you do not share the limit with others.'],
   ['GITHUB_PUSH_RUNNING', 'Another push of this project is still running. Try again when it has finished.'],
+  ['NO_GENERATED_FILES', 'Generate the files of this project first.'],
   ['GITHUB_NO_GENERATED_FILES', 'Generate project files before pushing.'],
   ['GITHUB_REPO_REQUIRED', 'Enter an existing GitHub repository URL.'],
   ['GITHUB_REPO_INVALID', 'Enter a URL like https://github.com/owner/repo.'],
@@ -143,10 +145,12 @@ const publicErrors = new Map([
   ['SCAN_SOURCE_REQUIRED', 'Link a GitHub repository to this project, or upload a ZIP of its code.'],
 ])
 
+// Only the server knows which stack it has no template for, and what its limits are.
+const explainedByServer = new Set(['STACK_NOT_SUPPORTED', 'CODE_TOO_LARGE', 'TOO_MANY_FILES'])
+
 export function apiErrorMessage(error, fallback = 'Request failed') {
   const { error_code: code, message } = error?.response?.data || {}
-  // Only the server knows which stack it has no template for.
-  if (code === 'STACK_NOT_SUPPORTED' && message) return message
+  if (explainedByServer.has(code) && message) return message
   return publicErrors.get(code) || fallback
 }
 
@@ -175,11 +179,9 @@ export const projectAnalyzerApi = {
   importGithubProject(payload) {
     return api.post('/projects/import-from-github', payload)
   },
-  getUploadStatus(projectId) {
-    return api.get(`/projects/${projectId}/upload-status`)
-  },
-  analyzeProject(projectId) {
-    return api.post(`/projects/${projectId}/analyze`)
+  /** Fetches the repository of the project from GitHub once more. */
+  readRepositoryAgain(projectId) {
+    return api.post(`/projects/${projectId}/analyze-github-repo`, {})
   },
   getProjectAnalysis(projectId) {
     return api.get(`/projects/${projectId}/analysis`)

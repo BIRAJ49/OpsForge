@@ -29,7 +29,21 @@ ERRORS = {
 
 TOO_LONG_FOR_ITS_COLUMN = "22001"
 
+SMALLER_CODE = "Leave out folders that are not source code, such as node_modules."
+CODE_TOO_LARGE = (
+    "CODE_TOO_LARGE",
+    f"This code is larger than {settings.MAX_UPLOAD_SIZE_MB} MB. {SMALLER_CODE}",
+)
+TOO_MANY_FILES = (
+    "TOO_MANY_FILES",
+    f"This code has more than {settings.MAX_UPLOAD_FILE_COUNT} files. {SMALLER_CODE}",
+)
+
 GITHUB_PUSH_ERRORS = {
+    (429, "GitHub allows no more requests"): (
+        "GITHUB_BUSY",
+        "GitHub answers no more requests for now. Try again in an hour.",
+    ),
     (409, "Another push is running"): (
         "GITHUB_PUSH_RUNNING",
         "Another push of this project is still running. Try again when it has finished.",
@@ -234,6 +248,11 @@ ACCOUNT_ERRORS = {
     ),
 }
 UPLOAD_ERRORS = {
+    (413, "File too large"): CODE_TOO_LARGE,
+    (413, "Uncompressed ZIP payload is too large"): CODE_TOO_LARGE,
+    (413, "GitHub repository archive is too large"): CODE_TOO_LARGE,
+    (413, "ZIP contains too many entries"): TOO_MANY_FILES,
+    (413, "ZIP central directory is too large"): TOO_MANY_FILES,
     (409, "Project limit reached"): (
         "PROJECT_LIMIT",
         "You have as many projects as one account can have. Delete one that you no longer need.",
@@ -253,6 +272,13 @@ UPLOAD_ERRORS = {
     (400, "ZIP is protected with a password"): (
         "ZIP_ENCRYPTED",
         "This ZIP is protected with a password. Create it again without one.",
+    ),
+}
+
+FILE_ERRORS = {
+    (409, "Project has no files yet"): (
+        "NO_GENERATED_FILES",
+        "Generate the files of this project first.",
     ),
 }
 
@@ -287,6 +313,7 @@ PUBLIC_ERRORS = (
     | OPSMIND_ERRORS
     | INCIDENT_ERRORS
     | GUEST_ERRORS
+    | FILE_ERRORS
 )
 
 

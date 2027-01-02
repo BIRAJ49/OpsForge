@@ -552,6 +552,8 @@ def test_push_skips_commit_when_files_are_unchanged(monkeypatch):
     remote.get.side_effect = [
         httpx.Response(200, json={"object": {"sha": "parent"}}),
         httpx.Response(200, json={"tree": {"sha": "same-tree"}}),
+        httpx.Response(200, json={"tree": [{"path": "Dockerfile", "sha": "blob"}]}),
+        httpx.Response(200, json={"default_branch": "main"}),
     ]
     remote.post.side_effect = [
         httpx.Response(201, json={"sha": "blob"}),

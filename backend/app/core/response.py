@@ -20,10 +20,12 @@ def success_response(
 
 
 def error_response(
-    message: str, error_code: str, status_code: int = 400
+    message: str, error_code: str, status_code: int = 400, data: dict | None = None
 ) -> JSONResponse:
+    """With `data`, the page can say more than the code alone. It is public as well."""
+    content = {"success": False, "message": message, "error_code": error_code}
     return JSONResponse(
         status_code=status_code,
         headers={"Cache-Control": "no-store"},
-        content={"success": False, "message": message, "error_code": error_code},
+        content=content if data is None else {**content, "data": data},
     )

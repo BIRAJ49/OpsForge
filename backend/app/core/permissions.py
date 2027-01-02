@@ -33,7 +33,9 @@ def _forget_old_visitors(now: datetime) -> None:
         del _rate_store[key]
 
 
-def _count_request(key: str, limit: int, window_seconds: int) -> None:
+def _count_request(
+    key: str, limit: int, window_seconds: int, refusal: str = "Rate limit exceeded"
+) -> None:
     now = datetime.now(UTC)
     with _rate_lock:
         if len(_rate_store) > MANY_VISITORS:
@@ -42,7 +44,7 @@ def _count_request(key: str, limit: int, window_seconds: int) -> None:
         while bucket and bucket[0] < now - timedelta(seconds=window_seconds):
             bucket.popleft()
         if len(bucket) >= limit:
-            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+            raise HTTPException(status_code=429, detail=refusal)
         bucket.append(now)
 
 
@@ -79,6 +81,13 @@ def user_rate_limit(name: str, limit: int, window_seconds: int) -> Callable:
         _count_request(f"{name}:user:{current_user.id}", limit, window_seconds)
 
     return dependency
+
+
+def count_for_user(
+    user: User, name: str, limit: int, window_seconds: int, refusal: str
+) -> None:
+    """Like user_rate_limit, for a limit that only some requests of a route have."""
+    _count_request(f"{name}:user:{user.id}", limit, window_seconds, refusal)
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
