@@ -318,6 +318,14 @@ describe('app', () => {
       expect(document.title).toBe('Platform overview – OpsForge')
     })
 
+    it.each(['/app/deployments', '/app/gitops', '/app/kubernetes', '/app/logs', '/app/healing-actions'])('of the cluster (%s) say when the server runs no apps', async (path) => {
+      const user = { ...member, can_deploy: false }
+      answers['/users/me'] = { status: 200, data: { data: user } }
+      await open(path, user)
+      expect(heading()).toBe('This server does not run apps')
+      expect(control('Open Monitoring').getAttribute('href')).toBe('/app/monitoring')
+    })
+
     it('tell members that a page is for admins', async () => {
       await open('/admin/user-management', member)
       expect(heading()).toBe('Only admins can open this page')

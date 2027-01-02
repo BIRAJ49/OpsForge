@@ -23,7 +23,7 @@ import { useProjectChoice } from '../hooks/useProjectChoice'
 import { clusterErrorMessage } from '../services/api'
 import { isNotLive } from '../utils/liveMode'
 import { chartState, mergeMetricSeries } from '../utils/metricSeries'
-import { loadProjects } from '../utils/projects'
+import { canDeploy, loadProjects } from '../utils/projects'
 import { statusLabel, statusTone } from '../utils/status'
 
 const resourceMetrics = [
@@ -118,6 +118,8 @@ function ProjectHealth({ project, operator, reload, onRetry }) {
   const mode = snapshot?.mode
   const unreachable = error || mode === 'unavailable'
   const live = Boolean(snapshot) && mode !== 'unavailable' && !isNotLive(mode)
+  // Where the server runs no apps, the part about a cluster of your own says what to do.
+  const explained = isNotLive(mode) && (mode === 'disabled' || canDeploy(project))
 
   return (
     <>
@@ -134,7 +136,7 @@ function ProjectHealth({ project, operator, reload, onRetry }) {
         </div>
       )}
       {live && <LiveSections snapshot={snapshot} />}
-      {isNotLive(mode) && <NotLive mode={mode} project={project} linked={!operator} />}
+      {explained && <NotLive mode={mode} project={project} linked={!operator} />}
       {!loading && mode !== 'disabled' && <ProjectWorkloads projectId={project.id} reload={reload} optional={!live} />}
       {!loading && <ProjectAlertIncidents projectId={project.id} reload={reload} live={live} alerts={snapshot?.alerts || []} readable={snapshot?.alerts_mode === 'prometheus'} />}
       {live && <ProjectEvidence projectId={project.id} linked={!operator} />}

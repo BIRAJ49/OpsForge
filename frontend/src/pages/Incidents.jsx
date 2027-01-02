@@ -12,7 +12,7 @@ import { useLoad } from '../hooks/useLoad'
 import { api, clusterErrorMessage, unwrap } from '../services/api'
 import { counted } from '../utils/format'
 import { incidentSourceLabel, isExternalIncident } from '../utils/incidentSource'
-import { loadProjects } from '../utils/projects'
+import { canDeploy, loadProjects } from '../utils/projects'
 import { statusLabel } from '../utils/status'
 import './incidents.css'
 
@@ -22,8 +22,9 @@ const rollback = { endpoint: 'rollback', label: 'Request rollback', icon: Rotate
 const resolve = { endpoint: 'resolve', label: 'Mark as resolved', icon: CheckCircle2, failed: 'The incident could not be marked as resolved. Try again in a moment.' }
 
 /* What another system reports about itself cannot justify a change, so only a person can close it. */
-function actionsFor(incident) {
-  const changes = isExternalIncident(incident) ? [] : [suggest, restart, rollback]
+function actionsFor(incident, deployable) {
+  const advice = deployable ? [suggest, restart, rollback] : [suggest]
+  const changes = isExternalIncident(incident) ? [] : advice
   return incident.status === 'resolved' ? changes : [...changes, resolve]
 }
 
@@ -87,7 +88,7 @@ function Cause({ incident, onProblem }) {
   )
 }
 
-function IncidentDetail({ incident, onChange }) {
+function IncidentDetail({ incident, deployable, onChange }) {
   const [notice, setNotice] = useState(null)
   const facts = [
     ['Severity', <IncidentSeverity key="severity" severity={incident.severity} />],
@@ -120,7 +121,7 @@ function IncidentDetail({ incident, onChange }) {
       <Cause incident={incident} onProblem={warn} />
       <footer className="incident-detail-footer">
         <fieldset aria-label="Incident actions" className="flex flex-wrap gap-2">
-          {actionsFor(incident).map((action, index) => (
+          {actionsFor(incident, deployable).map((action, index) => (
             <Button key={action.endpoint} size="sm" variant={index ? 'secondary' : 'primary'} icon={action.icon} onClick={() => run(action)}>{action.label}</Button>
           ))}
         </fieldset>
@@ -168,14 +169,14 @@ export default function Incidents() {
       {loading && <div className="ruled-panel"><PanelLoading label="Loading incidents…" rows={4} /></div>}
       {incidents && !selected && (
         <div className="ruled-panel ruled-panel-empty">
-          <p>{chosen && incidents.length ? 'This project has no incidents.' : 'No incidents. You can record one from an alert on the Monitoring page or from a pod on the Kubernetes page.'}</p>
+          <p>{chosen && incidents.length ? 'This project has no incidents.' : `No incidents. You can record one from an alert on the Monitoring page${projects.some((project) => canDeploy(project)) ? ' or from a pod on the Kubernetes page' : ''}.`}</p>
         </div>
       )}
       {selected && (
         <div className="incident-workbench">
           <div className="incident-layout">
             <IncidentQueue incidents={shown} selectedId={selected.id} onSelect={setSelectedId} />
-            <IncidentDetail key={selected.id} incident={selected} onChange={(values) => change(selected.id, values)} />
+            <IncidentDetail key={selected.id} incident={selected} deployable={canDeploy(projects.find(({ id }) => id === selected.project_id) || {})} onChange={(values) => change(selected.id, values)} />
           </div>
         </div>
       )}

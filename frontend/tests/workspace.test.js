@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ActivityBar } from '../src/components/layout/ActivityBar'
 import { AppNav } from '../src/components/layout/AppNav'
 import { WorkspaceLayout } from '../src/components/layout/Sidebar'
-import { canAccess, isInSection, navigationPath } from '../src/config/navigation'
+import { canAccess, entriesFor, isInSection, navigationPath } from '../src/config/navigation'
 import { initials } from '../src/utils/people'
 import { api } from '../src/services/api'
 import { setUpPage, stubStorage } from './page'
@@ -34,6 +34,15 @@ describe('workspace frame', () => {
       expect(page.find('.workspace-breadcrumb').textContent).toBe('Admin consoleAudit logs')
       expect(page.find('aside').textContent).not.toContain('Upload repository')
       expect(page.control('New project')).toBeUndefined()
+    })
+
+    it.each([
+      [undefined, true], [true, true], [false, false],
+    ])('has the pages of the cluster only where apps can run (%s)', async (deploys, shown) => {
+      await open('/dashboard', { ...member, can_deploy: deploys })
+      const names = page.all('aside nav a').map((node) => node.textContent)
+      expect(['Deployments', 'GitOps', 'Kubernetes', 'Logs', 'Healing actions'].map((name) => names.includes(name))).toEqual(Array(5).fill(shown))
+      expect(names).toEqual(expect.arrayContaining(['Projects', 'Monitoring', 'Incidents', 'OpsMind']))
     })
 
     it.each([
@@ -260,6 +269,8 @@ describe('workspace frame', () => {
   })
 
   it('reads addresses and rights carefully', () => {
+    const items = [{ minRole: 'USER' }, { minRole: 'USER', deploys: true }, { minRole: 'ADMIN' }]
+    expect([entriesFor(undefined, items), entriesFor({ ...admin, can_deploy: false }, items)].map((entries) => entries.length)).toEqual([0, 2])
     expect(['/APP/PROJECTS///', '///', ''].map(navigationPath)).toEqual(['/app/projects', '/', '/'])
     expect(isInSection('/app/projects/7/analysis', '/app/projects')).toBe(false)
     expect(isInSection('/app/projects/7/github/push', '/app/projects')).toBe(true)

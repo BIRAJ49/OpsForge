@@ -10,6 +10,7 @@ import { later, refused, response, setUpPage, stubStorage, unreachable } from '.
 const user = { id: 11, role: 'USER', name: 'Test Operator', email: 'operator@example.com' }
 
 const made = { files: { 'README.md': '# Shop' }, features: ['Docker Compose file'], tools: ['Go', 'Redis'] }
+const used = (count) => ({ count, limit: 3, remaining: 3 - count })
 
 describe('generator page', () => {
   const page = setUpPage()
@@ -17,7 +18,7 @@ describe('generator page', () => {
   beforeEach(() => {
     sessionStorage.clear()
     stored = stubStorage()
-    post = vi.spyOn(api, 'post').mockResolvedValue(response({ id: 9, ...made }))
+    post = vi.spyOn(api, 'post').mockResolvedValue(response({ id: 9, ...made, usage: used(1) }))
   })
 
   function Result() {
@@ -39,7 +40,7 @@ describe('generator page', () => {
       expect(page.find('[role="alert"]').textContent).toContain('Describe what you want to build first.')
       expect(document.activeElement).toBe(page.find('textarea'))
       expect(post).not.toHaveBeenCalled()
-      await page.click(starting('Build a React and FastAPI SaaS dashboard'))
+      await page.click(starting('A React and FastAPI dashboard'))
       expect(page.find('textarea').value).toContain('React and FastAPI')
       expect(page.find('[role="alert"]')).toBeNull()
     })
@@ -108,6 +109,29 @@ describe('generator page', () => {
       expect(page.address()).toBe('/signup')
     })
 
+    it('goes by the server when an earlier answer was lost', async () => {
+      post.mockRejectedValueOnce(refused('GUEST_LIMIT', 429))
+      await open()
+      await page.type('textarea', 'A shop')
+      await page.submit()
+      expect(page.texts('.notice')).toEqual(['You have used all 3 guest generations. Create an account or log in to go on. Your text stays here.'])
+      expect(page.control('Generate project').disabled).toBe(true)
+      expect(page.find('textarea').value).toBe('A shop')
+    })
+
+    it('says when the browser cannot keep the files', async () => {
+      await open()
+      await page.type('textarea', 'A shop')
+      const keep = localStorage.setItem
+      vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+        if (key.includes('projects')) throw new DOMException('full', 'QuotaExceededError')
+        keep(key, value)
+      })
+      await page.submit()
+      expect(page.find('[role="alert"]').textContent).toContain('This browser has no room left for the files.')
+      expect(page.address()).toBe('/generate')
+    })
+
     it('says why it did not work and keeps the text', async () => {
       post.mockRejectedValueOnce(refused('RATE_LIMITED', 429)).mockRejectedValueOnce(unreachable())
       await open()
@@ -146,7 +170,8 @@ describe('generator page', () => {
       expect(post.mock.calls[0][1].name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
       expect(post.mock.calls[0][1]).toMatchObject({ template: null, depth: 'Intermediate' })
       expect(post).toHaveBeenCalledTimes(1)
-      expect(getProjects()[0].backendProjectId).toBe(9)
+      expect(getProjects()).toEqual([])
+      expect(page.address()).toBe('/result/backend-9')
       expect(result()).toBe('Saved')
     })
 
@@ -157,7 +182,7 @@ describe('generator page', () => {
       await page.click(starting('Beginner'))
       await page.press('Generate from template')
       expect(post.mock.calls).toEqual([['/projects', expect.objectContaining({ template: 'Docker', depth: 'Beginner' })]])
-      expect(getProjects()[0]).toMatchObject({ backendProjectId: 9, projectType: 'Docker', difficulty: 'Beginner' })
+      expect(page.address()).toBe('/result/backend-9')
     })
 
     it('sends the same single request again after a failure', async () => {
@@ -169,7 +194,6 @@ describe('generator page', () => {
       expect(getProjects()).toEqual([])
       await page.submit()
       expect(post.mock.calls.map(([path]) => path)).toEqual(['/projects', '/projects'])
-      expect(getProjects()).toHaveLength(1)
       expect(result()).toBe('Saved')
     })
 
@@ -194,7 +218,6 @@ describe('generator page', () => {
       await page.press('Somewhere else')
       await arrive()
       expect(page.address()).toBe('/elsewhere')
-      expect(getProjects()[0]).toMatchObject({ backendProjectId: 9, requirement: 'A shop' })
       expect(sessionStorage.getItem('opsforge_generator_draft')).toBeNull()
     })
 

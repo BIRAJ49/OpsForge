@@ -68,6 +68,14 @@ describe('Monitoring page', () => {
       expect(page.control('Ask OpsMind').getAttribute('href')).toBe('/app/opsmind?project=2&source=diagnosis')
     })
 
+    it('only speaks of an own cluster where the server runs no apps', async () => {
+      answers['/projects'] = answers['/projects'].map((project) => ({ ...project, can_deploy: false }))
+      answers['/monitoring/projects/1'] = { mode: 'not_connected' }
+      await open()
+      expect(page.text()).not.toContain('GitOps')
+      expect(page.text()).toContain('For a project that runs in your own cluster')
+    })
+
     it('says what is missing for the numbers of the application', async () => {
       answers['/monitoring/projects/1'] = { mode: 'argocd_api', http_metrics_mode: 'disabled' }
       await open()

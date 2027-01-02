@@ -64,20 +64,10 @@ describe('deployments', () => {
     expect(page.control('Propose a change').disabled).toBe(true)
   })
 
-  it('explains that deploying is switched off instead of offering it', async () => {
-    projects = [{ ...shop, can_deploy: false }]
-    deployments = []
-    await open()
-    expect(page.text()).toContain('Deploying is switched off')
-    expect(page.control('Open projects').getAttribute('href')).toBe('/app/projects')
-    expect(page.find('table')).toBeNull()
-    expect(page.text()).not.toContain('Propose a change')
-  })
-
-  it('keeps showing earlier deployments when deploying is switched off', async () => {
+  it('offers no change for a project that cannot be deployed here', async () => {
     projects = [{ ...shop, can_deploy: false }]
     await open()
-    expect(page.text()).toContain('Deploying is switched off')
+    expect(page.control('Propose a change').disabled).toBe(true)
     expect(rows()).toHaveLength(3)
   })
 

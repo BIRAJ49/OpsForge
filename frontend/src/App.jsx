@@ -1,6 +1,7 @@
 import { Component, startTransition, Suspense, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { DeployingOff } from './components/DeployingOff'
 import { ActivityBar } from './components/layout/ActivityBar'
 import { AppNav } from './components/layout/AppNav'
 import { WorkspaceLayout } from './components/layout/Sidebar'
@@ -36,7 +37,7 @@ function PageLoading() {
 }
 
 const staticTitles = {
-  '/': 'OpsForge: turn a repository into a running Kubernetes deployment',
+  '/': 'OpsForge: Docker, CI and Kubernetes files for your repository',
   '/login': 'Log in',
   '/signup': 'Create an account',
   '/forgot-password': 'Reset your password',
@@ -164,10 +165,11 @@ class CrashGuard extends Component {
   }
 }
 
-function ProtectedRoute({ user, admin = false, userOnly = false, children }) {
+function ProtectedRoute({ user, admin = false, userOnly = false, deploys = false, children }) {
   if (!user) return <AuthRequired />
   if (admin && user.role !== 'ADMIN') return <AdminRequired />
   if (userOnly && user.role === 'ADMIN') return <Navigate to="/admin/dashboard" replace />
+  if (deploys && user.can_deploy === false) return <DeployingOff />
   return children
 }
 
@@ -202,14 +204,14 @@ function PageRoutes({ user, onAuthenticated, onLogout }) {
         <Route path="/app/connect-github" element={<ProtectedRoute user={user}><pages.ConnectGitHub /></ProtectedRoute>} />
         <Route path="/app/generated-files" element={<ProtectedRoute user={user} userOnly><pages.GeneratedFiles /></ProtectedRoute>} />
         <Route path="/app/generated-files/:fileId" element={<ProtectedRoute user={user} userOnly><pages.GeneratedFilePreview /></ProtectedRoute>} />
-        <Route path="/app/deployments" element={<ProtectedRoute user={user} userOnly><pages.Deployments /></ProtectedRoute>} />
-        <Route path="/app/gitops" element={<ProtectedRoute user={user} userOnly><pages.GitOps /></ProtectedRoute>} />
-        <Route path="/app/kubernetes" element={<ProtectedRoute user={user} userOnly><pages.Kubernetes /></ProtectedRoute>} />
+        <Route path="/app/deployments" element={<ProtectedRoute user={user} userOnly deploys><pages.Deployments /></ProtectedRoute>} />
+        <Route path="/app/gitops" element={<ProtectedRoute user={user} userOnly deploys><pages.GitOps /></ProtectedRoute>} />
+        <Route path="/app/kubernetes" element={<ProtectedRoute user={user} userOnly deploys><pages.Kubernetes /></ProtectedRoute>} />
         <Route path="/app/monitoring" element={<ProtectedRoute user={user} userOnly><pages.Monitoring user={user} /></ProtectedRoute>} />
-        <Route path="/app/logs" element={<ProtectedRoute user={user} userOnly><pages.Logs /></ProtectedRoute>} />
+        <Route path="/app/logs" element={<ProtectedRoute user={user} userOnly deploys><pages.Logs /></ProtectedRoute>} />
         <Route path="/app/logs/external/:projectId" element={<ProtectedRoute user={user} userOnly><pages.ExternalProjectLogs /></ProtectedRoute>} />
         <Route path="/app/incidents" element={<ProtectedRoute user={user} userOnly><pages.Incidents /></ProtectedRoute>} />
-        <Route path="/app/healing-actions" element={<ProtectedRoute user={user} userOnly><pages.HealingActions user={user} /></ProtectedRoute>} />
+        <Route path="/app/healing-actions" element={<ProtectedRoute user={user} userOnly deploys><pages.HealingActions user={user} /></ProtectedRoute>} />
         <Route path="/app/opsmind" element={<ProtectedRoute user={user} userOnly><pages.OpsMindPage /></ProtectedRoute>} />
         <Route path="/app/chatbot" element={<ProtectedRoute user={user} userOnly><LegacyOpsMindRoute /></ProtectedRoute>} />
         <Route path="/app/ai-assistant" element={<ProtectedRoute user={user} userOnly><LegacyOpsMindRoute /></ProtectedRoute>} />

@@ -21,6 +21,7 @@ from app.core.response import success_response
 from app.models.chatbot import ChatConversation, ChatTurn
 from app.models.user import User
 from app.schemas.chatbot import ContextRequest, ConversationCreate, MessageCreate
+from app.services.argocd_service import can_deploy, runs_here
 from app.services.audit_service import record_audit
 from app.services.chatbot import attachments
 from app.services.chatbot.context import conversation_scope, redact, resolve_scope
@@ -99,7 +100,9 @@ def _audit(db, request, user, action, resource_id, status="success"):
 
 
 @router.get("/capabilities")
-def capabilities(current_user: User = Depends(get_current_user)):
+def capabilities(
+    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
     return success_response(
         "OpsMind capabilities",
         {
@@ -107,8 +110,10 @@ def capabilities(current_user: User = Depends(get_current_user)):
             "model_configured": settings.CHATBOT_ENABLED and model_configured(),
             "project_context": settings.CHATBOT_ENABLED,
             "generated_file_context": settings.CHATBOT_ENABLED,
+            # Live data comes from apps that this server runs.
             "live_telemetry": settings.CHATBOT_ENABLED
-            and settings.CHATBOT_RUNTIME_ENABLED,
+            and settings.CHATBOT_RUNTIME_ENABLED
+            and can_deploy(db, current_user.id),
             "stored_operational_context": settings.CHATBOT_ENABLED,
             "runtime_requires_verified_application": True,
             "knowledge_retrieval": settings.CHATBOT_ENABLED
@@ -317,13 +322,14 @@ def _answer(
             db.rollback()
             return ready
     records, ci_access = _operational_inputs(db, project, current_user, context)
+    here = project is not None and runs_here(db, project)
     # Eagerly load all required attributes before exiting the DB transaction.
     for obj in (project, file):
         if obj is not None:
             db.expunge(obj)
     db.rollback()
     return answer_question(
-        question, project, file, history, context, records, ci_access, attached
+        question, project, file, history, context, records, ci_access, attached, here
     )
 
 

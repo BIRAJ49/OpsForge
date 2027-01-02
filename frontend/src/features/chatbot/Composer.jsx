@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { fileSize } from '../../utils/format'
 import { READ_BYTES } from './attachment'
 import { FileName } from './FileName'
-import { MESSAGE_LIMIT, PERIOD_SOURCES, SOURCES } from './chatbotContext'
+import { MESSAGE_LIMIT, PERIOD_SOURCES, sourcesFor } from './chatbotContext'
 
 const projectLabel = project => (project.environment ? `${project.name} (${project.environment})` : project.name)
 
@@ -52,7 +52,7 @@ function FixedProject({ context, projects, file }) {
 }
 
 /** What the next question is about. The project and file stay fixed once a conversation has started. */
-function ContextChoices({ context, started, projects, files, disabled, onChange }) {
+function ContextChoices({ context, liveData, started, projects, files, disabled, onChange }) {
   const file = files.find(item => String(item.id) === context.fileId)
   const { source, projectId, recordId, lookback } = context
   const ProjectPart = started ? FixedProject : ProjectChoice
@@ -61,7 +61,7 @@ function ContextChoices({ context, started, projects, files, disabled, onChange 
       <ProjectPart context={context} projects={projects} files={files} file={file} disabled={disabled} onChange={onChange} />
       {(projectId || source !== 'configuration') && (
         <Choice label="Look at" value={source} disabled={disabled} onChange={value => onChange({ source: value, recordId: '' })}>
-          {Object.entries(SOURCES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          {sourcesFor(liveData, source).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </Choice>
       )}
       {recordId && <span className="opsmind-fixed">Record {recordId}</span>}

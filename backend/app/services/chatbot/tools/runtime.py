@@ -29,6 +29,7 @@ MAX_LOG_LINES = 20
 MAX_RESPONSE = 512_000
 RUNTIME_DISABLED = "Live chatbot evidence is disabled"
 MONITORING_DISABLED = "Monitoring is disabled for this project"
+RUNS_ELSEWHERE = "This server does not run the app of this project"
 RUNTIME_UNAVAILABLE = "Live integration unavailable"
 DNS_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$")
 LABEL_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-/]{0,252}$")
@@ -440,12 +441,14 @@ def _logs(namespace, pods, minutes, deadline):
     }, partial
 
 
-def collect_runtime(project, source, minutes):
+def collect_runtime(project, source, minutes, here=True):
     """One requested source per turn. Never substitute mock or other project data."""
     if project is None:
         return _record(source, project, "unavailable", reason="Select a project")
     if not settings.CHATBOT_RUNTIME_ENABLED:
         return _record(source, project, "unavailable", reason=RUNTIME_DISABLED)
+    if not here:
+        return _record(source, project, "unavailable", reason=RUNS_ELSEWHERE)
     if source in {"monitoring", "logs"} and not project.monitoring_enabled:
         return _record(
             source,

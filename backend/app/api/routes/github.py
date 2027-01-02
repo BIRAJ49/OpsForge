@@ -11,7 +11,7 @@ from app.models.generated_file import GeneratedFile
 from app.models.project import Project
 from app.schemas.project import GitHubPushRequest
 from app.services import github_service
-from app.services.argocd_service import deployable_ids
+from app.services.argocd_service import runs_here
 from app.services.audit_service import record_audit
 from app.services.described_project_service import build_described_files
 from app.services.generate_from_analysis_service import WORKFLOW_MARKER, name_owner
@@ -117,7 +117,7 @@ def push_target(
             "project_name": project.name,
             "environment": project.environment.value,
             "file_count": file_count,
-            "can_deploy": bool(deployable_ids(db, [project.id])),
+            "can_deploy": runs_here(db, project),
         },
     )
 

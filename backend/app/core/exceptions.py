@@ -256,6 +256,13 @@ UPLOAD_ERRORS = {
     ),
 }
 
+GUEST_ERRORS = {
+    (429, "Guest generation limit reached"): (
+        "GUEST_LIMIT",
+        "You have used all guest generations. Create an account or log in to go on.",
+    ),
+}
+
 INCIDENT_ERRORS = {
     (409, "Incident limit reached"): (
         "INCIDENT_LIMIT",
@@ -279,6 +286,7 @@ PUBLIC_ERRORS = (
     | UPLOAD_ERRORS
     | OPSMIND_ERRORS
     | INCIDENT_ERRORS
+    | GUEST_ERRORS
 )
 
 

@@ -368,8 +368,11 @@ def project_telemetry(project: Project) -> dict:
     }
 
 
-async def project_overview(project: Project) -> dict:
-    """Combine owned Argo health with verified namespace-scoped telemetry only."""
+async def project_overview(project: Project, here: bool = True) -> dict:
+    """Combine owned Argo health with verified namespace-scoped telemetry only.
+
+    The cluster is not asked about a project that does not run `here`.
+    """
     result = {
         "project_id": project.id,
         "mode": "disabled",
@@ -386,7 +389,7 @@ async def project_overview(project: Project) -> dict:
     if not project.monitoring_enabled:
         return result
 
-    application = await argocd_service.status(project)
+    application = await argocd_service.status(project) if here else {}
     if not application.get("registered"):
         return {**result, "mode": "not_connected"}
     telemetry = await run_in_threadpool(project_telemetry, project)

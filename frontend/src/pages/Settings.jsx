@@ -100,7 +100,7 @@ function Connections({ data }) {
         <Connection name="GitHub" text={gitHubText(connected, available)}>
           {(connected || available) && <ButtonLink size="sm" variant={connected ? 'secondary' : 'primary'} to="/app/connect-github" state={{ from: '/app/settings' }}>{connected ? 'Manage' : 'Connect GitHub'}</ButtonLink>}
         </Connection>
-        <Connection name="Kubernetes and Argo CD" text={services.managed_kubernetes ? 'This server deploys your projects from Git. A cluster of your own can send its metrics and logs.' : 'This server has no cluster. A cluster of your own can send its metrics and logs.'}>
+        <Connection name="Kubernetes and Argo CD" text={services.managed_kubernetes ? 'This server deploys your projects from Git. A cluster of your own can send its metrics and logs.' : 'This server does not run apps. A cluster of your own can send its metrics and logs.'}>
           {services.managed_kubernetes && <ButtonLink size="sm" variant="secondary" to="/app/gitops">Open GitOps</ButtonLink>}
           <ButtonLink size="sm" variant="secondary" to="/app/monitoring">Open Monitoring</ButtonLink>
         </Connection>

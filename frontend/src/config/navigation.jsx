@@ -50,6 +50,11 @@ export const roleRank = {
 
 export const canAccess = (role, minRole = 'USER') => (roleRank[role] || 0) >= roleRank[minRole]
 
+/** The menu entries for this person, without what the server cannot do. An account from an earlier version does not know it yet. */
+export function entriesFor(user, items) {
+  return items.filter(({ minRole, deploys }) => canAccess(user?.role, minRole) && !(deploys && user?.can_deploy === false))
+}
+
 export const userNavGroups = [
   ['Workspace', [
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, minRole: 'USER' },
@@ -60,15 +65,15 @@ export const userNavGroups = [
     { name: 'Generated files', path: '/app/generated-files', icon: ClipboardList, minRole: 'USER' },
   ]],
   ['Delivery', [
-    { name: 'Deployments', path: '/app/deployments', icon: Rocket, minRole: 'USER' },
-    { name: 'GitOps', path: '/app/gitops', icon: GitBranch, minRole: 'USER' },
-    { name: 'Kubernetes', path: '/app/kubernetes', icon: CloudCog, minRole: 'USER' },
+    { name: 'Deployments', path: '/app/deployments', icon: Rocket, minRole: 'USER', deploys: true },
+    { name: 'GitOps', path: '/app/gitops', icon: GitBranch, minRole: 'USER', deploys: true },
+    { name: 'Kubernetes', path: '/app/kubernetes', icon: CloudCog, minRole: 'USER', deploys: true },
   ]],
   ['Operations', [
     { name: 'Monitoring', path: '/app/monitoring', icon: Activity, minRole: 'USER' },
-    { name: 'Logs', path: '/app/logs', icon: TerminalSquare, minRole: 'USER' },
+    { name: 'Logs', path: '/app/logs', icon: TerminalSquare, minRole: 'USER', deploys: true },
     { name: 'Incidents', path: '/app/incidents', icon: ShieldAlert, minRole: 'USER' },
-    { name: 'Healing actions', path: '/app/healing-actions', icon: Wrench, minRole: 'USER' },
+    { name: 'Healing actions', path: '/app/healing-actions', icon: Wrench, minRole: 'USER', deploys: true },
     { name: 'OpsMind', path: '/app/opsmind', icon: BrainCircuit, minRole: 'USER' },
     { name: 'Security', path: '/app/security', icon: Lock, minRole: 'USER' },
   ]],

@@ -11,6 +11,7 @@ import { useLoad } from '../hooks/useLoad'
 import { useNavigateFromHere } from '../hooks/useNavigateFromHere'
 import { api, apiErrorMessage, projectAnalyzerApi, unwrap } from '../services/api'
 import { environmentLabel, projectTypeLabel } from '../utils/format'
+import { IMPORT_FORM } from '../utils/tabStorage'
 
 const MAX_ZIP_MB = 50
 const MEGABYTE = 1024 * 1024
@@ -24,14 +25,27 @@ function suggestedName(source) {
   return source.split('/').pop().replace(/\.(zip|git)$/i, '').replace(/-(main|master)$/i, '')
 }
 
-function RepositoryFields({ id, onAddress }) {
+/** What was entered before somebody left this page to connect GitHub. */
+function keptForm() {
+  try {
+    return JSON.parse(sessionStorage.getItem(IMPORT_FORM)) || {}
+  } catch {
+    return {}
+  }
+}
+
+function keepForm({ currentTarget: link }) {
+  sessionStorage.setItem(IMPORT_FORM, JSON.stringify(Object.fromEntries(new FormData(link.closest('form')))))
+}
+
+function RepositoryFields({ id, kept, onAddress }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
-      <Field id={`${id}-repository`} label="Repository address" hint={<>Private repository? <Link to="/app/connect-github" state={{ from: '/app/upload-project' }} className="text-link">Connect GitHub</Link> first.</>}>
-        <input id={`${id}-repository`} name="github_repo_url" type="url" required className="forge-field" placeholder="https://github.com/owner/repo" aria-describedby={`${id}-repository-hint`} onChange={(event) => onAddress(event.target.value.trim())} />
+      <Field id={`${id}-repository`} label="Repository address" hint={<>Private repository? <Link to="/app/connect-github" state={{ from: '/app/upload-project' }} className="text-link" onClick={keepForm}>Connect GitHub</Link> first.</>}>
+        <input id={`${id}-repository`} name="github_repo_url" type="url" required className="forge-field" defaultValue={kept.github_repo_url} placeholder="https://github.com/owner/repo" aria-describedby={`${id}-repository-hint`} onChange={(event) => onAddress(event.target.value.trim())} />
       </Field>
       <Field id={`${id}-branch`} label="Branch (optional)" hint="Empty means the default branch.">
-        <input id={`${id}-branch`} name="branch_name" className="forge-field" maxLength={255} placeholder="main" aria-describedby={`${id}-branch-hint`} />
+        <input id={`${id}-branch`} name="branch_name" className="forge-field" maxLength={255} defaultValue={kept.branch_name} placeholder="main" aria-describedby={`${id}-branch-hint`} />
       </Field>
     </div>
   )
@@ -83,12 +97,14 @@ export default function UploadProject() {
   const navigate = useNavigateFromHere()
   // Without the settings the page works as well, with development preselected.
   const { data: settings } = useLoad(loadSettings)
-  const [source, setSource] = useState('zip')
-  const [name, setName] = useState('')
-  const [named, setNamed] = useState(false)
+  const [kept] = useState(keptForm)
+  const [source, setSource] = useState('github_repo_url' in kept ? 'github' : 'zip')
+  const [name, setName] = useState(kept.project_name || '')
+  const [named, setNamed] = useState(Boolean(kept.project_name))
   const [uploaded, setUploaded] = useState(null)
   const [problem, setProblem] = useState('')
   const busy = uploaded !== null
+  const switchedOn = (name) => !('project_name' in kept) || name in kept
 
   /* The name follows the source until somebody types one. */
   function suggest(from) {
@@ -112,6 +128,7 @@ export default function UploadProject() {
     setUploaded(0)
     try {
       const { project } = unwrap(await sendProject(source, form, setUploaded))
+      sessionStorage.removeItem(IMPORT_FORM)
       void navigate(`/app/projects/${project.id}/analysis`)
     } catch (error) {
       setProblem(apiErrorMessage(error, 'The project could not be uploaded. Check your connection, then try again.'))
@@ -134,7 +151,7 @@ export default function UploadProject() {
         <div className="grid gap-6 p-5">
           {source === 'zip'
             ? <FileDrop name="file" accept=".zip" required label="ZIP file" prompt="Choose a ZIP file or drop it here" hint={`Up to ${MAX_ZIP_MB} MB`} onChoose={chooseFile} />
-            : <RepositoryFields id={id} onAddress={suggest} />}
+            : <RepositoryFields id={id} kept={kept} onAddress={suggest} />}
 
           <div className="grid gap-5 lg:grid-cols-2">
             <Field id={`${id}-name`} label="Project name">
@@ -144,14 +161,14 @@ export default function UploadProject() {
               />
             </Field>
             <Field id={`${id}-description`} label="Description (optional)">
-              <input id={`${id}-description`} name="description" className="forge-field" maxLength={8000} placeholder="What this project does" />
+              <input id={`${id}-description`} name="description" className="forge-field" maxLength={8000} defaultValue={kept.description} placeholder="What this project does" />
             </Field>
-            <SelectField id={`${id}-environment`} name="environment" label="Environment" options={['dev', 'staging', 'prod']} labelFor={environmentLabel} value={settings?.preferences.default_environment || 'dev'} />
-            <SelectField id={`${id}-target`} name="deployment_type" label="Deployment target" options={['docker', 'kubernetes', 'helm', 'gitops']} labelFor={projectTypeLabel} value="gitops" />
+            <SelectField id={`${id}-environment`} name="environment" label="Environment" options={['dev', 'staging', 'prod']} labelFor={environmentLabel} value={kept.environment || settings?.preferences.default_environment || 'dev'} />
+            <SelectField id={`${id}-target`} name="deployment_type" label="Deployment target" options={['docker', 'kubernetes', 'helm', 'gitops']} labelFor={projectTypeLabel} value={kept.deployment_type || 'gitops'} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Toggle name="monitoring_enabled" label="Monitoring" hint="Loads this project’s metrics, logs and alerts." checked />
-            <Toggle name="security_scan_enabled" label="Security scans" hint="Allows scans on the Security page and adds a scan to the generated workflow." checked />
+            <Toggle name="monitoring_enabled" label="Monitoring" hint="Loads this project’s metrics, logs and alerts." checked={switchedOn('monitoring_enabled')} />
+            <Toggle name="security_scan_enabled" label="Security scans" hint="Allows scans on the Security page and adds a scan to the generated workflow." checked={switchedOn('security_scan_enabled')} />
           </div>
           {problem && <Notice tone="error">{problem}</Notice>}
         </div>

@@ -19,9 +19,6 @@ router = APIRouter(prefix="/guest", tags=["guest"])
 GUEST_LIMIT = 3
 # The browser chooses its own name, so new names from one address are counted too.
 BROWSERS_OF_ONE_ADDRESS = 50
-LIMIT_REACHED = (
-    "Guest generation limit reached. Login or create an account to continue."
-)
 GUEST_ERRORS = {429: {"description": "The visitor has used all generations"}}
 GENERATIONS = [Depends(rate_limit("guest-generate", 30, 60))]
 BrowserName = Annotated[str | None, Header(max_length=100, pattern=NO_NUL)]
@@ -60,8 +57,11 @@ def _count_generation(db: Session, request: Request, x_guest_id: str | None) -> 
     row = db.scalar(select(GuestUsage).where(GuestUsage.guest_key == key))
     if not row:
         address = client_address(request)
+        # Not the limit of this visitor: tomorrow there is room again.
         if _browsers_today(db, address) >= BROWSERS_OF_ONE_ADDRESS:
-            raise HTTPException(status_code=429, detail=LIMIT_REACHED)
+            raise HTTPException(
+                status_code=429, detail="Too many new visitors from this address"
+            )
         row = GuestUsage(guest_key=key, ip_address=address, generation_count=0)
         db.add(row)
         db.flush()
@@ -72,7 +72,7 @@ def _count_generation(db: Session, request: Request, x_guest_id: str | None) -> 
         .values(generation_count=GuestUsage.generation_count + 1)
     )
     if not counted.rowcount:
-        raise HTTPException(status_code=429, detail=LIMIT_REACHED)
+        raise HTTPException(status_code=429, detail="Guest generation limit reached")
     db.refresh(row)
     return _usage(row.generation_count)
 

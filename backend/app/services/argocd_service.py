@@ -6,7 +6,7 @@ import httpx
 import yaml
 from kubernetes import client, config
 from kubernetes.client import ApiException
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from fastapi import HTTPException
@@ -432,13 +432,21 @@ def _get_application_from_kubernetes(name: str) -> dict | None:
         raise HTTPException(502, GITOPS_FAILURE) from exc
 
 
-def _registered_ids(db: Session, project_ids: list[int]) -> set[int]:
+def _registered_ids(db: Session, project_ids: list[int] | Select) -> set[int]:
     registrations = select(GitOpsOperation.project_id).where(
         GitOpsOperation.project_id.in_(project_ids),
         GitOpsOperation.kind == "registration",
         GitOpsOperation.status != "rejected",
     )
     return set(db.scalars(registrations.distinct()))
+
+
+def can_deploy(db: Session, owner_id: int) -> bool:
+    """Whether this person can deploy new projects here, or one from before."""
+    own = select(Project.id).where(Project.owner_id == owner_id)
+    return settings.PROJECT_NAMESPACE_PROVISIONING_ENABLED or bool(
+        _registered_ids(db, own)
+    )
 
 
 def deployable_ids(db: Session, project_ids: list[int]) -> set[int]:
@@ -449,6 +457,11 @@ def deployable_ids(db: Session, project_ids: list[int]) -> set[int]:
     if settings.PROJECT_NAMESPACE_PROVISIONING_ENABLED:
         return set(project_ids)
     return _registered_ids(db, project_ids)
+
+
+def runs_here(db: Session, project: Project) -> bool:
+    """Whether it makes sense to ask the cluster of this server about a project."""
+    return bool(deployable_ids(db, [project.id]))
 
 
 def require_unregistered(db: Session, project: Project) -> None:

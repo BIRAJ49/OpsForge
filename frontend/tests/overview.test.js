@@ -89,6 +89,14 @@ describe('Overview page', () => {
     expect(page.find('[aria-label="Latest project summary"]')).toBeNull()
   })
 
+  it('leads to the own cluster where the server runs no apps', async () => {
+    answers['/projects'] = answers['/projects'].map((project) => ({ ...project, can_deploy: false }))
+    answers['/monitoring/projects/1'] = { mode: 'not_connected' }
+    await open()
+    expect(page.text()).toContain('This server does not run apps. When Checkout runs in your own cluster, connect it on the Monitoring page.')
+    expect(page.control('Open Monitoring').getAttribute('href')).toBe('/app/monitoring?project=1')
+  })
+
   it('shows the records even when the cluster cannot be reached', async () => {
     answers['/monitoring/projects/1'] = refused('SERVICE_UNAVAILABLE', 503)
     await open()

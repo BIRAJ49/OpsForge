@@ -7,8 +7,8 @@ from app.core.config import settings
 from app.core.email import email_available
 from app.models.integration import Integration
 from app.models.user import User
-from app.schemas.user import UserOut
 from app.schemas.workspace_settings import WorkspacePreferences, WorkspaceSettingsUpdate
+from app.services.account_service import own_account
 from app.services.chatbot.inference import model_configured
 
 PREFERENCES_PROVIDER = "workspace-preferences"
@@ -35,8 +35,9 @@ def preferences(db: Session, user: User) -> WorkspacePreferences:
 
 def view(db: Session, user: User) -> dict:
     github = _record(db, user, "github")
+    profile = own_account(db, user)
     return {
-        "profile": UserOut.model_validate(user).model_dump(mode="json"),
+        "profile": profile,
         "preferences": preferences(db, user).model_dump(mode="json"),
         "email_alerts": user.email_alerts,
         "github_connected": bool(
@@ -47,7 +48,7 @@ def view(db: Session, user: User) -> dict:
         ),
         "services": {
             "registry": "GHCR",
-            "managed_kubernetes": settings.KUBERNETES_MODE != "mock",
+            "managed_kubernetes": profile["can_deploy"],
             "opsmind_configured": settings.CHATBOT_ENABLED and model_configured(),
             "generation_ai_enabled": settings.AI_ENABLED,
             "generation_ai_external": settings.AI_ENABLED

@@ -13,8 +13,8 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     VerifyEmailRequest,
 )
-from app.schemas.user import UserOut
 from app.services import auth_service
+from app.services.account_service import own_account
 from app.services.audit_service import record_audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -60,7 +60,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     db.commit()
     return success_response(
         "Login successful",
-        {**tokens, "user": UserOut.model_validate(user).model_dump()},
+        {**tokens, "user": own_account(db, user)},
     )
 
 
@@ -69,7 +69,7 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
     user, tokens = auth_service.refresh(db, payload.refresh_token)
     db.commit()
     return success_response(
-        "Token refreshed", {**tokens, "user": UserOut.model_validate(user).model_dump()}
+        "Token refreshed", {**tokens, "user": own_account(db, user)}
     )
 
 
@@ -183,7 +183,5 @@ def reset_password(
 
 
 @router.get("/me")
-def me(current_user=Depends(get_current_user)):
-    return success_response(
-        "Current user loaded", UserOut.model_validate(current_user).model_dump()
-    )
+def me(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    return success_response("Current user loaded", own_account(db, current_user))
