@@ -1,7 +1,5 @@
 import hashlib
-import json
 import re
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,7 +16,14 @@ from app.services.node_app_service import NODE_PORT, NodePackage, valid_port
 from app.services.python_app_service import PythonApp
 from app.services.python_settings_service import settings_variables
 from app.services.service_settings import database_parts, redis_parts
-from app.services.source_files import is_plain_folder, is_test_path, safe_read_text
+from app.services.source_files import (
+    child,
+    is_plain_folder,
+    is_test_path,
+    parse_json,
+    read_toml,
+    safe_read_text,
+)
 from app.services.workspace_service import find_workspace
 
 COMPOSE_FILE = "docker-compose.yml"
@@ -496,8 +501,8 @@ def _nothing_to_generate(scan: _Scan, py_files: list[Path]) -> dict[str, str]:
 
 def _package_json(path: Path) -> dict | None:
     try:
-        data = json.loads(safe_read_text(path) or "{}")
-    except json.JSONDecodeError:
+        data = parse_json(safe_read_text(path) or "{}")
+    except ValueError:
         # Unreadable manifests still mark the folder, for example through vite.config.js.
         return {}
     return data if isinstance(data, dict) else None
@@ -1115,13 +1120,9 @@ def _pinned_python_version(root: Path, backend_dir: Path) -> str | None:
 def _pyproject_python_requirement(pyproject: Path) -> str | None:
     if not pyproject.is_file():
         return None
-    try:
-        data = tomllib.loads(safe_read_text(pyproject))
-    except tomllib.TOMLDecodeError:
-        return None
-    poetry = (data.get("tool") or {}).get("poetry", {}).get("dependencies", {})
-    requirement = (data.get("project") or {}).get("requires-python") or poetry.get(
-        "python"
+    data = read_toml(pyproject)
+    requirement = child(data, "project", "requires-python") or child(
+        data, "tool", "poetry", "dependencies", "python"
     )
     return requirement if isinstance(requirement, str) else None
 
