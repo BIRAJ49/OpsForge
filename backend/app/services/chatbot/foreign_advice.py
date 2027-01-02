@@ -12,7 +12,7 @@ CHECK_FIRST = (
 )
 _HOST = re.compile(r"(?i)\b(?:https?|ftp)://(?:[^\s/@]*@)?([a-z0-9.-]+)")
 _OWN_HOSTS = re.compile(
-    r"(?i)(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[a-z0-9-]+|.+\.(?:local|svc|internal|example|test))"
+    r"(?i)(?:127\.0\.0\.1|0\.0\.0\.0|[a-z0-9-]+|.+\.(?:local|svc|internal|example|test))"
 )
 # Something from the network that runs at once, or text that hides what it does.
 _RISKY = re.compile(

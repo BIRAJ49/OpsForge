@@ -172,8 +172,8 @@ export function useOpsMind(linkedContext) {
     setError('')
     try {
       await load()
-    } catch (failure) {
-      setError(apiErrorMessage(failure, 'The older ones could not be loaded. Try again in a moment.'))
+    } catch (error_) {
+      setError(apiErrorMessage(error_, 'The older ones could not be loaded. Try again in a moment.'))
     } finally {
       setBusy(false)
     }

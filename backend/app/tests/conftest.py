@@ -15,8 +15,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.database import Base, engine
+from app.core.security import pwd_context
 from app.main import app
 from app import models  # noqa: F401
+
+# Hashing is slow on purpose, to protect real passwords. The tests log in very often.
+pwd_context.update(bcrypt__rounds=4)
 
 
 @pytest.fixture(autouse=True)
